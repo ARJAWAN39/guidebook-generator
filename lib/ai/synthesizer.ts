@@ -1169,58 +1169,54 @@ function synthesizeBeginnerGuidebook(
 
   // 6. Pages & Elementor Masterclass
   md += `## 6. Standard Pages & Visual Page Builder (Elementor)\n\n`;
-  md += `Elementor is your visual drag-and-drop website editor. Instead of writing code or working in complex menus, Elementor lets you click directly on any text headline, paragraph, or image to edit it live on the screen.\n\n`;
 
-  md += `### 6.1 Access Method 1: Launching Elementor from the Live Website (Recommended)\n`;
-  md += `If you are browsing your website or logged into the WordPress Dashboard, the fastest way to customize any page is directly through the top administrative toolbar:\n\n`;
+  if (stepPages) {
+    md += `### 6.1 Method 1: Finding & Managing Pages in WordPress Admin\n`;
+    md += renderScreenshot(stepPages, "WordPress Pages Directory and Search Filters");
+  }
 
   if (stepFrontend) {
-    md += `#### Step 1: Navigate to the Public Page via "Visit Site"\n`;
+    md += `### 6.2 Method 2: Navigating from Dashboard to Live Website ("Visit Site")\n`;
     md += renderScreenshot(stepFrontend, "WordPress Admin Bar — Site Name & Visit Site Shortcut");
   }
 
   if (stepTopBarElementor) {
-    md += `#### Step 2: Click "Edit with Elementor" in the Top Admin Toolbar\n`;
+    md += `### 6.3 Launching the Visual Builder from the Live Website ("Edit with Elementor")\n`;
     md += renderScreenshot(stepTopBarElementor, "Live Public Website — Edit with Elementor Action Shortcut");
   }
 
-  if (stepPages) {
-    md += `### 6.2 Access Method 2: Launching Elementor via WordPress Admin Pages\n`;
-    md += renderScreenshot(stepPages, "WordPress Pages Directory and Search Filters");
-  }
-
   if (stepPageEditor) {
-    md += `### 6.3 Page Document Settings & Editor Controls\n`;
+    md += `### 6.4 Page Document Settings & Publishing Controls\n`;
     md += renderScreenshot(stepPageEditor, "Page Document Settings and Publishing Controls");
   }
 
   if (stepElementorAnatomy) {
-    md += `### 6.4 Elementor Visual Workspace Anatomy\n`;
+    md += `### 6.5 Elementor Full Visual Workspace Anatomy\n`;
     md += renderScreenshot(stepElementorAnatomy, "Elementor Full Visual Workspace & Live Canvas");
   }
 
   if (stepElementorWidgets) {
-    md += `### 6.5 Widget Library & Drag-and-Drop Elements Search\n`;
+    md += `### 6.6 Widget Library & Drag-and-Drop Elements Search\n`;
     md += renderScreenshot(stepElementorWidgets, "Elementor Widget Library & Search Controls");
   }
 
   if (stepElementorInspector) {
-    md += `### 6.6 Widget Content, Style & Advanced Inspector\n`;
+    md += `### 6.7 Widget Content, Style & Advanced Inspector\n`;
     md += renderScreenshot(stepElementorInspector, "Elementor Widget Inspector and Styling Controls");
   }
 
   if (stepElementorNavigator) {
-    md += `### 6.7 Structure & Section Hierarchy Navigator\n`;
+    md += `### 6.8 Structure & Section Hierarchy Navigator\n`;
     md += renderScreenshot(stepElementorNavigator, "Elementor Structure & Section Hierarchy Navigator");
   }
 
   if (stepElementorResponsive) {
-    md += `### 6.8 Responsive Mode & Mobile Verification\n`;
+    md += `### 6.9 Responsive Mode & Mobile Verification\n`;
     md += renderScreenshot(stepElementorResponsive, "Elementor Responsive Breakpoint Switcher & Mobile Verification");
   }
 
   if (stepElementorTemplates) {
-    md += `### 6.9 Theme Builder & Global Templates\n`;
+    md += `### 6.10 Theme Builder & Global Templates\n`;
     md += renderScreenshot(stepElementorTemplates, "Elementor Theme Builder & Global Templates");
   }
 
