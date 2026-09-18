@@ -1,0 +1,275 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import Header from "./components/Header";
+import LoadingScanner from "./components/LoadingScanner";
+import EvidenceDashboard from "./components/EvidenceDashboard";
+import type { ScanSnapshot } from "@/lib/scans/types";
+
+interface ScanSession {
+  scanId: string;
+  accessToken: string;
+}
+const TERMINAL_STATUSES = new Set(["completed", "partial", "blocked", "failed", "cancelled"]);
+
+const PROMPT_PRESETS = [
+  {
+    label: "🏢 TMS Plus Client Manual",
+    text: "Generate a comprehensive customer manual for managing TMS Plus: covering logging in, partner directory records, editing pages with Elementor, media uploads, and form inquiries.",
+  },
+  {
+    label: "🏍️ Fast Bikes Manual",
+    text: "Generate a comprehensive customer manual for managing Fast Bikes: covering logging in, adding accessories, variable products with colors and pricing, motorcycle ACF specs, and editing pages with Elementor.",
+  },
+  {
+    label: "🛍️ WooCommerce & Variable Products",
+    text: "Create a step-by-step guide for creating and managing WooCommerce products, adding size/color attributes, configuring variation pricing, and setting inventory stock.",
+  },
+  {
+    label: "⚙️ Custom Post Types & ACF",
+    text: "Create a guide for managing custom post type records and Advanced Custom Fields (ACF), including banner images, specifications, and photo galleries.",
+  },
+  {
+    label: "📝 Blog & Media Management",
+    text: "Create a step-by-step guide for publishing new blog articles, selecting categories, assigning featured images, and uploading optimized media files.",
+  },
+];
+
+export default function Home() {
+  const [siteUrl, setSiteUrl] = useState("https://tmsplus.six.my/wp-login.php");
+  const [username, setUsername] = useState("admin@tms");
+  const [password, setPassword] = useState("1owPXu%M#XqPMv9Yb^^bBsgb");
+  const [prompt, setPrompt] = useState(PROMPT_PRESETS[0].text);
+  const [session, setSession] = useState<ScanSession | null>(null);
+  const [snapshot, setSnapshot] = useState<ScanSnapshot | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const loadSnapshot = useCallback(async (activeSession: ScanSession) => {
+    const response = await fetch(`/api/scans/${activeSession.scanId}`, {
+      headers: { Authorization: `Bearer ${activeSession.accessToken}` },
+      cache: "no-store",
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Unable to load scan status");
+    setSnapshot(data);
+    return data as ScanSnapshot;
+  }, []);
+
+  useEffect(() => {
+    const saved = window.sessionStorage.getItem("guidebook-active-scan");
+    if (!saved) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const parsed = JSON.parse(saved) as Partial<ScanSession>;
+      if (typeof parsed.scanId === "string" && typeof parsed.accessToken === "string") {
+        timer = setTimeout(() => setSession({ scanId: parsed.scanId!, accessToken: parsed.accessToken! }), 0);
+      }
+    } catch {
+      window.sessionStorage.removeItem("guidebook-active-scan");
+    }
+    return () => clearTimeout(timer);
+  }, []);
+
+  useEffect(() => {
+    if (!session) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+
+    const poll = async () => {
+      try {
+        const next = await loadSnapshot(session);
+        if (!stopped && !TERMINAL_STATUSES.has(next.status)) timer = setTimeout(poll, 2_000);
+      } catch (reason) {
+        if (!stopped) setError(reason instanceof Error ? reason.message : "Status polling failed");
+      }
+    };
+    void poll();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [loadSnapshot, session]);
+
+  const startScan = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setSubmitting(true);
+    setError(null);
+    setSnapshot(null);
+    try {
+      const response = await fetch("/api/scans", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ siteUrl, username, password, prompt }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Unable to create scan");
+      setPassword("");
+      const nextSession = { scanId: data.scanId, accessToken: data.accessToken };
+      window.sessionStorage.setItem("guidebook-active-scan", JSON.stringify(nextSession));
+      setSession(nextSession);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Unable to create scan");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const cancelScan = async () => {
+    if (!session) return;
+    await fetch(`/api/scans/${session.scanId}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${session.accessToken}` },
+    });
+    await loadSnapshot(session);
+  };
+
+  const reset = () => {
+    window.sessionStorage.removeItem("guidebook-active-scan");
+    setSession(null);
+    setSnapshot(null);
+    setError(null);
+    setPassword("");
+  };
+
+  return (
+    <main style={{ minHeight: "100vh", display: "flex", flexDirection: "column", position: "relative" }}>
+      <Header />
+      <div style={{ maxWidth: 1200, width: "100%", margin: "0 auto", padding: "40px 24px 80px" }}>
+        {session && snapshot && !TERMINAL_STATUSES.has(snapshot.status) && (
+          <LoadingScanner snapshot={snapshot} onCancel={cancelScan} />
+        )}
+
+        {session && snapshot && TERMINAL_STATUSES.has(snapshot.status) && (
+          <EvidenceDashboard snapshot={snapshot} session={session} onReset={reset} />
+        )}
+
+        {!session && (
+          <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 32 }}>
+            <div className="badge badge-indigo" style={{ padding: "8px 18px" }}>
+              ⚡ AI-First Playwright Guidebook Automation
+            </div>
+            <div style={{ textAlign: "center", maxWidth: 850 }}>
+              <h1 style={{ fontSize: "clamp(2.4rem, 6vw, 3.7rem)", lineHeight: 1.12, marginBottom: 18 }}>
+                Instruct AI to generate
+                <span className="gradient-text-vibrant"> step-by-step client guidebooks</span>
+              </h1>
+              <p style={{ color: "var(--text-secondary)", fontSize: "1.08rem", lineHeight: 1.7, maxWidth: 720, margin: "0 auto" }}>
+                Tell the AI what manual you need. The AI analyzes your WordPress setup, creates an automation plan, navigates Playwright through the real screens, highlights UI elements in red, and writes a complete customer guidebook.
+              </p>
+            </div>
+
+            <form className="glass-card scan-form" onSubmit={startScan} style={{ width: "100%", maxWidth: 840, padding: 32 }}>
+              <div style={{ display: "grid", gap: 20 }}>
+                {/* Prompt Section */}
+                <div style={{ display: "grid", gap: 8 }}>
+                  <label className="field-label" style={{ fontSize: "1rem", fontWeight: 600, color: "#f8fafc" }}>
+                    ✍️ Designer Instructions / Guidebook Prompt
+                  </label>
+                  <textarea
+                    className="glass-input"
+                    rows={4}
+                    value={prompt}
+                    onChange={(e) => setPrompt(e.target.value)}
+                    placeholder="Describe what guidebook you want (e.g. How to manage products, create variable attributes, edit motorcycle ACF fields...)"
+                    required
+                    style={{ resize: "vertical", fontFamily: "inherit", lineHeight: 1.5 }}
+                  />
+                  {/* Preset Pills */}
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", marginTop: "4px" }}>
+                    <span style={{ fontSize: "0.8rem", color: "var(--text-muted)", alignSelf: "center" }}>Quick templates:</span>
+                    {PROMPT_PRESETS.map((preset) => (
+                      <button
+                        type="button"
+                        key={preset.label}
+                        className="badge badge-indigo"
+                        onClick={() => setPrompt(preset.text)}
+                        style={{ cursor: "pointer", border: "1px solid rgba(99, 102, 241, 0.4)", background: prompt === preset.text ? "rgba(99, 102, 241, 0.3)" : "rgba(30, 41, 59, 0.5)" }}
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <hr style={{ border: 0, borderTop: "1px solid rgba(255, 255, 255, 0.08)", margin: "4px 0" }} />
+
+                {/* Target Site & Credentials */}
+                <label className="field-label">
+                  WordPress Site or Admin URL
+                  <input
+                    className="glass-input"
+                    type="url"
+                    value={siteUrl}
+                    onChange={(event) => setSiteUrl(event.target.value)}
+                    placeholder="https://tmsplus.six.my/wp-login.php"
+                    required
+                  />
+                </label>
+                <div className="credential-grid">
+                  <label className="field-label">
+                    Temporary WordPress Username
+                    <input
+                      className="glass-input"
+                      value={username}
+                      onChange={(event) => setUsername(event.target.value)}
+                      placeholder="admin@tms"
+                      autoComplete="username"
+                      required
+                    />
+                  </label>
+                  <label className="field-label">
+                    Password
+                    <input
+                      className="glass-input"
+                      type="password"
+                      value={password}
+                      onChange={(event) => setPassword(event.target.value)}
+                      placeholder="1owPXu%M#XqPMv9Yb^^bBsgb"
+                      autoComplete="current-password"
+                      required
+                    />
+                  </label>
+                </div>
+                <div className="safety-note">
+                  <span>🛡️</span>
+                  <p>Read-only & safe interaction. Publishing, deleting, plugin modifications, and checkout actions are strictly blocked by browser guards.</p>
+                </div>
+                {error && <div className="error-banner">{error}</div>}
+                <button className="btn-primary" type="submit" disabled={submitting} style={{ justifyContent: "center", fontSize: "1.05rem", padding: "14px 28px" }}>
+                  {submitting ? "Starting AI Pipeline…" : "🚀 Generate AI Guidebook"}
+                </button>
+              </div>
+            </form>
+
+            <div className="feature-grid">
+              {[
+                ["01", "AI Action Planning", "Google Gemini & Multimodal AI analyze site structure and plan exact step-by-step browser workflows."],
+                ["02", "Automated Visual Highlights", "Playwright navigates each step, highlights buttons and tabs with red callouts, and captures crisp screenshots."],
+                ["03", "Client-Ready Export", "Instantly produces a comprehensive Markdown/DOCX user manual with safe working rules and figure references."],
+              ].map(([number, title, copy]) => (
+                <div className="glass-card feature-card" key={number}>
+                  <span className="feature-number">{number}</span>
+                  <h3>{title}</h3>
+                  <p>{copy}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {session && !snapshot && !error && (
+          <div className="glass-card" style={{ maxWidth: 700, padding: 32, margin: "40px auto", textAlign: "center" }}>
+            Connecting to AI worker…
+          </div>
+        )}
+        {session && error && !snapshot && (
+          <div className="glass-card" style={{ maxWidth: 700, padding: 32, margin: "40px auto", textAlign: "center" }}>
+            <div className="error-banner">{error}</div>
+            <button className="btn-secondary" onClick={reset} style={{ marginTop: 20 }}>Start over</button>
+          </div>
+        )}
+      </div>
+    </main>
+  );
+}

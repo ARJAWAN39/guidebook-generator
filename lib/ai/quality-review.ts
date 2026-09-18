@@ -1,0 +1,121 @@
+import { callLlm, detectLlmConfig, extractJson } from "./provider";
+import type { GuidebookOutput, ExecutedStep } from "./synthesizer";
+import type { SiteSystemUnderstanding } from "./system-understanding";
+
+export interface GuideQualityReport {
+  passed: boolean;
+  score: number;
+  blockerReasons: string[];
+  warnings: string[];
+  reviewer: "quality_ai" | "heuristic";
+}
+
+function imageUrls(markdown: string): string[] {
+  return [...markdown.matchAll(/!\[[^\]]*]\(([^)]+)\)/g)].map((match) => match[1]).filter(Boolean);
+}
+
+function heuristicGuideReview(guidebook: GuidebookOutput, acceptedSteps: ExecutedStep[]): GuideQualityReport {
+  const blockers: string[] = [];
+  const warnings: string[] = [];
+  const text = guidebook.markdown.toLowerCase();
+
+  if (!text.includes("wordpress basics")) blockers.push("Guide does not teach WordPress basics.");
+  if (!text.includes("do not touch")) blockers.push("Guide does not clearly list dangerous areas.");
+  if (!/\bpreview\b/.test(text) || !/\bpublish|update\b/.test(text)) blockers.push("Guide does not explain preview and publish/update safety.");
+  if (!/\bmedia\b/.test(text)) blockers.push("Guide does not explain media management.");
+  if (!text.includes("technical support") && !text.includes("shinjiru technology")) {
+    blockers.push("Guide does not include concluding technical support and agency contacts.");
+  }
+
+  // Check for abrupt cutoffs or unclosed code fences
+  const codeBlockMatches = (guidebook.markdown.match(/```/g) || []).length;
+  if (codeBlockMatches % 2 !== 0) {
+    blockers.push("Guide contains an unclosed code block or was truncated mid-generation.");
+  }
+
+  const urls = imageUrls(guidebook.markdown);
+  const duplicateImages = urls.filter((url, index) => urls.indexOf(url) !== index);
+  if (duplicateImages.length > 0) blockers.push("Guide embeds duplicate screenshot URLs.");
+
+  const acceptedScreenshotCount = acceptedSteps.filter((step) => step.screenshotUrl).length;
+  if (acceptedScreenshotCount > 0 && urls.length === 0) blockers.push("Guide has accepted visual evidence but embeds no screenshots.");
+  if (acceptedScreenshotCount > 0 && urls.length > acceptedScreenshotCount + 2) warnings.push("Guide embeds more figures than accepted overview evidence; check for unnecessary repetition.");
+  if (acceptedScreenshotCount >= 8 && guidebook.markdown.length < 20_000) {
+    blockers.push("Guide is unexpectedly short given the number of captured workflows.");
+  }
+
+  const score = Math.max(0, 100 - blockers.length * 22 - warnings.length * 4);
+  return {
+    passed: blockers.length === 0 && score >= Number(process.env.AI_MIN_GUIDE_SCORE || 90),
+    score,
+    blockerReasons: blockers,
+    warnings,
+    reviewer: "heuristic",
+  };
+}
+
+export async function reviewGuidebookQuality(
+  guidebook: GuidebookOutput,
+  acceptedSteps: ExecutedStep[],
+  understanding?: SiteSystemUnderstanding,
+): Promise<GuideQualityReport> {
+  const heuristic = heuristicGuideReview(guidebook, acceptedSteps);
+  if (!detectLlmConfig()) return heuristic;
+
+  try {
+    const response = await callLlm(
+      [
+        {
+          role: "system",
+          content: `You are a strict final QA reviewer for client WordPress beginner guidebooks.
+Reject guides that are confusing for non-technical users, repeat screenshots, mention unverified workflows, omit WordPress basics, omit safe publishing rules, or fail to warn about dangerous admin areas.
+Return only JSON.`,
+        },
+        {
+          role: "user",
+          content: `Review this guidebook.
+
+System understanding:
+${JSON.stringify(understanding || {}, null, 2)}
+
+Accepted screenshot evidence:
+${JSON.stringify(acceptedSteps.map((step) => ({
+  title: step.step.title,
+  url: step.currentUrl,
+  visualReview: step.visualReview,
+  screenshotUrl: step.screenshotUrl,
+})), null, 2)}
+
+Guidebook excerpt:
+${guidebook.markdown.slice(0, 10_000)}
+
+Return JSON:
+{
+  "passed": true,
+  "score": 0-100,
+  "blockerReasons": [],
+  "warnings": []
+}`,
+        },
+      ],
+      { jsonMode: true, temperature: 0, maxTokens: 1200 },
+    );
+    const raw = extractJson<Partial<GuideQualityReport>>(response);
+    const score = Number.isFinite(raw.score) ? Math.max(0, Math.min(100, Number(raw.score))) : heuristic.score;
+    const blockerReasons = Array.isArray(raw.blockerReasons) ? raw.blockerReasons.map(String).filter(Boolean) : heuristic.blockerReasons;
+    const warnings = Array.isArray(raw.warnings) ? raw.warnings.map(String).filter(Boolean) : heuristic.warnings;
+    return {
+      passed: Boolean(raw.passed) && blockerReasons.length === 0 && score >= Number(process.env.AI_MIN_GUIDE_SCORE || 90),
+      score,
+      blockerReasons,
+      warnings,
+      reviewer: "quality_ai",
+    };
+  } catch (error) {
+    console.warn("AI guide quality review failed, falling back to heuristic quality review:", error);
+    return {
+      ...heuristic,
+      warnings: [...heuristic.warnings, "AI guide quality review failed; heuristic quality review was used."],
+    };
+  }
+}

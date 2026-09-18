@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>IDF Discus Farm - Website Handbook</title>
+<style>
+    @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap');
+    
+    @page {
+        size: A4;
+        margin: 18mm 20mm;
+        @bottom-right {
+            content: counter(page);
+            font-family: 'Plus Jakarta Sans', sans-serif;
+            font-size: 8pt;
+            color: #94a3b8;
+        }
+    }
+    
+    * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+    }
+    
+    body {
+        font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+        color: #1e293b;
+        background: #ffffff;
+        font-size: 9.5pt;
+        line-height: 1.6;
+    }
+    
+    .cover {
+        page-break-after: always;
+        padding-top: 50px;
+        text-align: center;
+    }
+    
+    .agency-tag {
+        display: inline-block;
+        background: #eff6ff;
+        color: #2563eb;
+        border: 1px solid #bfdbfe;
+        font-size: 8pt;
+        font-weight: 800;
+        text-transform: uppercase;
+        letter-spacing: 1.5px;
+        padding: 6px 14px;
+        border-radius: 9999px;
+        margin-bottom: 24px;
+    }
+    
+    .cover h1 {
+        font-size: 28pt;
+        font-weight: 800;
+        color: #0f172a;
+        letter-spacing: -1px;
+        line-height: 1.15;
+        margin-bottom: 8px;
+    }
+    
+    .cover h2 {
+        font-size: 14pt;
+        font-weight: 600;
+        color: #64748b;
+        margin-bottom: 24px;
+    }
+    
+    .confidential-badge {
+        display: inline-block;
+        background: #fef2f2;
+        color: #dc2626;
+        border: 1px solid #fecaca;
+        font-size: 8pt;
+        font-weight: 800;
+        text-transform: uppercase;
+        letter-spacing: 1.5px;
+        padding: 4px 12px;
+        border-radius: 6px;
+        margin-bottom: 40px;
+    }
+    
+    .cover-meta {
+        background: #f8fafc;
+        border: 1px solid #e2e8f0;
+        border-radius: 12px;
+        padding: 20px 24px;
+        text-align: left;
+        max-width: 480px;
+        margin: 0 auto 50px auto;
+        font-size: 9pt;
+    }
+    
+    .meta-row {
+        display: flex;
+        justify-content: space-between;
+        padding: 6px 0;
+        border-bottom: 1px solid #edf2f7;
+    }
+    .meta-row:last-child { border-bottom: none; }
+    .meta-lbl { font-weight: 700; color: #64748b; }
+    .meta-val { font-weight: 600; color: #0f172a; }
+    
+    .cover-footer {
+        font-size: 8.5pt;
+        color: #64748b;
+        line-height: 1.5;
+    }
+    
+    .page-break {
+        page-break-after: always;
+    }
+    
+    .header-bar {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        border-bottom: 1px solid #e2e8f0;
+        padding-bottom: 8px;
+        margin-bottom: 20px;
+        font-size: 8pt;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.8px;
+        color: #94a3b8;
+    }
+    
+    h2.section-title {
+        font-size: 13pt;
+        font-weight: 800;
+        color: #0f172a;
+        letter-spacing: -0.3px;
+        border-bottom: 2px solid #0f172a;
+        padding-bottom: 6px;
+        margin-bottom: 14px;
+        margin-top: 24px;
+    }
+    
+    h3.sub-title {
+        font-size: 10.5pt;
+        font-weight: 700;
+        color: #1e293b;
+        margin-top: 14px;
+        margin-bottom: 6px;
+    }
+    
+    p {
+        margin-bottom: 10px;
+        color: #334155;
+        text-align: justify;
+    }
+    
+    .alert-box {
+        background: #f8fafc;
+        border-left: 4px solid #2563eb;
+        padding: 12px 16px;
+        border-radius: 0 8px 8px 0;
+        margin: 14px 0;
+        font-size: 9pt;
+    }
+    
+    .alert-danger {
+        background: #fff5f5;
+        border-left-color: #ef4444;
+        color: #991b1b;
+    }
+    
+    .alert-title {
+        font-weight: 800;
+        text-transform: uppercase;
+        font-size: 8pt;
+        letter-spacing: 0.5px;
+        margin-bottom: 4px;
+    }
+    
+    table.data-table {
+        width: 100%;
+        border-collapse: collapse;
+        margin: 14px 0;
+        font-size: 8.5pt;
+    }
+    
+    table.data-table th {
+        background: #0f172a;
+        color: #ffffff;
+        text-align: left;
+        padding: 8px 12px;
+        font-weight: 700;
+        text-transform: uppercase;
+        font-size: 7.5pt;
+        letter-spacing: 0.5px;
+    }
+    
+    table.data-table td {
+        padding: 8px 12px;
+        border-bottom: 1px solid #e2e8f0;
+        color: #334155;
+    }
+    
+    table.data-table tr:nth-child(even) td {
+        background: #f8fafc;
+    }
+    
+    .code-badge {
+        font-family: 'JetBrains Mono', monospace;
+        background: #f1f5f9;
+        color: #0f172a;
+        padding: 2px 6px;
+        border-radius: 4px;
+        font-size: 8pt;
+        font-weight: 600;
+    }
+    
+    .workflow-card {
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 10px;
+        padding: 14px 18px;
+        margin-bottom: 12px;
+        box-shadow: 0 1px 3px rgba(0,0,0,0.03);
+    }
+    
+    .workflow-header {
+        font-weight: 800;
+        font-size: 10pt;
+        color: #0f172a;
+        margin-bottom: 4px;
+    }
+    
+    .workflow-desc {
+        font-size: 8.5pt;
+        color: #475569;
+        line-height: 1.5;
+    }
+    
+    ol.step-list {
+        padding-left: 18px;
+        margin: 8px 0;
+    }
+    
+    ol.step-list li {
+        margin-bottom: 4px;
+        font-size: 9pt;
+        color: #334155;
+    }
+    
+    .footer-signature {
+        margin-top: 30px;
+        border-top: 2px solid #e2e8f0;
+        padding-top: 14px;
+        font-size: 8pt;
+        color: #64748b;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+    }
+</style>
+</head>
+<body>
+
+    <!-- COVER PAGE -->
+    <div class="cover">
+        <div class="agency-tag">Shinjiru Technology • Official Client Handbook</div>
+        <h1>WEBSITE HANDBOOK</h1>
+        <h2>Standard Operating & Content Management Guide</h2>
+        <div class="confidential-badge">CONFIDENTIAL & PROPRIETARY</div>
+        
+        <div class="cover-meta">
+            <div class="meta-row">
+                <span class="meta-lbl">Client Domain</span>
+                <span class="meta-val">idfdiscus.com.my</span>
+            </div>
+            <div class="meta-row">
+                <span class="meta-lbl">Website Archetype</span>
+                <span class="meta-val">Catalog & Specialist Livestock / Products</span>
+            </div>
+            <div class="meta-row">
+                <span class="meta-lbl">CMS Platform</span>
+                <span class="meta-val">WordPress • Elementor Pro</span>
+            </div>
+            <div class="meta-row">
+                <span class="meta-lbl">Prepared By</span>
+                <span class="meta-val">Shinjiru Web Operations</span>
+            </div>
+            <div class="meta-row">
+                <span class="meta-lbl">Publication Date</span>
+                <span class="meta-val">August 2026</span>
+            </div>
+        </div>
+        
+        <div class="cover-footer">
+            <strong>Shinjiru Technology Sdn. Bhd. (603640-V)</strong><br>
+            No. 19-2, Wisma Laxton, Jalan Desa, Taman Desa, Off Jalan Klang Lama, 58100 Kuala Lumpur, Malaysia.<br>
+            Direct Helpdesk: +603-7987 1191 | Email: contactus@shinjiru.com.my | shinjiru.com.my
+        </div>
+    </div>
+
+    <!-- MAIN BODY -->
+    <div class="header-bar">
+        <span>idfdiscus.com.my • Website Handbook</span>
+        <span>Standard Operating Procedures</span>
+    </div>
+
+    <h2 class="section-title">1. Executive Overview & Emergency Contacts</h2>
+    <p>This master handbook provides standardized operating procedures for managing, updating, and preserving the integrity of <strong>idfdiscus.com.my</strong>. Follow these procedures to perform routine content updates smoothly without risking website security, SEO rank, or layout responsiveness.</p>
+    
+    <div class="alert-box">
+        <div class="alert-title">Emergency Developer Assistance</div>
+        <p>If you encounter unexpected editor errors, broken pages, or security warnings, pause your work immediately and contact the Shinjiru engineering helpdesk at <strong>contactus@shinjiru.com.my</strong> or call <strong>+603-7987 1191</strong>.</p>
+    </div>
+
+    <h2 class="section-title">2. System Access & The "DO NOT TOUCH" Red List</h2>
+    <p>Access your WordPress administrative dashboard by opening: <span class="code-badge">https://idfdiscus.com.my/wp-admin/</span> using your designated administrator credentials.</p>
+
+    <div class="alert-box alert-danger">
+        <div class="alert-title">Critical Safety Boundary (The "DO NOT TOUCH" List)</div>
+        <p>To avoid taking the website down or breaking Google indexing, routine editors must <strong>NEVER</strong>:</p>
+        <ol class="step-list">
+            <li><strong>Install, deactivate, or update Plugins</strong> without prior agency testing.</li>
+            <li><strong>Modify Custom Fields (ACF) Field Groups</strong> in the left admin sidebar.</li>
+            <li><strong>Change Settings → Permalinks</strong> (altering URL formats will break existing Google search links).</li>
+            <li><strong>Modify Payment Gateway Credentials</strong> (API keys or webhooks in WooCommerce/forms).</li>
+        </ol>
+    </div>
+
+    <h3 class="sub-title">Safe Working Rules:</h3>
+    <ol class="step-list">
+        <li><strong>NEVER alter Custom Post Type definitions or Custom Taxonomy keys.</strong></li><li><strong>Do not upload uncompressed RAW image files (max 400 KB per photo).</strong></li><li><strong>Keep image aspect ratios strictly consistent (3:2) across all catalog cards.</strong></li>
+    </ol>
+
+    <h2 class="section-title">3. Media Asset Management & Image Sizing</h2>
+    <p>Maintaining uniform image resolutions ensures fast loading speeds and prevents layout distortion across desktop, tablet, and mobile screens.</p>
+
+    <table class="data-table">
+        <thead>
+            <tr>
+                <th>Website Area</th>
+                <th>Recommended Size</th>
+                <th>Aspect Ratio</th>
+                <th>Format & Notes</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr><td><strong>Discus Main Showcase Photo</strong></td><td><span class='code-badge'>1200 × 800 px</span></td><td>3:2 Ratio</td><td>High-contrast lighting showing true specimen body shape and colors</td></tr><tr><td><strong>Strain Lightbox Detail Shots</strong></td><td><span class='code-badge'>1600 × 1066 px</span></td><td>3:2 Ratio</td><td>Close-up fin and pattern photography, compressed to < 350 KB</td></tr><tr><td><strong>Homepage Showcase Slider</strong></td><td><span class='code-badge'>1920 × 650 px</span></td><td>16:5.4 Wide</td><td>Aquarium farm panorama banner with center text safe zone</td></tr>
+        </tbody>
+    </table>
+
+    <p><strong>Upload Standard:</strong> Compress all images before uploading (keep file sizes below <span class="code-badge">300 KB</span>). Use descriptive filenames such as <span class="code-badge">banner-autumn-promotion.jpg</span> (no spaces or capital letters). Always enter descriptive <strong>Alternative Text (Alt Text)</strong> for SEO compliance.</p>
+
+    <h2 class="section-title">4. Navigation & Menu Architecture</h2>
+    <p>Manage your main header navigation and dropdown links via <span class="code-badge">Appearance → Menus</span>:</p>
+    <ol class="step-list">
+        <li>Select the menu you wish to edit from the top dropdown (e.g. <em>Primary Navigation</em>).</li>
+        <li><strong>Add New Links:</strong> Under the left <em>Pages</em> panel, tick your target page → click <strong>Add to Menu</strong>.</li>
+        <li><strong>Create Dropdowns:</strong> Drag the menu item directly below its parent item, then drag it slightly to the right to indent it.</li>
+        <li><strong>Remove Obsolete Links:</strong> Click the arrow on any item → select <strong>Remove</strong>.</li>
+        <li>Click the blue <strong>Save Menu</strong> button to apply changes.</li>
+    </ol>
+
+    <h2 class="section-title">5. Core Page Editing (Visual Builder Workflow)</h2>
+    <p>Your website is built with a visual page builder (Elementor) to guarantee responsive design across all devices.</p>
+    <div class="workflow-card">
+        <div class="workflow-header">Safe Page Editing Protocol (Elementor)</div>
+        <div class="workflow-desc">
+            1. Open <strong>Pages → All Pages</strong> → click <strong>Edit with Elementor</strong> on the target page.<br>
+            2. <strong>Edit Text (a):</strong> Click directly on any paragraph or heading. The editor opens on the left sidebar.<br>
+            3. <strong>Replace Images (b):</strong> Click the image element → select a newly optimized image from your Media Library.<br>
+            4. <strong>Check Mobile View (c):</strong> Click the <em>Responsive Mode</em> icon at the bottom left → switch to <em>Mobile View</em> to verify text formatting.<br>
+            5. <strong>Publish (d):</strong> Click the green <strong>Update</strong> button at the bottom left to make changes live.
+        </div>
+    </div>
+
+    <h2 class="section-title">6. Catalog & Specialist Livestock / Products Workflows</h2>
+    
+        <div class="workflow-card">
+            <div class="workflow-header">1. Adding a New Fish Strain / Specimen</div>
+            <div class="workflow-desc">Open Discus Catalog -> Add New. Enter Strain Name (e.g. 'Albino Red Spotted Green'). Fill size, grade, and origin in custom fields. Upload main photo and click Publish.</div>
+        </div>
+        
+        <div class="workflow-card">
+            <div class="workflow-header">2. Updating Photo & Video Galleries</div>
+            <div class="workflow-desc">Open target strain page. In Media Gallery box, click 'Add Images' and upload multi-angle photos. Paste YouTube/Vimeo video embed link for swim footage. Click Update.</div>
+        </div>
+        
+        <div class="workflow-card">
+            <div class="workflow-header">3. Configuring WhatsApp Click-to-Inquire</div>
+            <div class="workflow-desc">Open WhatsApp Button settings. Verify phone number in international format (+60123456789). Ensure default inquiry message includes specimen name dynamically.</div>
+        </div>
+        
+        <div class="workflow-card">
+            <div class="workflow-header">4. Managing Navigation Menus</div>
+            <div class="workflow-desc">Open Appearance -> Menus. Under Discus Categories, tick new strain categories -> click Add to Menu. Drag into position and click Save Menu.</div>
+        </div>
+        
+
+    <h2 class="section-title">7. Form Inquiries & Lead Management</h2>
+    <p>Customer inquiries, quote requests, and job submissions are recorded securely in the WordPress database.</p>
+    <ol class="step-list">
+        <li>Navigate to <strong>MetForm → Entries</strong> (or <strong>WPForms → Entries</strong>).</li>
+        <li>Select the appropriate form name from the filter dropdown.</li>
+        <li>Click <strong>View</strong> on recent entries to review sender contact details, timestamp, and message body.</li>
+        <li>Click <strong>Export CSV</strong> to download your leads database into an Excel-ready spreadsheet.</li>
+    </ol>
+
+    <h2 class="section-title">8. SEO, Publishing, Cache Purging & Troubleshooting</h2>
+    <p><strong>SEO Meta Tags:</strong> For every new page or post, scroll down to the <em>Yoast / RankMath SEO</em> panel. Enter a clear Meta Title (50–60 characters) and Meta Description (150–160 characters).</p>
+    
+    <p><strong>Purging Website Cache:</strong> After publishing changes, locate the caching plugin icon in the top black admin bar (e.g. <em>WP Rocket</em> or <em>LiteSpeed Cache</em>) and select <strong>Clear / Purge All Cache</strong> to ensure immediate global visibility.</p>
+
+    <div class="alert-box">
+        <div class="alert-title">Routine Troubleshooting Checklist</div>
+        <ul style="padding-left: 18px; font-size: 8.5pt;">
+            <li>Gallery lightbox not working: Ensure image filenames do not contain spaces, commas, or special symbols.</li><li>WhatsApp link not opening on phone: Check that phone number includes country code (+60) without leading zero.</li><li>New strain not showing in filter: Ensure strain has an assigned Category term.</li>
+        </ul>
+    </div>
+
+    <div class="footer-signature">
+        <span><strong>Shinjiru Technology Sdn. Bhd.</strong> • Documentation Reference Standard</span>
+        <span>Confidential • Client Use Only</span>
+    </div>
+
+</body>
+</html>

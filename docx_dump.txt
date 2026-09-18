@@ -1,0 +1,174 @@
+FAST BIKES
+Website User Guide
+Managing fastbikes.com.my
+WordPress  •  Elementor  •  WooCommerce  •  Advanced Custom Fields
+Website
+https://fastbikes.com.my
+Purpose
+Customer content-management guide
+Prepared
+August 2026
+Scope
+Pages, products, motorcycles, images and test rides
+IMPORTANT: This guide is written for routine content updates. Do not change plugins, themes, ACF field groups, payment settings, user roles or site-wide templates unless instructed by the website developer.
+Contents
+1. Safe working rules
+2. Dashboard and media
+3. WooCommerce products
+4. Variable products and images
+5. Motorcycle records and ACF fields
+6. Elementor pages
+7. Publishing and cache
+8. Troubleshooting checklist
+1. Safe working rules
+Use Preview before saving whenever possible.
+Edit one item at a time.
+Never click Trash, bulk delete, plugin update, theme update or ACF Field Groups during routine content work.
+Use consistent image dimensions and filenames.
+After saving, check the public page on desktop and mobile.
+If the editor looks wrong, stop and contact the website developer before publishing.
+IMPORTANT: The blue Save/Update/Publish button makes changes live. Confirm the content, links, images and mobile view first.
+2. Dashboard and navigation
+1. Log in at fastbikes.com.my/wp-admin/.
+2. Use the left menu to open Pages, Media, Accessories, Motorcycle or Products.
+3. Ignore update counters and promotional notices unless the website developer asks you to act on them.
+Figure 1 — Main WordPress navigation. The highlighted left menu is the starting point for content updates.
+3. Uploading and managing images
+1. Open Media → Library.
+2. Select Add Media File.
+3. Drag files into the upload area or choose Select Files.
+4. Wait until the upload is complete before leaving the page.
+5. Use clear filenames, for example cb650r-candy-energy-orange.jpg.
+6. Add useful alternative text when an image represents meaningful content.
+Figure 2 — Media upload area and Select Files button.
+IMPORTANT: Recommended product images: square JPG or PNG, at least 1000 × 1000 px. Compress large photographs before upload. Do not upload duplicate files with names such as image-1-final-final.jpg.
+4. Accerories products
+4.1 Find an existing product
+1. Open Products → All Products.
+2. Use Search products or filter by category/product type.
+3. Hover over the product name and select Edit.
+4. Use Duplicate only when creating a closely related product and carefully replace every old value.
+Figure 3 — Product records. Hover actions appear beneath a product name.
+4.2 Product title, description and images
+1. Enter a clear Product name.
+2. Add the full product description in the main editor.
+3. Set the Product image as the main listing image.
+4. Add supporting images to Product gallery.
+5. Choose the correct Product category.
+Figure 4 — Product description, Product image and Update controls.
+4.3 Product data
+1. Choose Simple product for one fixed item or Variable product for colour/model choices.
+2. Enter a unique SKU.
+3. Set price and stock in the correct tab.
+4. Select the correct categories; avoid creating near-duplicate categories.
+Figure 5 — Product Data panel and category selection.
+5. Variable products and variation images
+5.1 Attributes
+1. Open Product data → Attributes.
+2. Add or open the Color attribute.
+3. Enter/select all required colour values.
+4. Enable Used for variations when shown.
+5. Select Save attributes before creating variations.
+Figure 6 — Attributes tab used to define product colour choices.
+5.2 Variations
+1. Open Product data → Variations.
+2. Use Add manually for one variation or Generate variations when the attributes are ready.
+3. Open each variation using Edit.
+4. Add the variation image, unique SKU, regular price and stock status.
+5. Select Save changes, then Update the product.
+Figure 7 — Variation list and controls.
+Figure 8 — Expanded variation showing image, SKU, price and stock status.
+IMPORTANT: Every customer-selectable colour should have its own correct image. If the image does not switch on the product page, check that the variation has an image and the correct attribute value.
+6. Motorcycle records (Custom Post Type + ACF)
+6.1 Open a motorcycle
+1. Open Motorcycle → All motor.
+2. Choose the required motorcycle and select Edit.
+3. Do not use Trash or Quick Edit for normal content updates.
+4. Open the Meta Boxes area and expand Bike ACF.
+Figure 9 — Motorcycle custom-post records.
+6.2 Banner, introduction and gallery
+1. Replace the banner only with a wide, high-quality image.
+2. Update Intro Title and Intro text.
+3. Replace Intro Image when required.
+4. In motor gallery, use Add Images and keep the photography style consistent.
+Figure 10 — Bike ACF banner and introduction fields.
+Figure 11 — Intro image and motorcycle gallery fields.
+6.3 Feature sections
+1. For each feature, update Image, Title and Description together.
+2. Keep titles short and descriptions factual.
+3. Do not leave an old image paired with new text.
+4. Unused feature fields should remain consistently empty.
+Figure 12 — One motorcycle feature block.
+6.4 Specifications and brochure
+Update the Engine & Fuel System, Transmission, Dimension & Weight, Suspension and Wheels & Brake tables carefully.
+Keep units exactly as supplied by Honda.
+Replace the Brochure field with the correct PDF.
+Verify that the public Download Brochure link opens the correct model PDF.
+6.5 Motorcycle colours
+1. Enter Color Name exactly as marketed.
+2. Enter its HEX value with #, for example #262526.
+3. Upload the matching transparent or clean-background motorcycle image.
+4. Repeat for available colours only.
+Figure 13 — Colour name, HEX value and matching motorcycle image.
+6.6 Test Ride Available
+1. Scroll to the bottom of Bike ACF.
+2. Tick Test Ride Available when the model should appear in the test-ride selection.
+3. Untick it only when Fast Bikes confirms the model is unavailable.
+4. Select Save and verify the test-ride page.
+Figure 14 — Test Ride Available switch at the bottom of Bike ACF.
+7. Editing pages with Elementor
+7.1 Open the correct page
+1. Open Pages → All Pages.
+2. Find the page, such as Book test ride, Insurance, Brochure or FB Wingers.
+3. Hover the title and select Edit with Elementor.
+4. Wait for the editor and page preview to finish loading.
+Figure 15 — Pages managed with Elementor.
+7.2 Elementor controls
+1. Select an item directly in the preview or choose it from Structure.
+2. Use Content to change text, image or link.
+3. Use Style only for approved design changes.
+4. Use Desktop, Tablet and Mobile icons to check responsive layouts.
+5. Use the eye icon to preview.
+6. Select Publish/Update only after reviewing the page.
+Figure 16 — Elementor editor: widgets on the left, live page preview in the centre, Structure on the right.
+7.3 Change text
+1. Click the heading or text widget in the page preview.
+2. Edit the Title/Text field under Content.
+3. Confirm the correct HTML tag (normally H1/H2/H3 for headings).
+4. Check Style and Advanced only if spacing or appearance must change.
+5. Preview the desktop and mobile versions before updating.
+Figure 17 — Selected heading and its editable Content field.
+IMPORTANT: Do not delete containers, global widgets, header/footer components or forms unless a backup exists and the change is approved.
+8. Publishing and cache
+1. Preview the page or product.
+2. Check spelling, prices, images, links and mobile layout.
+3. Select Update/Save/Publish once.
+4. Open the public page in a new tab.
+5. If the old version remains, use the LiteSpeed top-bar menu and Purge All only when authorised.
+6. Refresh the public page in a private/incognito window.
+IMPORTANT: Do not repeatedly press Update. Wait for the saved confirmation before leaving the editor.
+9. Troubleshooting checklist
+Issue
+What to check
+Image does not change
+Check the correct variation image and attribute value, then update and purge cache.
+Elementor looks stuck
+Wait, refresh once, and reopen Edit with Elementor. Do not keep clicking Publish.
+Old content still shows
+Check that Update succeeded, then clear authorised LiteSpeed cache and use an incognito window.
+Wrong motorcycle in test ride
+Check Test Ride Available in that motorcycle’s Bike ACF fields.
+Upload fails
+Resize/compress the image, rename it clearly, then retry.
+Unsure about a control
+Stop without saving and contact the website developer.
+10. Final update checklist
+Correct item/page selected
+Content checked against the approved source
+Images display correctly
+Prices, SKU and stock checked
+Links and PDFs tested
+Desktop and mobile preview checked
+Update/Publish completed successfully
+Public page verified
+Temporary administrator account removed after handover

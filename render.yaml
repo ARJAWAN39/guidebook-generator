@@ -1,0 +1,60 @@
+services:
+  - type: web
+    name: guidebook-gen-web
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    dockerCommand: node scripts/start-render-free.mjs
+    healthCheckPath: /
+    autoDeployTrigger: commit
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: guidebook-gen-db
+          property: connectionString
+      - key: DATABASE_SSL
+        value: "true"
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: guidebook-gen-queue
+          property: connectionString
+      - key: S3_ENDPOINT
+        sync: false
+      - key: S3_PUBLIC_ENDPOINT
+        sync: false
+      - key: S3_REGION
+        value: auto
+      - key: S3_BUCKET
+        sync: false
+      - key: S3_ACCESS_KEY_ID
+        sync: false
+      - key: S3_SECRET_ACCESS_KEY
+        sync: false
+      - key: S3_FORCE_PATH_STYLE
+        value: "false"
+      - key: S3_DISABLE_SERVER_ENCRYPTION
+        value: "true"
+      - key: SCAN_ENCRYPTION_KEY
+        generateValue: true
+      - key: SCAN_WORKER_CONCURRENCY
+        value: "1"
+      - key: SCAN_BROWSER_CONCURRENCY
+        value: "1"
+
+  - type: keyvalue
+    name: guidebook-gen-queue
+    plan: free
+    region: singapore
+    ipAllowList: []
+    maxmemoryPolicy: noeviction
+
+databases:
+  - name: guidebook-gen-db
+    plan: free
+    region: singapore
+    databaseName: guidebook
+    user: guidebook
+    ipAllowList: []

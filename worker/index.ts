@@ -1,0 +1,48 @@
+import { Worker } from "bullmq";
+import { redisConnection, SCAN_QUEUE_NAME, workerConcurrency } from "../lib/scans/config";
+import { runScan } from "../lib/scans/run-scan";
+import { deleteExpiredScan, expiredScanArtifacts } from "../lib/scans/db";
+import { deleteArtifact } from "../lib/scans/object-store";
+
+const worker = new Worker(
+  SCAN_QUEUE_NAME,
+  async (job) => {
+    const scanId = job.data?.scanId;
+    if (typeof scanId !== "string") throw new Error("Scan job is missing scanId");
+    const attempts = job.opts.attempts || 1;
+    await runScan(scanId, { finalAttempt: job.attemptsMade + 1 >= attempts });
+  },
+  {
+    connection: redisConnection(),
+    concurrency: workerConcurrency(),
+  },
+);
+
+worker.on("completed", (job) => process.stdout.write(`Completed scan ${job.id}\n`));
+worker.on("failed", (job, error) => process.stderr.write(`Failed scan ${job?.id || "unknown"}: ${error.message}\n`));
+worker.on("error", (error) => process.stderr.write(`Worker error: ${error.message}\n`));
+
+async function shutdown(signal: string) {
+  process.stdout.write(`Received ${signal}; closing scan worker.\n`);
+  await worker.close();
+  process.exit(0);
+}
+
+process.on("SIGTERM", () => void shutdown("SIGTERM"));
+process.on("SIGINT", () => void shutdown("SIGINT"));
+
+async function removeExpiredEvidence() {
+  const expired = await expiredScanArtifacts();
+  for (const scan of expired) {
+    await Promise.all(scan.keys.map((key) => deleteArtifact(key).catch(() => undefined)));
+    await deleteExpiredScan(scan.scanId);
+  }
+}
+
+const retentionTimer = setInterval(() => {
+  void removeExpiredEvidence().catch((error) => process.stderr.write(`Retention cleanup failed: ${error.message}\n`));
+}, 60 * 60 * 1_000);
+retentionTimer.unref();
+void removeExpiredEvidence().catch((error) => process.stderr.write(`Initial retention cleanup failed: ${error.message}\n`));
+
+process.stdout.write(`WordPress evidence worker listening on ${SCAN_QUEUE_NAME}.\n`);
