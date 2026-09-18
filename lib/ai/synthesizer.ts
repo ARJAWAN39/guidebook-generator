@@ -808,10 +808,38 @@ function getCalloutKnowledge(
     };
   }
 
-  if (l.includes("admin toolbar") || l.includes("visit site") || l.includes("tms plus")) {
+  if (l.includes("visit site") || l.includes("site-name") || (l.includes("site name") && !l.includes("setting"))) {
+    return {
+      whatItIs: "The top admin bar site launcher that lets you preview and navigate the live public website.",
+      simpleAction: "Hover here and click 'Visit Site' to open the public website.",
+      whenToUse: "Whenever you need to view your live web pages or navigate to a page you want to edit with Elementor.",
+      howToUse: [
+        "Hover your mouse over your website name in the top-left corner of the black admin bar.",
+        "Click **Visit Site** in the dropdown menu to open the public homepage.",
+        "Browse through your website navigation to find the exact page you want to modify."
+      ],
+      proTip: "Hold Ctrl (or Cmd on Mac) and click *Visit Site* to open the live website in a separate browser tab while keeping your admin dashboard open."
+    };
+  }
+
+  if (l.includes("edit with elementor") || l.includes("elementor_edit")) {
+    return {
+      whatItIs: "The one-click visual page builder launcher that opens the current page inside Elementor.",
+      simpleAction: "Click here to launch the visual drag-and-drop page editor.",
+      whenToUse: "When viewing any page on your live website that you want to visually customize, update text, or change photos.",
+      howToUse: [
+        "While viewing the page you wish to edit, locate the black admin toolbar across the top of your screen.",
+        "Click the **Edit with Elementor** button.",
+        "Wait 2–3 seconds for the visual editor canvas and left widget panel to load."
+      ],
+      proTip: "Hover over *Edit with Elementor* to see options for directly editing header, footer, or popup templates attached to this page."
+    };
+  }
+
+  if (l.includes("admin toolbar") || l.includes("wpadminbar") || l.includes("top admin bar")) {
     return {
       whatItIs: "The top administrative toolbar for quick website shortcuts.",
-      simpleAction: "Click here to preview the live website or return to the admin panel.",
+      simpleAction: "Click here to preview the live website, purge cache, or access admin shortcuts.",
       whenToUse: "To quickly toggle between the back-end dashboard and the public live website.",
       howToUse: [
         "Click your website name in the top-left to view the live website.",
@@ -993,6 +1021,8 @@ function synthesizeBeginnerGuidebook(
 
   const stepLogin = takeStep(/login|wp-login/i);
   const stepDashboard = takeStep(/index\.php|dashboard/i);
+  const stepFrontend = takeStep(/live public website|visit site|top admin bar/i);
+  const stepTopBarElementor = takeStep(/edit with elementor action in top admin toolbar|top admin bar edit with elementor|edit with elementor link/i);
   const stepMedia = takeStep(/upload\.php|media library/i);
   const stepPages = takeStep(/edit\.php\?post_type=page|pages list|pages directory/i);
   const stepPageEditor = takeStep(/post-new\.php\?post_type=page|page editor|edit page/i);
@@ -1031,7 +1061,7 @@ function synthesizeBeginnerGuidebook(
     { title: "5. Media Asset Management & Image Guidelines", stepsCount: stepMedia ? 1 : 0 },
     {
       title: "6. Standard Pages & Visual Page Builder (Elementor)",
-      stepsCount: (stepPages ? 1 : 0) + (stepPageEditor ? 1 : 0) + (stepElementorAnatomy ? 1 : 0) + (stepElementorWidgets ? 1 : 0) + (stepElementorInspector ? 1 : 0) + (stepElementorNavigator ? 1 : 0) + (stepElementorResponsive ? 1 : 0) + (stepElementorTemplates ? 1 : 0),
+      stepsCount: (stepFrontend ? 1 : 0) + (stepTopBarElementor ? 1 : 0) + (stepPages ? 1 : 0) + (stepPageEditor ? 1 : 0) + (stepElementorAnatomy ? 1 : 0) + (stepElementorWidgets ? 1 : 0) + (stepElementorInspector ? 1 : 0) + (stepElementorNavigator ? 1 : 0) + (stepElementorResponsive ? 1 : 0) + (stepElementorTemplates ? 1 : 0),
     },
     { title: "7. Website Catalog & Content Workflows", stepsCount: (stepProducts ? 1 : 0) + (stepCpt ? 1 : 0) },
     { title: "8. Company News & Articles", stepsCount: stepPosts ? 1 : 0 },
@@ -1133,37 +1163,61 @@ function synthesizeBeginnerGuidebook(
 
   // 6. Pages & Elementor
   md += `## 6. Standard Pages & Visual Page Builder (Elementor)\n\n`;
-  md += `### 6.1 Finding and Opening Pages\n`;
-  if (stepPages) md += renderScreenshot(stepPages, "WordPress Pages Directory and Search Filters");
-  md += `1. In the left sidebar, click on **Pages** ➔ **All Pages** [Pages Directory Table].\n`;
-  md += `2. To find a specific page, use the **Search Pages** box at the top-right [Search Pages] or browse the table.\n`;
-  md += `3. Hover your mouse over the page you want to update (e.g. *Home*, *About Us*, or *Contact*).\n`;
-  md += `4. Click **Edit with Elementor** to launch the visual editor.\n\n`;
 
-  md += `### 6.2 Page Editor & Launching Elementor\n`;
-  if (stepPageEditor) md += renderScreenshot(stepPageEditor, "Page Document Settings and Publishing Controls");
-  md += `1. In the standard WordPress editor, configure the page title [Page Title Field] and document settings.\n`;
-  md += `2. Click the blue **Edit with Elementor** button to enter the visual drag-and-drop workspace.\n\n`;
+  md += `### 6.1 Launching Elementor from the Live Website (Recommended Method)\n`;
+  md += `If you are browsing your website or logged into the WordPress Dashboard, the fastest way to customize any page is directly through the top administrative toolbar:\n\n`;
+
+  if (stepFrontend) {
+    md += `#### Step 1: Navigate to the Public Page via "Visit Site"\n`;
+    md += renderScreenshot(stepFrontend, "WordPress Admin Bar — Site Name & Visit Site Shortcut");
+    md += `1. In the top-left corner of the black admin bar, hover your mouse over your website name [TMS Plus / Visit Site].\n`;
+    md += `2. Click **Visit Site** in the dropdown menu to open the public front-end.\n`;
+    md += `3. Navigate through the website menus to find the exact page you want to update (e.g. *Home*, *About Us*, or *Services*).\n\n`;
+  }
+
+  if (stepTopBarElementor) {
+    md += `#### Step 2: Click "Edit with Elementor" in the Top Admin Toolbar\n`;
+    md += renderScreenshot(stepTopBarElementor, "Live Public Website — Edit with Elementor Action Shortcut");
+    md += `1. While viewing the page on your live website, look at the black administrative toolbar across the top of your browser screen.\n`;
+    md += `2. Click the **Edit with Elementor** button [Edit with Elementor].\n`;
+    md += `3. The page will immediately load into the visual drag-and-drop workspace.\n\n`;
+  }
+
+  md += `### 6.2 Launching Elementor via WordPress Admin Pages (Alternative Method)\n`;
+  if (stepPages) {
+    md += renderScreenshot(stepPages, "WordPress Pages Directory and Search Filters");
+    md += `1. In the left sidebar, click on **Pages** ➔ **All Pages** [Pages Directory Table].\n`;
+    md += `2. To find a specific page, use the **Search Pages** box at the top-right [Search Pages] or browse the table.\n`;
+    md += `3. Hover your mouse over the page you want to update (e.g. *Home*, *About Us*, or *Contact*).\n`;
+    md += `4. Click **Edit with Elementor** to launch the visual editor.\n\n`;
+  }
+
+  if (stepPageEditor) {
+    md += `### 6.3 Page Document Settings & Editor Controls\n`;
+    md += renderScreenshot(stepPageEditor, "Page Document Settings and Publishing Controls");
+    md += `1. In the standard WordPress editor, configure the page title [Page Title Field] and document settings.\n`;
+    md += `2. Click the blue **Edit with Elementor** button to enter the visual drag-and-drop workspace.\n\n`;
+  }
 
   if (stepElementorAnatomy) {
-    md += `### 6.3 Elementor Visual Workspace Anatomy\n`;
+    md += `### 6.4 Elementor Visual Workspace Anatomy\n`;
     md += renderScreenshot(stepElementorAnatomy, "Elementor Full Visual Workspace & Live Canvas");
     md += `When Elementor loads, the screen is organized into 4 primary functional zones:\n`;
     md += `- **Left Widget Panel [Widget Library]**: Contains all modular drag-and-drop elements.\n`;
     md += `- **Central Live Canvas [Visual Canvas]**: Real-time visual display of your website.\n`;
     md += `- **Structure Tree [Structure / Navigator]**: Floating panel displaying parent-child containers.\n`;
-    md += `- **Publishing Controls [Update / Publish]**: Bottom-left action buttons to save revisions live.\n\n`;
+    md += `- **Publishing Controls [Publish / Update]**: Bottom-left action buttons to save revisions live.\n\n`;
   }
 
   if (stepElementorWidgets) {
-    md += `### 6.4 Widget Library & Drag-and-Drop Elements Search\n`;
+    md += `### 6.5 Widget Library & Drag-and-Drop Elements Search\n`;
     md += renderScreenshot(stepElementorWidgets, "Elementor Widget Library & Search Controls");
     md += `1. Use the search bar at the top [Search Widgets] to locate specific blocks (e.g. Headings, Images, Buttons, Forms).\n`;
     md += `2. Drag any element from the left panel directly into the dotted drop zones on the canvas.\n\n`;
   }
 
   if (stepElementorInspector) {
-    md += `### 6.5 Widget Content, Style & Advanced Inspector\n`;
+    md += `### 6.6 Widget Content, Style & Advanced Inspector\n`;
     md += renderScreenshot(stepElementorInspector, "Elementor Widget Inspector and Styling Controls");
     md += `Clicking any element on the visual canvas opens three configuration tabs in the left sidebar:\n`;
     md += `1. **Content Tab [Content Tab]**: Edit copy, titles, links, and image sources.\n`;
@@ -1172,23 +1226,23 @@ function synthesizeBeginnerGuidebook(
   }
 
   if (stepElementorNavigator) {
-    md += `### 6.6 Structure & Section Hierarchy Navigator\n`;
+    md += `### 6.7 Structure & Section Hierarchy Navigator\n`;
     md += renderScreenshot(stepElementorNavigator, "Elementor Structure & Section Hierarchy Navigator");
     md += `1. The floating Navigator panel displays all containers, rows, columns, and widgets in a clean tree view [Structure Tree].\n`;
     md += `2. Drag and drop items in the tree to reorder nested sections easily without dragging on the canvas.\n\n`;
   }
 
   if (stepElementorResponsive) {
-    md += `### 6.7 Responsive Mode & Mobile Verification\n`;
+    md += `### 6.8 Responsive Mode & Mobile Verification\n`;
     md += renderScreenshot(stepElementorResponsive, "Elementor Responsive Breakpoint Switcher & Mobile Verification");
     md += `1. Click the **Responsive Mode** icon [Responsive Mode] in the bottom toolbar to preview Desktop, Tablet, and Mobile views.\n`;
     md += `2. Check the 375px mobile view to ensure fonts and images fit comfortably on smartphone screens.\n`;
     md += `3. Use **Revision History** [Revision History] to undo mistakes or restore past drafts.\n`;
-    md += `4. Click **Update** [Update / Publish] to publish your changes live.\n\n`;
+    md += `4. Click **Publish / Update** [Publish / Update] to publish your changes live.\n\n`;
   }
 
   if (stepElementorTemplates) {
-    md += `### 6.8 Theme Builder & Global Templates\n`;
+    md += `### 6.9 Theme Builder & Global Templates\n`;
     md += renderScreenshot(stepElementorTemplates, "Elementor Theme Builder & Global Templates");
     md += `Manage site-wide templates (Header, Footer, Single Post layout) under **Templates ➔ Theme Builder** [Global Templates List].\n\n`;
   }
