@@ -1134,20 +1134,22 @@ function synthesizeBeginnerGuidebook(
   // 3. Login
   md += `## 3. System Access & Login Gateway\n\n`;
   md += `### How to Log In Safely\n`;
-  if (stepLogin) md += renderScreenshot(stepLogin, "WordPress Administrator Login Gateway");
-  md += `1. Open your web browser and navigate to: [\`${cleanUrl}/wp-admin/\`](${cleanUrl}/wp-admin/).\n`;
-  md += `2. Enter your assigned username or email address in the **Username or Email Address** field [Username Field].\n`;
-  md += `3. Enter your password in the **Password** field [Password Field].\n`;
-  md += `4. Click the blue **Log In** button [Log In Button].\n`;
-  md += `5. When you finish your editing session, hover over your name in the top-right corner and click **Log Out**.\n\n`;
+  if (stepLogin) {
+    md += renderScreenshot(stepLogin, "WordPress Administrator Login Gateway");
+  } else {
+    md += `1. Open your web browser and navigate to: [\`${cleanUrl}/wp-admin/\`](${cleanUrl}/wp-admin/).\n`;
+    md += `2. Enter your assigned username or email address in the **Username or Email Address** field.\n`;
+    md += `3. Enter your password in the **Password** field.\n`;
+    md += `4. Click the blue **Log In** button.\n`;
+    md += `5. When you finish your editing session, hover over your name in the top-right corner and click **Log Out**.\n\n`;
+  }
 
   // 4. Dashboard Overview
   md += `## 4. Dashboard & Navigation Overview\n\n`;
   md += `### Understanding the Control Room Layout\n`;
-  if (stepDashboard) md += renderScreenshot(stepDashboard, "WordPress Admin Dashboard and Navigation Sidebar");
-  md += `1. **Left Navigation Sidebar** [Navigation Sidebar]: Hover over menu items to open specific management areas (Pages, Media, Catalog, Inquiries).\n`;
-  md += `2. **Top Admin Toolbar** [Top Admin Toolbar]: Use shortcuts to quickly view the live public site, check updates, or purge website cache.\n`;
-  md += `3. **Main Content Canvas**: Displays records tables, editor panels, and submission summaries.\n\n`;
+  if (stepDashboard) {
+    md += renderScreenshot(stepDashboard, "WordPress Admin Dashboard and Navigation Sidebar");
+  }
 
   // 5. Media Asset Management
   md += `## 5. Media Asset Management & Image Guidelines\n\n`;
@@ -1160,91 +1162,66 @@ function synthesizeBeginnerGuidebook(
   md += `| **Content & Blog Featured Images** | 1200 × 675 px | 16:9 | 180 KB | WebP / JPG |\n`;
   md += `| **Company & Brand Logos** | 400 × 120 px | Variable | 80 KB | Transparent PNG / SVG |\n`;
   md += `| **PDF Brochures & Catalogs** | N/A | Document | 10 MB | Compressed PDF |\n\n`;
+  if (stepMedia) {
+    md += `### Uploading & Managing Media Files\n`;
+    md += renderScreenshot(stepMedia, "WordPress Media Library & File Upload Launcher");
+  }
 
-  // 6. Pages & Elementor
+  // 6. Pages & Elementor Masterclass
   md += `## 6. Standard Pages & Visual Page Builder (Elementor)\n\n`;
+  md += `Elementor is your visual drag-and-drop website editor. Instead of writing code or working in complex menus, Elementor lets you click directly on any text headline, paragraph, or image to edit it live on the screen.\n\n`;
 
-  md += `### 6.1 Launching Elementor from the Live Website (Recommended Method)\n`;
+  md += `### 6.1 Access Method 1: Launching Elementor from the Live Website (Recommended)\n`;
   md += `If you are browsing your website or logged into the WordPress Dashboard, the fastest way to customize any page is directly through the top administrative toolbar:\n\n`;
 
   if (stepFrontend) {
     md += `#### Step 1: Navigate to the Public Page via "Visit Site"\n`;
     md += renderScreenshot(stepFrontend, "WordPress Admin Bar — Site Name & Visit Site Shortcut");
-    md += `1. In the top-left corner of the black admin bar, hover your mouse over your website name [TMS Plus / Visit Site].\n`;
-    md += `2. Click **Visit Site** in the dropdown menu to open the public front-end.\n`;
-    md += `3. Navigate through the website menus to find the exact page you want to update (e.g. *Home*, *About Us*, or *Services*).\n\n`;
   }
 
   if (stepTopBarElementor) {
     md += `#### Step 2: Click "Edit with Elementor" in the Top Admin Toolbar\n`;
     md += renderScreenshot(stepTopBarElementor, "Live Public Website — Edit with Elementor Action Shortcut");
-    md += `1. While viewing the page on your live website, look at the black administrative toolbar across the top of your browser screen.\n`;
-    md += `2. Click the **Edit with Elementor** button [Edit with Elementor].\n`;
-    md += `3. The page will immediately load into the visual drag-and-drop workspace.\n\n`;
   }
 
-  md += `### 6.2 Launching Elementor via WordPress Admin Pages (Alternative Method)\n`;
   if (stepPages) {
+    md += `### 6.2 Access Method 2: Launching Elementor via WordPress Admin Pages\n`;
     md += renderScreenshot(stepPages, "WordPress Pages Directory and Search Filters");
-    md += `1. In the left sidebar, click on **Pages** ➔ **All Pages** [Pages Directory Table].\n`;
-    md += `2. To find a specific page, use the **Search Pages** box at the top-right [Search Pages] or browse the table.\n`;
-    md += `3. Hover your mouse over the page you want to update (e.g. *Home*, *About Us*, or *Contact*).\n`;
-    md += `4. Click **Edit with Elementor** to launch the visual editor.\n\n`;
   }
 
   if (stepPageEditor) {
     md += `### 6.3 Page Document Settings & Editor Controls\n`;
     md += renderScreenshot(stepPageEditor, "Page Document Settings and Publishing Controls");
-    md += `1. In the standard WordPress editor, configure the page title [Page Title Field] and document settings.\n`;
-    md += `2. Click the blue **Edit with Elementor** button to enter the visual drag-and-drop workspace.\n\n`;
   }
 
   if (stepElementorAnatomy) {
     md += `### 6.4 Elementor Visual Workspace Anatomy\n`;
     md += renderScreenshot(stepElementorAnatomy, "Elementor Full Visual Workspace & Live Canvas");
-    md += `When Elementor loads, the screen is organized into 4 primary functional zones:\n`;
-    md += `- **Left Widget Panel [Widget Library]**: Contains all modular drag-and-drop elements.\n`;
-    md += `- **Central Live Canvas [Visual Canvas]**: Real-time visual display of your website.\n`;
-    md += `- **Structure Tree [Structure / Navigator]**: Floating panel displaying parent-child containers.\n`;
-    md += `- **Publishing Controls [Publish / Update]**: Bottom-left action buttons to save revisions live.\n\n`;
   }
 
   if (stepElementorWidgets) {
     md += `### 6.5 Widget Library & Drag-and-Drop Elements Search\n`;
     md += renderScreenshot(stepElementorWidgets, "Elementor Widget Library & Search Controls");
-    md += `1. Use the search bar at the top [Search Widgets] to locate specific blocks (e.g. Headings, Images, Buttons, Forms).\n`;
-    md += `2. Drag any element from the left panel directly into the dotted drop zones on the canvas.\n\n`;
   }
 
   if (stepElementorInspector) {
     md += `### 6.6 Widget Content, Style & Advanced Inspector\n`;
     md += renderScreenshot(stepElementorInspector, "Elementor Widget Inspector and Styling Controls");
-    md += `Clicking any element on the visual canvas opens three configuration tabs in the left sidebar:\n`;
-    md += `1. **Content Tab [Content Tab]**: Edit copy, titles, links, and image sources.\n`;
-    md += `2. **Style Tab [Style Tab]**: Customize typography, brand colors, text alignment, and shadows.\n`;
-    md += `3. **Advanced Tab [Advanced Settings]**: Configure margins, padding, motion effects, and responsive visibility.\n\n`;
   }
 
   if (stepElementorNavigator) {
     md += `### 6.7 Structure & Section Hierarchy Navigator\n`;
     md += renderScreenshot(stepElementorNavigator, "Elementor Structure & Section Hierarchy Navigator");
-    md += `1. The floating Navigator panel displays all containers, rows, columns, and widgets in a clean tree view [Structure Tree].\n`;
-    md += `2. Drag and drop items in the tree to reorder nested sections easily without dragging on the canvas.\n\n`;
   }
 
   if (stepElementorResponsive) {
     md += `### 6.8 Responsive Mode & Mobile Verification\n`;
     md += renderScreenshot(stepElementorResponsive, "Elementor Responsive Breakpoint Switcher & Mobile Verification");
-    md += `1. Click the **Responsive Mode** icon [Responsive Mode] in the bottom toolbar to preview Desktop, Tablet, and Mobile views.\n`;
-    md += `2. Check the 375px mobile view to ensure fonts and images fit comfortably on smartphone screens.\n`;
-    md += `3. Use **Revision History** [Revision History] to undo mistakes or restore past drafts.\n`;
-    md += `4. Click **Publish / Update** [Publish / Update] to publish your changes live.\n\n`;
   }
 
   if (stepElementorTemplates) {
     md += `### 6.9 Theme Builder & Global Templates\n`;
     md += renderScreenshot(stepElementorTemplates, "Elementor Theme Builder & Global Templates");
-    md += `Manage site-wide templates (Header, Footer, Single Post layout) under **Templates ➔ Theme Builder** [Global Templates List].\n\n`;
   }
 
   // 7. Catalog & Records
@@ -1256,63 +1233,31 @@ function synthesizeBeginnerGuidebook(
   md += `### Step-by-Step: Updating Catalog Records\n`;
   if (stepProducts) md += renderScreenshot(stepProducts, "Product Catalog and Inventory Management");
   if (stepCpt) md += renderScreenshot(stepCpt, "Custom Content Records and Metadata Panel");
-  md += `1. In the left sidebar, click on the matching catalog menu item (**${contentAreas}**) [Navigation Sidebar].\n`;
-  md += `2. Click **Add New** [Add New Record] to create a new entry, or click an existing record in the table to edit.\n`;
-  md += `3. Fill in the **Title** field [Record Title Field] with the official product / model name.\n`;
-  md += `4. Complete all custom specification fields (e.g., Engine Capacity, Color Options, Price, PDF Brochure link) in the structured panels [Custom Field Inputs].\n`;
-  md += `5. In the right sidebar under **Featured Image** [Featured Image / Logo], click *Set featured image* and select a high-resolution catalog photo.\n`;
-  md += `6. In the **Categories** box, check the appropriate category or brand tag.\n`;
-  md += `7. Click **Preview** to review the layout, then click **Publish** (or **Update**) [Publish Button] to make the record live.\n\n`;
 
   // 8. News
   md += `## 8. Company News & Articles\n\n`;
   md += `### Step-by-Step: Adding a News Announcement\n`;
   if (stepPosts) md += renderScreenshot(stepPosts, "News Articles and Company Announcements Management");
-  md += `1. In the left sidebar, click **Posts** ➔ **Add New** [Add New Post].\n`;
-  md += `2. Enter the article title in the top title box [Record Title Field].\n`;
-  md += `3. Type or paste your announcement content into the main editor canvas (use \`Ctrl+Shift+V\` for plain text).\n`;
-  md += `4. On the right sidebar, assign the post to an appropriate **Category**.\n`;
-  md += `5. Under **Featured Image**, upload a 1200 × 675 px photo to represent the article.\n`;
-  md += `6. Click **Publish** [Publish Button] to release the article immediately, or set a future date to schedule publication.\n\n`;
 
   // 9. Menus
   md += `## 9. Site Navigation & Header/Footer Menus\n\n`;
   md += `### Step-by-Step: Managing Navigation Links\n`;
   if (stepMenus) md += renderScreenshot(stepMenus, "WordPress Navigation Menus Editor");
-  md += `1. In the left sidebar, navigate to **Appearance** ➔ **Menus** [Navigation Sidebar].\n`;
-  md += `2. In the **Select a menu to edit** dropdown [Select Menu Dropdown], choose the menu you wish to modify (e.g., *Main Navigation* or *Footer Menu*) and click **Select**.\n`;
-  md += `3. On the left side under **Add menu items** [Add Pages Accordion], check the boxes next to the pages you want to add, then click **Add to Menu**.\n`;
-  md += `4. In the **Menu Structure** column [Menu Items Tree], drag and drop items vertically to arrange their display order.\n`;
-  md += `   - *To create a dropdown sub-menu*: Drag an item slightly to the right underneath a parent item until it indents.\n`;
-  md += `5. Click the blue **Save Menu** button [Save Menu Button] at the bottom-right to apply your changes.\n\n`;
 
   // 10. Forms
   md += `## 10. Customer Inquiries & Lead Management\n\n`;
   md += `### Step-by-Step: Reviewing Customer Inquiries in ${formPluginName}\n`;
   if (stepForms) md += renderScreenshot(stepForms, "Customer Inquiries and Form Submissions List");
-  md += `1. In the left sidebar, click on **${formPath}** [Navigation Sidebar].\n`;
-  md += `2. The **Inquiries Table** [Inquiries Table] displays incoming leads with customer names, emails, phone numbers, and timestamps.\n`;
-  md += `3. Click on any customer name or submission title to read their full message.\n`;
-  md += `4. To export inquiries for your sales or marketing team, click the **Export CSV** button at the top [Export CSV].\n\n`;
 
   // 11. SEO
   md += `## 11. Basic On-Page SEO Guidelines\n\n`;
   md += `### Step-by-Step: Optimizing Search Engine Visibility in ${seoPluginName}\n`;
   if (stepSeo) md += renderScreenshot(stepSeo, "SEO Status and Meta Snippet Settings");
-  md += `1. Open the page, post, or catalog item you wish to optimize in the WordPress editor.\n`;
-  md += `2. Scroll down below the main content area to locate the **${seoPluginName}** box.\n`;
-  md += `3. **Focus Keyphrase** [Focus Keyphrase]: Enter the main 2–4 word search phrase your target audience uses (e.g., *honda cb650r malaysia*).\n`;
-  md += `4. **SEO Title**: Write a compelling headline (keep under 60 characters).\n`;
-  md += `5. **Meta Description** [SEO Meta Snippet]: Write a concise 140–155 character summary explaining what visitors will find on this page.\n`;
-  md += `6. Click **Update** to save your search engine metadata.\n\n`;
 
   // 12. Cache
   md += `## 12. Publishing Workflow & Cache Purge\n\n`;
   md += `### The 3-Step Live Verification Routine\n`;
   if (stepCache) md += renderScreenshot(stepCache, "Cache Purge and Live Verification Controls");
-  md += `1. **Step 1: Save & Publish**: Click *Update* or *Publish* on your edited page.\n`;
-  md += `2. **Step 2: Purge Cache**: Hover over the **${cachePluginName}** icon in the top black admin bar and click **Purge All** [Cache Purge Button].\n`;
-  md += `3. **Step 3: Private Window Check**: Open an Incognito / Private browser tab (\`Ctrl+Shift+N\` or \`Cmd+Shift+N\`) and navigate to your website to confirm your updates are live [View Live Site].\n\n`;
 
   // 13. Troubleshooting
   md += `## 13. Emergency Troubleshooting & Recovery\n\n`;
