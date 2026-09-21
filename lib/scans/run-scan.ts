@@ -450,6 +450,18 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
         if (planStep.action === "hover" && planStep.targetSelector) {
           try {
             await page.locator(planStep.targetSelector).first().hover({ timeout: 5000 }).catch(() => undefined);
+            await page.evaluate((selector) => {
+              const el = document.querySelector(selector);
+              if (el) {
+                el.classList.add("hover");
+                const sub = el.querySelector(".ab-sub-wrapper, .ab-submenu, ul");
+                if (sub) {
+                  (sub as HTMLElement).style.display = "block";
+                  (sub as HTMLElement).style.visibility = "visible";
+                  (sub as HTMLElement).style.opacity = "1";
+                }
+              }
+            }, planStep.targetSelector).catch(() => undefined);
             await page.waitForTimeout(500);
           } catch {
             // non-fatal
@@ -656,6 +668,21 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
           "body.users-php #the-list .name",
           "body.edit-comments-php #the-comment-list .author",
         ].join(","));
+
+        if (planStep.action === "hover" && planStep.targetSelector) {
+          await page.evaluate((selector) => {
+            const el = document.querySelector(selector);
+            if (el) {
+              el.classList.add("hover");
+              const sub = el.querySelector(".ab-sub-wrapper, .ab-submenu, ul");
+              if (sub) {
+                (sub as HTMLElement).style.display = "block";
+                (sub as HTMLElement).style.visibility = "visible";
+                (sub as HTMLElement).style.opacity = "1";
+              }
+            }
+          }, planStep.targetSelector).catch(() => undefined);
+        }
 
         const viewport = await page.screenshot({
           type: "png",

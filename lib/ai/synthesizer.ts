@@ -1066,15 +1066,15 @@ function synthesizeBeginnerGuidebook(
 
   const stepLogin = takeStep(/login|wp-login/i);
   const stepDashboard = takeStep(/index\.php|dashboard/i);
-  const stepFrontend = takeStep(/live public website|visit site|top admin bar/i);
-  const stepTopBarElementor = takeStep(/edit with elementor action in top admin toolbar|top admin bar edit with elementor|edit with elementor link/i);
+  const stepFrontend = takeStep(/visit site|site name.*admin bar|admin bar.*site name|live public website.*top admin bar/i);
+  const stepTopBarElementor = takeStep(/edit with elementor action in top admin toolbar|top admin bar edit with elementor|live public website.*edit with elementor|edit with elementor action shortcut|edit with elementor link/i);
   const stepMedia = takeStep(/upload\.php|media library/i);
   const stepPages = takeStep(/edit\.php\?post_type=page|pages list|pages directory/i);
-  const stepPageEditor = takeStep(/post-new\.php\?post_type=page|page editor|edit page/i);
+  const stepPageEditor = takeStep(/post-new\.php\?post_type=page|page editor|page document|edit page/i);
   const stepElementorAnatomy = takeStep(/elementor.*canvas|elementor.*anatomy|elementor.*workspace|full visual workspace/i);
   const stepElementorWidgets = takeStep(/widget library|element.*search|elements search/i);
   const stepElementorInspector = takeStep(/elementor.*inspector|content.*style.*advanced|widget inspector/i);
-  const stepElementorNavigator = takeStep(/elementor.*navigator|structure.*tree|section navigator/i);
+  const stepElementorNavigator = takeStep(/elementor.*navigator|structure.*tree|section navigator|structure & section/i);
   const stepElementorResponsive = takeStep(/elementor.*responsive|mobile.*breakpoint|responsive mode/i);
   const stepElementorTemplates = takeStep(/theme builder|global templates|elementor_library/i);
   const stepPosts = takeStep(/edit\.php($|\?)|posts|articles|news/i);
@@ -1214,21 +1214,22 @@ function synthesizeBeginnerGuidebook(
 
   // 6. Pages & Elementor Masterclass
   md += `## 6. Standard Pages & Visual Page Builder (Elementor)\n\n`;
+  md += `Standard pages (such as Home, About Us, Services, and Contact) are constructed and visually managed using **Elementor**. Below are the two standard methods to open and edit your pages, followed by the complete visual editor workspace anatomy:\n\n`;
 
   let sec6Index = 1;
-  if (stepPages) {
-    md += `### 6.${sec6Index++} Method 1: Finding & Managing Pages in WordPress Admin\n`;
-    md += renderScreenshot(stepPages, "WordPress Pages Directory and Search Filters");
-  }
-
   if (stepFrontend) {
-    md += `### 6.${sec6Index++} Method 2: Navigating from Dashboard to Live Website ("Visit Site")\n`;
+    md += `### 6.${sec6Index++} Method 1 (Step 1): Navigating from Dashboard to Live Website ("Visit Site")\n`;
     md += renderScreenshot(stepFrontend, "WordPress Admin Bar — Site Name & Visit Site Shortcut");
   }
 
   if (stepTopBarElementor) {
-    md += `### 6.${sec6Index++} Launching the Visual Builder from the Live Website ("Edit with Elementor")\n`;
+    md += `### 6.${sec6Index++} Method 1 (Step 2): Launching the Visual Builder from the Live Website ("Edit with Elementor")\n`;
     md += renderScreenshot(stepTopBarElementor, "Live Public Website — Edit with Elementor Action Shortcut");
+  }
+
+  if (stepPages) {
+    md += `### 6.${sec6Index++} Method 2: Finding & Managing Pages in WordPress Admin ("All Pages")\n`;
+    md += renderScreenshot(stepPages, "WordPress Pages Directory and Search Filters");
   }
 
   if (stepPageEditor) {
@@ -1237,7 +1238,7 @@ function synthesizeBeginnerGuidebook(
   }
 
   if (stepElementorAnatomy) {
-    md += `### 6.${sec6Index++} Elementor Full Visual Workspace Anatomy\n`;
+    md += `### 6.${sec6Index++} Elementor Full Visual Workspace Anatomy & Live Canvas\n`;
     md += renderScreenshot(stepElementorAnatomy, "Elementor Full Visual Workspace & Live Canvas");
   }
 
@@ -1257,7 +1258,7 @@ function synthesizeBeginnerGuidebook(
   }
 
   if (stepElementorResponsive) {
-    md += `### 6.${sec6Index++} Responsive Mode & Mobile Verification\n`;
+    md += `### 6.${sec6Index++} Responsive Mode Switcher & Mobile Verification\n`;
     md += renderScreenshot(stepElementorResponsive, "Elementor Responsive Breakpoint Switcher & Mobile Verification");
   }
 
@@ -1429,7 +1430,8 @@ export function synthesizeWithBlueprint(
     );
   };
 
-  const stepFrontend = findStep(/http|homepage|live public/i);
+  const stepVisitSite = findStep(/visit site|site name.*admin bar|admin bar.*site name/i);
+  const stepFrontend = findStep(/live public website|homepage|edit with elementor action shortcut/i);
   const stepLogin = findStep(/login|wp-login/i);
   const stepDashboard = findStep(/index\.php|dashboard/i);
   const stepMediaGrid = findStep(/upload\.php.*grid|media library grid/i) || findStep(/upload\.php/i);

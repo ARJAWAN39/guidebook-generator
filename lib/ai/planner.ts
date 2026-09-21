@@ -249,14 +249,15 @@ export function generateDeterministicPlan(
       sectionTitle: isElementor
         ? "1. Website Overview & Visual Page Builder (Elementor)"
         : "1. Website Overview & Public Architecture",
-      title: "Live Public Website & Top Admin Toolbar",
-      instruction: "Review the public frontend homepage structure, header branding [TMS Plus / Visit Site], and top administrative toolbar [Admin Toolbar].",
-      urlPath: context.siteUrl,
-      action: "navigate",
-      highlightSelectors: ["#wp-admin-bar-site-name", "#wpadminbar", "header"],
-      labels: ["TMS Plus / Visit Site", "Admin Toolbar"],
-      figureCaption: `Figure ${stepIndex - 1} — Live Public Website & TMS Plus Top Admin Bar`,
-      calloutNote: "Hover over TMS Plus in the top admin bar to quickly toggle between public view and administrative dashboard.",
+      title: "WordPress Admin Bar — Site Name & Visit Site Shortcut",
+      instruction: "In the WordPress admin dashboard, hover over your site title [TMS Plus Site Name] in the top black admin toolbar and click [Visit Site Shortcut] to switch directly to the live public website.",
+      urlPath: "index.php",
+      action: "hover",
+      targetSelector: "#wp-admin-bar-site-name",
+      highlightSelectors: ["#wp-admin-bar-site-name", "#wp-admin-bar-view-site", "#wpadminbar"],
+      labels: ["TMS Plus Site Name", "Visit Site Shortcut"],
+      figureCaption: `Figure ${stepIndex - 1} — WordPress Admin Bar — Site Name & Visit Site Shortcut`,
+      calloutNote: "Hover over the site title in the top admin bar to open the quick shortcut to your live public website.",
     },
     {
       id: `step-${stepIndex}`,
@@ -264,14 +265,14 @@ export function generateDeterministicPlan(
       sectionTitle: isElementor
         ? "1. Website Overview & Visual Page Builder (Elementor)"
         : "1. Website Overview & Public Architecture",
-      title: "Edit with Elementor Action in Top Admin Toolbar",
-      instruction: "While viewing any live page, click the Edit with Elementor link [Edit with Elementor] in the top toolbar to directly enter the visual builder.",
+      title: "Live Public Website — Edit with Elementor Action Shortcut",
+      instruction: "While viewing any page on your live public website, click the Edit with Elementor link [Edit with Elementor] in the top black toolbar to directly enter the visual builder.",
       urlPath: context.siteUrl,
       action: "hover",
       targetSelector: "#wp-admin-bar-elementor_edit",
       highlightSelectors: ["#wp-admin-bar-elementor_edit", "#wpadminbar"],
-      labels: ["Edit with Elementor"],
-      figureCaption: `Figure ${stepIndex - 1} — Top Admin Bar Edit with Elementor Action Shortcut`,
+      labels: ["Edit with Elementor", "Header & Footer Shortcuts"],
+      figureCaption: `Figure ${stepIndex - 1} — Live Public Website — Edit with Elementor Action Shortcut`,
       calloutNote: "Clicking Edit with Elementor from the live site immediately opens the page in the visual drag-and-drop editor.",
     },
   ];
