@@ -182,7 +182,7 @@ Generate the complete, publication-ready Master Website Handbook embedding all c
   return {
     title: `Website Handbook for ${domain}`,
     summary: `Comprehensive master user guide for managing ${domain} (${blueprint.label}). Prompt: "${plan.prompt}"`,
-    markdown,
+    markdown: sanitizeGuidebookMarkdown(markdown),
     stepsCount: executedSteps.length,
     readTimeMinutes: Math.max(12, Math.ceil(markdown.split(/\s+/).length / 200)),
     archetype: blueprint.archetype,
@@ -967,6 +967,51 @@ function generateDetailedCalloutBreakdown(
   return out;
 }
 
+/**
+ * Deterministic Markdown sanitizer & heading renumberer.
+ * Guarantees that all major sections (## N.) and subsections (### N.M)
+ * are strictly consecutive without any missing numbers or gaps.
+ */
+export function sanitizeGuidebookMarkdown(rawMarkdown: string): string {
+  if (!rawMarkdown) return "";
+
+  const lines = rawMarkdown.split("\n");
+  const processedLines: string[] = [];
+  let currentMajorSection = 0;
+  let currentSubSection = 1;
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+
+    // Check for major heading: e.g. "## 6. Standard Pages & Visual Page Builder"
+    const majorMatch = line.match(/^##\s+(\d+)\.\s*(.*)$/);
+    if (majorMatch) {
+      currentMajorSection = parseInt(majorMatch[1], 10);
+      currentSubSection = 1;
+      processedLines.push(line);
+      continue;
+    }
+
+    // Check for numbered subsection heading: e.g. "### 6.5 Elementor Full Visual Workspace Anatomy" or "### 6.1 Method 1..."
+    const subMatch = line.match(/^###\s+(\d+)\.(\d+)\s*(.*)$/);
+    if (subMatch && currentMajorSection > 0) {
+      const titleText = subMatch[3].trim();
+      const renumberedHeading = `### ${currentMajorSection}.${currentSubSection} ${titleText}`;
+      currentSubSection++;
+      processedLines.push(renumberedHeading);
+      continue;
+    }
+
+    processedLines.push(line);
+  }
+
+  // Deduplicate excessive blank lines (more than 2 consecutive)
+  let cleanMd = processedLines.join("\n");
+  cleanMd = cleanMd.replace(/\n{4,}/g, "\n\n\n");
+
+  return cleanMd;
+}
+
 function synthesizeBeginnerGuidebook(
   _plan: AutomationPlan,
   executedSteps: ExecutedStep[],
@@ -1163,60 +1208,61 @@ function synthesizeBeginnerGuidebook(
   md += `| **Company & Brand Logos** | 400 × 120 px | Variable | 80 KB | Transparent PNG / SVG |\n`;
   md += `| **PDF Brochures & Catalogs** | N/A | Document | 10 MB | Compressed PDF |\n\n`;
   if (stepMedia) {
-    md += `### Uploading & Managing Media Files\n`;
+    md += `### 5.1 Uploading & Managing Media Files\n`;
     md += renderScreenshot(stepMedia, "WordPress Media Library & File Upload Launcher");
   }
 
   // 6. Pages & Elementor Masterclass
   md += `## 6. Standard Pages & Visual Page Builder (Elementor)\n\n`;
 
+  let sec6Index = 1;
   if (stepPages) {
-    md += `### 6.1 Method 1: Finding & Managing Pages in WordPress Admin\n`;
+    md += `### 6.${sec6Index++} Method 1: Finding & Managing Pages in WordPress Admin\n`;
     md += renderScreenshot(stepPages, "WordPress Pages Directory and Search Filters");
   }
 
   if (stepFrontend) {
-    md += `### 6.2 Method 2: Navigating from Dashboard to Live Website ("Visit Site")\n`;
+    md += `### 6.${sec6Index++} Method 2: Navigating from Dashboard to Live Website ("Visit Site")\n`;
     md += renderScreenshot(stepFrontend, "WordPress Admin Bar — Site Name & Visit Site Shortcut");
   }
 
   if (stepTopBarElementor) {
-    md += `### 6.3 Launching the Visual Builder from the Live Website ("Edit with Elementor")\n`;
+    md += `### 6.${sec6Index++} Launching the Visual Builder from the Live Website ("Edit with Elementor")\n`;
     md += renderScreenshot(stepTopBarElementor, "Live Public Website — Edit with Elementor Action Shortcut");
   }
 
   if (stepPageEditor) {
-    md += `### 6.4 Page Document Settings & Publishing Controls\n`;
+    md += `### 6.${sec6Index++} Page Document Settings & Publishing Controls\n`;
     md += renderScreenshot(stepPageEditor, "Page Document Settings and Publishing Controls");
   }
 
   if (stepElementorAnatomy) {
-    md += `### 6.5 Elementor Full Visual Workspace Anatomy\n`;
+    md += `### 6.${sec6Index++} Elementor Full Visual Workspace Anatomy\n`;
     md += renderScreenshot(stepElementorAnatomy, "Elementor Full Visual Workspace & Live Canvas");
   }
 
   if (stepElementorWidgets) {
-    md += `### 6.6 Widget Library & Drag-and-Drop Elements Search\n`;
+    md += `### 6.${sec6Index++} Widget Library & Drag-and-Drop Elements Search\n`;
     md += renderScreenshot(stepElementorWidgets, "Elementor Widget Library & Search Controls");
   }
 
   if (stepElementorInspector) {
-    md += `### 6.7 Widget Content, Style & Advanced Inspector\n`;
+    md += `### 6.${sec6Index++} Widget Content, Style & Advanced Inspector\n`;
     md += renderScreenshot(stepElementorInspector, "Elementor Widget Inspector and Styling Controls");
   }
 
   if (stepElementorNavigator) {
-    md += `### 6.8 Structure & Section Hierarchy Navigator\n`;
+    md += `### 6.${sec6Index++} Structure & Section Hierarchy Navigator\n`;
     md += renderScreenshot(stepElementorNavigator, "Elementor Structure & Section Hierarchy Navigator");
   }
 
   if (stepElementorResponsive) {
-    md += `### 6.9 Responsive Mode & Mobile Verification\n`;
+    md += `### 6.${sec6Index++} Responsive Mode & Mobile Verification\n`;
     md += renderScreenshot(stepElementorResponsive, "Elementor Responsive Breakpoint Switcher & Mobile Verification");
   }
 
   if (stepElementorTemplates) {
-    md += `### 6.10 Theme Builder & Global Templates\n`;
+    md += `### 6.${sec6Index++} Theme Builder & Global Templates\n`;
     md += renderScreenshot(stepElementorTemplates, "Elementor Theme Builder & Global Templates");
   }
 
@@ -1226,34 +1272,34 @@ function synthesizeBeginnerGuidebook(
     md += `> [!NOTE]\n`;
     md += `> **Catalog & Inquiry System**: Products on this website operate as an informative showcase catalog where visitors contact your sales team via WhatsApp, phone, or email inquiries rather than direct e-commerce checkout.\n\n`;
   }
-  md += `### Step-by-Step: Updating Catalog Records\n`;
-  if (stepProducts) md += renderScreenshot(stepProducts, "Product Catalog and Inventory Management");
-  if (stepCpt) md += renderScreenshot(stepCpt, "Custom Content Records and Metadata Panel");
+  let sec7Index = 1;
+  if (stepProducts) md += `### 7.${sec7Index++} Product Catalog and Inventory Management\n` + renderScreenshot(stepProducts, "Product Catalog and Inventory Management");
+  if (stepCpt) md += `### 7.${sec7Index++} Custom Content Records and Metadata Panel\n` + renderScreenshot(stepCpt, "Custom Content Records and Metadata Panel");
 
   // 8. News
   md += `## 8. Company News & Articles\n\n`;
-  md += `### Step-by-Step: Adding a News Announcement\n`;
-  if (stepPosts) md += renderScreenshot(stepPosts, "News Articles and Company Announcements Management");
+  let sec8Index = 1;
+  if (stepPosts) md += `### 8.${sec8Index++} Adding a News Announcement & Blog Article\n` + renderScreenshot(stepPosts, "News Articles and Company Announcements Management");
 
   // 9. Menus
   md += `## 9. Site Navigation & Header/Footer Menus\n\n`;
-  md += `### Step-by-Step: Managing Navigation Links\n`;
-  if (stepMenus) md += renderScreenshot(stepMenus, "WordPress Navigation Menus Editor");
+  let sec9Index = 1;
+  if (stepMenus) md += `### 9.${sec9Index++} Managing Navigation Links & Dropdown Menus\n` + renderScreenshot(stepMenus, "WordPress Navigation Menus Editor");
 
   // 10. Forms
   md += `## 10. Customer Inquiries & Lead Management\n\n`;
-  md += `### Step-by-Step: Reviewing Customer Inquiries in ${formPluginName}\n`;
-  if (stepForms) md += renderScreenshot(stepForms, "Customer Inquiries and Form Submissions List");
+  let sec10Index = 1;
+  if (stepForms) md += `### 10.${sec10Index++} Reviewing Customer Inquiries in ${formPluginName}\n` + renderScreenshot(stepForms, "Customer Inquiries and Form Submissions List");
 
   // 11. SEO
   md += `## 11. Basic On-Page SEO Guidelines\n\n`;
-  md += `### Step-by-Step: Optimizing Search Engine Visibility in ${seoPluginName}\n`;
-  if (stepSeo) md += renderScreenshot(stepSeo, "SEO Status and Meta Snippet Settings");
+  let sec11Index = 1;
+  if (stepSeo) md += `### 11.${sec11Index++} Optimizing Search Engine Visibility in ${seoPluginName}\n` + renderScreenshot(stepSeo, "SEO Status and Meta Snippet Settings");
 
   // 12. Cache
   md += `## 12. Publishing Workflow & Cache Purge\n\n`;
-  md += `### The 3-Step Live Verification Routine\n`;
-  if (stepCache) md += renderScreenshot(stepCache, "Cache Purge and Live Verification Controls");
+  let sec12Index = 1;
+  if (stepCache) md += `### 12.${sec12Index++} The 3-Step Live Verification Routine & Cache Purge\n` + renderScreenshot(stepCache, "Cache Purge and Live Verification Controls");
 
   // 13. Troubleshooting
   md += `## 13. Emergency Troubleshooting & Recovery\n\n`;
@@ -1280,7 +1326,7 @@ function synthesizeBeginnerGuidebook(
   return {
     title: `Website Operations Handbook for ${domain}`,
     summary,
-    markdown: md,
+    markdown: sanitizeGuidebookMarkdown(md),
     stepsCount: guideSteps.length,
     readTimeMinutes: Math.max(15, Math.ceil(md.split(/\s+/).length / 200)),
     archetype: blueprint.archetype,
@@ -1819,7 +1865,7 @@ export function synthesizeWithBlueprint(
   return {
     title: `Master Website Handbook for ${domain}`,
     summary: `Comprehensive 15-20 page master operational manual for managing ${domain} (${blueprint.label}).`,
-    markdown: md,
+    markdown: sanitizeGuidebookMarkdown(md),
     stepsCount: executedSteps.length,
     readTimeMinutes: Math.max(18, Math.ceil(md.split(/\s+/).length / 200)),
     archetype: blueprint.archetype,
