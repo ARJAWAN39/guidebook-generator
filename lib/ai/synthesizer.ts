@@ -1217,55 +1217,112 @@ function synthesizeBeginnerGuidebook(
   md += `Standard pages (such as Home, About Us, Services, and Contact) are constructed and visually managed using **Elementor**. Below are the two standard methods to open and edit your pages, followed by the complete visual editor workspace anatomy:\n\n`;
 
   let sec6Index = 1;
+
+  // 6.1 Method 1 (Step 1): Navigating from Dashboard to Live Website ("Visit Site")
+  md += `### 6.${sec6Index++} Method 1 (Step 1): Navigating from Dashboard to Live Website ("Visit Site")\n`;
+  md += `The easiest way to update an existing page is to first view your public website as a regular visitor:\n\n`;
+  md += `1. Look at the black administrative toolbar across the top of your screen.\n`;
+  md += `2. Hover your mouse cursor over your website name in the top-left corner.\n`;
+  md += `3. In the dropdown menu that appears, click **Visit Site**.\n`;
+  md += `4. Your browser will switch from the admin dashboard to your live public website.\n\n`;
   if (stepFrontend) {
-    md += `### 6.${sec6Index++} Method 1 (Step 1): Navigating from Dashboard to Live Website ("Visit Site")\n`;
     md += renderScreenshot(stepFrontend, "WordPress Admin Bar — Site Name & Visit Site Shortcut");
   }
 
+  // 6.2 Method 1 (Step 2): Launching the Visual Builder from the Live Website ("Edit with Elementor")
+  md += `### 6.${sec6Index++} Method 1 (Step 2): Launching the Visual Builder from the Live Website ("Edit with Elementor")\n`;
+  md += `Once viewing the live page you wish to modify:\n\n`;
+  md += `1. Browse through your website to find the exact page you want to update (e.g. *Home*, *About Us*, or *Services*).\n`;
+  md += `2. Look at the top black admin bar that stays visible across the top of your screen while logged in.\n`;
+  md += `3. Click the **Edit with Elementor** button in the top toolbar.\n`;
+  md += `4. Elementor will launch and load the visual drag-and-drop workspace in 2–3 seconds.\n\n`;
   if (stepTopBarElementor) {
-    md += `### 6.${sec6Index++} Method 1 (Step 2): Launching the Visual Builder from the Live Website ("Edit with Elementor")\n`;
     md += renderScreenshot(stepTopBarElementor, "Live Public Website — Edit with Elementor Action Shortcut");
   }
 
+  // 6.3 Method 2: Finding & Managing Pages in WordPress Admin ("All Pages")
+  md += `### 6.${sec6Index++} Method 2: Finding & Managing Pages in WordPress Admin ("All Pages")\n`;
+  md += `If you prefer managing pages from the backend dashboard:\n\n`;
+  md += `1. In the dark left sidebar, click on **Pages ➔ All Pages**.\n`;
+  md += `2. You will see a list of every page created on your website along with its published date and author.\n`;
+  md += `3. Use the search bar in the top-right corner to locate your target page.\n`;
+  md += `4. Hover your mouse over the page title and click **Edit with Elementor**.\n\n`;
   if (stepPages) {
-    md += `### 6.${sec6Index++} Method 2: Finding & Managing Pages in WordPress Admin ("All Pages")\n`;
     md += renderScreenshot(stepPages, "WordPress Pages Directory and Search Filters");
   }
 
+  // 6.4 Page Document Settings & Publishing Controls
+  md += `### 6.${sec6Index++} Page Document Settings & Publishing Controls\n`;
+  md += `To manage page-level attributes before or after visual design:\n\n`;
+  md += `1. Access the page document properties panel.\n`;
+  md += `2. **Page Title**: The internal name of the page.\n`;
+  md += `3. **Featured Image**: The preview photo displayed when this page link is shared on social media or WhatsApp.\n`;
+  md += `4. **Status**: Keep as *Draft* while editing; switch to *Published* when ready for the public.\n\n`;
   if (stepPageEditor) {
-    md += `### 6.${sec6Index++} Page Document Settings & Publishing Controls\n`;
     md += renderScreenshot(stepPageEditor, "Page Document Settings and Publishing Controls");
   }
 
+  // 6.5 Elementor Full Visual Workspace Anatomy & Live Canvas
+  md += `### 6.${sec6Index++} Elementor Full Visual Workspace Anatomy & Live Canvas\n`;
+  md += `When Elementor completes loading, the workspace is arranged into four key operating areas:\n\n`;
+  md += `- **Left Sidebar (Widget Library & Inspector)**: Contains all modular drag-and-drop blocks and styling controls.\n`;
+  md += `- **Center Canvas**: The interactive live preview of your actual webpage.\n`;
+  md += `- **Structure / Navigator (Right or Floating)**: An outline tree showing all sections, containers, and rows.\n`;
+  md += `- **Bottom / Top Control Bar**: Contains Responsive Mode toggles, Revision History, and the green **Update / Publish** button.\n\n`;
   if (stepElementorAnatomy) {
-    md += `### 6.${sec6Index++} Elementor Full Visual Workspace Anatomy & Live Canvas\n`;
     md += renderScreenshot(stepElementorAnatomy, "Elementor Full Visual Workspace & Live Canvas");
   }
 
+  // 6.6 Widget Library & Drag-and-Drop Elements Search
+  md += `### 6.${sec6Index++} Widget Library & Drag-and-Drop Elements Search\n`;
+  md += `The widget library contains modular design blocks:\n\n`;
+  md += `1. Type the element name (e.g. *Heading*, *Text*, *Image*, *Button*, *Icon*) into the top search bar in the left panel.\n`;
+  md += `2. Click and hold the widget icon, then drag it directly onto the desired section on the live canvas.\n`;
+  md += `3. Release the mouse button to place the element.\n\n`;
   if (stepElementorWidgets) {
-    md += `### 6.${sec6Index++} Widget Library & Drag-and-Drop Elements Search\n`;
     md += renderScreenshot(stepElementorWidgets, "Elementor Widget Library & Search Controls");
   }
 
+  // 6.7 Widget Content, Style & Advanced Inspector
+  md += `### 6.${sec6Index++} Widget Content, Style & Advanced Inspector\n`;
+  md += `When you click any element on the live canvas, the left panel switches to the 3-tab Inspector:\n\n`;
+  md += `- **Content Tab**: Edit wording, headlines, replace uploaded photos, and insert button links.\n`;
+  md += `- **Style Tab**: Change text alignment, font sizes, colors, and background styling without editing CSS code.\n`;
+  md += `- **Advanced Tab**: Configure container padding, margins, entrance animations, and mobile device visibility.\n\n`;
   if (stepElementorInspector) {
-    md += `### 6.${sec6Index++} Widget Content, Style & Advanced Inspector\n`;
     md += renderScreenshot(stepElementorInspector, "Elementor Widget Inspector and Styling Controls");
   }
 
+  // 6.8 Structure & Section Hierarchy Navigator
+  md += `### 6.${sec6Index++} Structure & Section Hierarchy Navigator\n`;
+  md += `The Navigator panel provides an outline tree view of every container and widget on the page:\n\n`;
+  md += `1. Click the **Structure / Navigator** icon in the toolbar to display the tree panel.\n`;
+  md += `2. Click any row in the tree to select and focus that specific element on the live canvas.\n`;
+  md += `3. Rearrange sections safely by dragging rows up or down in the tree view.\n`;
+  md += `4. Right-click any section in the tree to duplicate or delete it safely.\n\n`;
   if (stepElementorNavigator) {
-    md += `### 6.${sec6Index++} Structure & Section Hierarchy Navigator\n`;
     md += renderScreenshot(stepElementorNavigator, "Elementor Structure & Section Hierarchy Navigator");
   }
 
+  // 6.9 Responsive Mode Switcher & Mobile Verification
+  md += `### 6.${sec6Index++} Responsive Mode Switcher & Mobile Verification\n`;
+  md += `Over 65% of web visitors browse on smartphones. Before publishing any page edits, always verify responsive rendering:\n\n`;
+  md += `1. Click the **Responsive Mode** icon in the Elementor control bar.\n`;
+  md += `2. Select **Mobile Portrait (375px)** or **Tablet (768px)** at the top bar to inspect line breaks, padding, and button centering.\n`;
+  md += `3. Any typography or padding adjustments made while in Mobile Mode apply exclusively to mobile screens without altering the desktop layout.\n`;
+  md += `4. Click the green **Update** button at the bottom left to save your changes live.\n\n`;
   if (stepElementorResponsive) {
-    md += `### 6.${sec6Index++} Responsive Mode Switcher & Mobile Verification\n`;
     md += renderScreenshot(stepElementorResponsive, "Elementor Responsive Breakpoint Switcher & Mobile Verification");
   }
 
+  // 6.10 Theme Builder & Global Templates
+  md += `### 6.${sec6Index++} Theme Builder & Global Templates\n`;
+  md += `Site-wide headers, footers, single post templates, and 404 error pages are centrally managed under **Templates ➔ Theme Builder**.\n\n`;
   if (stepElementorTemplates) {
-    md += `### 6.${sec6Index++} Theme Builder & Global Templates\n`;
     md += renderScreenshot(stepElementorTemplates, "Elementor Theme Builder & Global Templates");
   }
+  md += `> [!WARNING]\n`;
+  md += `> Modifications made to Theme Builder templates automatically propagate across every single page of the website. Never delete header or footer templates without agency supervision.\n\n`;
 
   // 7. Catalog & Records
   md += `## 7. Website Catalog & Content Workflows\n\n`;
