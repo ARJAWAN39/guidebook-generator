@@ -40,6 +40,7 @@ export default function Home() {
   const [username, setUsername] = useState("admin@tms");
   const [password, setPassword] = useState("1owPXu%M#XqPMv9Yb^^bBsgb");
   const [prompt, setPrompt] = useState(PROMPT_PRESETS[0].text);
+  const [fastTestMode, setFastTestMode] = useState(false);
   const [session, setSession] = useState<ScanSession | null>(null);
   const [snapshot, setSnapshot] = useState<ScanSnapshot | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -100,7 +101,7 @@ export default function Home() {
       const response = await fetch("/api/scans", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ siteUrl, username, password, prompt }),
+        body: JSON.stringify({ siteUrl, username, password, prompt, fastTestMode }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Unable to create scan");
@@ -141,7 +142,7 @@ export default function Home() {
         )}
 
         {session && snapshot && TERMINAL_STATUSES.has(snapshot.status) && (
-          <EvidenceDashboard snapshot={snapshot} session={session} onReset={reset} />
+          <EvidenceDashboard snapshot={snapshot} session={session} onReset={reset} onSnapshotUpdate={setSnapshot} />
         )}
 
         {!session && (
@@ -231,13 +232,33 @@ export default function Home() {
                     />
                   </label>
                 </div>
-                <div className="safety-note">
-                  <span>🛡️</span>
-                  <p>Read-only & safe interaction. Publishing, deleting, plugin modifications, and checkout actions are strictly blocked by browser guards.</p>
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "12px",
+                    padding: "12px 16px",
+                    background: fastTestMode ? "rgba(99, 102, 241, 0.18)" : "rgba(30, 41, 59, 0.4)",
+                    border: `1px solid ${fastTestMode ? "rgba(99, 102, 241, 0.5)" : "rgba(255, 255, 255, 0.08)"}`,
+                    borderRadius: "10px",
+                    transition: "all 0.2s ease",
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    id="fastTestMode"
+                    checked={fastTestMode}
+                    onChange={(e) => setFastTestMode(e.target.checked)}
+                    style={{ width: 20, height: 20, cursor: "pointer", accentColor: "#6366f1" }}
+                  />
+                  <label htmlFor="fastTestMode" style={{ cursor: "pointer", fontSize: "0.92rem", color: "#f8fafc" }}>
+                    <strong>⚡ Fast Test Mode:</strong> Instant Guidebook Generation (~2s) using cached screenshot evidence
+                  </label>
                 </div>
+
                 {error && <div className="error-banner">{error}</div>}
                 <button className="btn-primary" type="submit" disabled={submitting} style={{ justifyContent: "center", fontSize: "1.05rem", padding: "14px 28px" }}>
-                  {submitting ? "Starting AI Pipeline…" : "🚀 Generate AI Guidebook"}
+                  {submitting ? "Starting AI Pipeline…" : fastTestMode ? "⚡ Generate Instant Guidebook (Fast Mode)" : "🚀 Generate AI Guidebook"}
                 </button>
               </div>
             </form>

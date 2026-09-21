@@ -20,6 +20,7 @@ export const createScanSchema = z.object({
   username: z.string().trim().min(1).max(320),
   password: z.string().min(1).max(1_024),
   prompt: z.string().trim().max(5_000).optional(),
+  fastTestMode: z.boolean().optional(),
   limits: z
     .object({
       maxUrls: z.number().int().min(10).max(10_000).optional(),

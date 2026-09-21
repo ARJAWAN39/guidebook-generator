@@ -1,11 +1,21 @@
 import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { createAccessToken, hashAccessToken } from "@/lib/scans/crypto";
-import { createScanRecord, deleteScanRecord } from "@/lib/scans/db";
-import { deleteArtifact, putCredentials } from "@/lib/scans/object-store";
+import {
+  cloneScanScreens,
+  createScanRecord,
+  deleteScanRecord,
+  findLatestCompletedScan,
+  getScanSnapshot,
+  updateScan,
+} from "@/lib/scans/db";
+import { deleteArtifact, putCredentials, signedArtifactUrl } from "@/lib/scans/object-store";
 import { enqueueScan } from "@/lib/scans/queue";
 import { assertPublicHttpUrl, normalizeSiteUrl } from "@/lib/scans/security";
 import { createScanSchema, DEFAULT_SCAN_LIMITS } from "@/lib/scans/types";
+import { synthesizeGuidebook, synthesizeWithBlueprint, type ExecutedStep, type GuidebookOutput } from "@/lib/ai/synthesizer";
+import { detectWebsiteArchetype, ARCHETYPE_BLUEPRINTS } from "@/lib/ai/archetypes";
+import type { AutomationPlan, SiteDiscoveryContext } from "@/lib/ai/planner";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -37,6 +47,134 @@ export async function POST(request: Request) {
 
     try {
       secretRef = await putCredentials(scanId, { username: parsed.data.username, password: parsed.data.password });
+
+      // Fast Test Mode: If enabled, fast-track using previous verified screen evidence
+      if (parsed.data.fastTestMode) {
+        const cachedScanId = await findLatestCompletedScan(target.origin);
+        if (cachedScanId) {
+          const cachedSnapshot = await getScanSnapshot(cachedScanId);
+          if (cachedSnapshot && cachedSnapshot.screens.length > 0) {
+            await createScanRecord({
+              id: scanId,
+              accessTokenHash: hashAccessToken(accessToken),
+              siteUrl: target.toString(),
+              siteOrigin: target.origin,
+              prompt: parsed.data.prompt || cachedSnapshot.prompt,
+              limits,
+              secretRef,
+              expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1_000),
+            });
+
+            await updateScan(scanId, {
+              status: "completed",
+              stage: "complete",
+              title: cachedSnapshot.title || "WordPress User Guide",
+              detectedComponents: cachedSnapshot.detectedComponents || [],
+              automationPlan: cachedSnapshot.plan,
+              systemUnderstanding: cachedSnapshot.understanding,
+              coverage: cachedSnapshot.coverage,
+            });
+
+            await cloneScanScreens(cachedScanId, scanId);
+
+            const screensWithUrls = await Promise.all(
+              cachedSnapshot.screens.map(async (screen) => {
+                const screenshotKey = typeof screen.metadata.screenshotKey === "string" ? screen.metadata.screenshotKey : undefined;
+                const fullPageKey = typeof screen.metadata.fullPageKey === "string" ? screen.metadata.fullPageKey : undefined;
+                return {
+                  ...screen,
+                  screenshotUrl: screenshotKey ? await signedArtifactUrl(screenshotKey) : undefined,
+                  fullPageScreenshotUrl: fullPageKey ? await signedArtifactUrl(fullPageKey) : undefined,
+                };
+              }),
+            );
+
+            const planSteps = cachedSnapshot.plan?.sections.flatMap((section) => section.steps) || [];
+            const executedSteps: ExecutedStep[] = screensWithUrls.map((screen, index) => {
+              const matchedPlanStep = planSteps.find(
+                (ps) =>
+                  ps.title.toLowerCase() === screen.title.toLowerCase() ||
+                  ps.urlPath.toLowerCase().includes(screen.url.toLowerCase()) ||
+                  screen.url.toLowerCase().includes(ps.urlPath.toLowerCase()),
+              ) || {
+                id: screen.id,
+                stepNumber: index + 1,
+                sectionTitle: screen.title,
+                title: screen.title,
+                instruction: screen.title,
+                urlPath: screen.url,
+                action: "screenshot" as const,
+                highlightSelectors: [],
+                figureCaption: screen.title,
+              };
+
+              return {
+                step: matchedPlanStep,
+                screenshotUrl: screen.screenshotUrl,
+                fullPageScreenshotUrl: screen.fullPageScreenshotUrl,
+                success: true,
+                pageTitle: screen.title,
+                currentUrl: screen.url,
+                evidenceQuality: "usable" as const,
+                evidence: {
+                  buttons: (screen.metadata.buttons as string[]) || [],
+                  headings: (screen.metadata.headings as string[]) || [],
+                  tableRows: (screen.metadata.tableRows as string[]) || [],
+                  tabs: (screen.metadata.tabs as string[]) || [],
+                  screenType: screen.screenType,
+                  adapter: screen.adapter,
+                  customPostType: typeof screen.metadata.customPostType === "string" ? screen.metadata.customPostType : undefined,
+                  productType: typeof screen.metadata.productType === "string" ? screen.metadata.productType : undefined,
+                  visibleTextHints: (screen.metadata.fieldLabels as string[]) || [],
+                  annotatedLabels: (screen.metadata.labels as string[]) || [],
+                },
+              };
+            });
+
+            const siteContext: SiteDiscoveryContext = {
+              siteUrl: target.toString(),
+              adminUrl: `${target.origin}/wp-admin/`,
+              siteTitle: cachedSnapshot.title || "Website",
+              adminMenus: [],
+              detectedComponents: cachedSnapshot.detectedComponents || [],
+              postTypes: [],
+            };
+
+            const plan: AutomationPlan = cachedSnapshot.plan || {
+              prompt: parsed.data.prompt || "",
+              guideTitle: `${cachedSnapshot.title || "Website"} - User Guide`,
+              summary: `${cachedSnapshot.understanding?.workflowSummary || "Complete website user guide."}`,
+              targetAudience: "Website Administrator & Content Manager",
+              sections: [],
+            };
+
+            let newGuidebook: GuidebookOutput;
+            try {
+              newGuidebook = await synthesizeGuidebook(plan, executedSteps, siteContext, cachedSnapshot.understanding);
+            } catch {
+              const archetypeKey = detectWebsiteArchetype(siteContext.detectedComponents, siteContext.postTypes, siteContext.adminMenus);
+              newGuidebook = synthesizeWithBlueprint(plan, executedSteps, siteContext, ARCHETYPE_BLUEPRINTS[archetypeKey], cachedSnapshot.understanding);
+            }
+
+            await updateScan(scanId, {
+              generatedGuidebook: newGuidebook,
+              completed: true,
+            });
+
+            return NextResponse.json(
+              {
+                scanId,
+                accessToken,
+                statusUrl: `/api/scans/${scanId}`,
+                expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1_000).toISOString(),
+              },
+              { status: 202, headers: { "Cache-Control": "no-store" } },
+            );
+          }
+        }
+      }
+
+      // Standard Full Live Scan
       await createScanRecord({
         id: scanId,
         accessTokenHash: hashAccessToken(accessToken),

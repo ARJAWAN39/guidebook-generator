@@ -9,11 +9,14 @@ interface Props {
   snapshot: ScanSnapshot;
   session: { scanId: string; accessToken: string };
   onReset: () => void;
+  onSnapshotUpdate?: (snapshot: ScanSnapshot) => void;
 }
 
-export default function EvidenceDashboard({ snapshot, session, onReset }: Props) {
+export default function EvidenceDashboard({ snapshot, session, onReset, onSnapshotUpdate }: Props) {
   const [activeTab, setActiveTab] = useState<"guidebook" | "understanding" | "screens" | "plan" | "links">("guidebook");
   const [copied, setCopied] = useState(false);
+  const [resynthesizing, setResynthesizing] = useState(false);
+  const [toastMessage, setToastMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
   const guidebook = snapshot.guidebook;
   const markdownText = guidebook?.markdown || "";
@@ -93,6 +96,30 @@ export default function EvidenceDashboard({ snapshot, session, onReset }: Props)
     URL.revokeObjectURL(url);
   };
 
+  const handleResynthesize = async () => {
+    setResynthesizing(true);
+    setToastMessage(null);
+    const startT = performance.now();
+    try {
+      const response = await fetch(`/api/scans/${session.scanId}/resynthesize`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${session.accessToken}` },
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Failed to regenerate");
+      const elapsed = ((performance.now() - startT) / 1000).toFixed(1);
+      setToastMessage({ type: "success", text: `✨ Guidebook re-generated in ${elapsed}s from cached evidence!` });
+      if (onSnapshotUpdate && data.snapshot) {
+        onSnapshotUpdate(data.snapshot);
+      }
+    } catch (err) {
+      setToastMessage({ type: "error", text: `❌ ${err instanceof Error ? err.message : "Regeneration failed"}` });
+    } finally {
+      setResynthesizing(false);
+      setTimeout(() => setToastMessage(null), 5000);
+    }
+  };
+
   return (
     <div className="evidence-dashboard" style={{ maxWidth: 1100, margin: "0 auto", display: "grid", gap: 24 }}>
       {/* Top Banner */}
@@ -114,8 +141,27 @@ export default function EvidenceDashboard({ snapshot, session, onReset }: Props)
               <strong>Prompt:</strong> &ldquo;{snapshot.prompt}&rdquo;
             </p>
           )}
+          {toastMessage && (
+            <div
+              style={{
+                marginTop: "12px",
+                padding: "8px 14px",
+                borderRadius: "8px",
+                fontSize: "0.88rem",
+                fontWeight: "600",
+                background: toastMessage.type === "success" ? "rgba(16, 185, 129, 0.15)" : "rgba(239, 68, 68, 0.15)",
+                color: toastMessage.type === "success" ? "#34d399" : "#f87171",
+                border: `1px solid ${toastMessage.type === "success" ? "rgba(16, 185, 129, 0.3)" : "rgba(239, 68, 68, 0.3)"}`,
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "6px",
+              }}
+            >
+              {toastMessage.text}
+            </div>
+          )}
         </div>
-        <div className="result-actions" style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
+        <div className="result-actions" style={{ display: "flex", gap: "10px", flexWrap: "wrap", alignItems: "center" }}>
           {guidebook && (
             <>
               <button
@@ -125,6 +171,19 @@ export default function EvidenceDashboard({ snapshot, session, onReset }: Props)
                 title="Print or Save as PDF matching Shinjiru Handbook format"
               >
                 🖨️ Print / Save as PDF
+              </button>
+              <button
+                className="btn-secondary"
+                onClick={handleResynthesize}
+                disabled={resynthesizing}
+                style={{
+                  background: "rgba(99, 102, 241, 0.15)",
+                  borderColor: "rgba(99, 102, 241, 0.4)",
+                  color: "#a5b4fc",
+                }}
+                title="Instantly re-generate guidebook using cached screenshot evidence"
+              >
+                {resynthesizing ? "⏳ Re-Generating (1-2s)..." : "🔄 Re-Generate (Fast)"}
               </button>
               <button className="btn-secondary" onClick={handleCopyMarkdown}>
                 {copied ? "✅ Copied" : "📋 Copy Markdown"}

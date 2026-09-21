@@ -528,3 +528,26 @@ export async function expiredScanArtifacts(): Promise<Array<{ scanId: string; ke
 export async function deleteExpiredScan(scanId: string): Promise<void> {
   await getPool().query("DELETE FROM scans WHERE id = $1 AND expires_at <= now()", [scanId]);
 }
+
+export async function findLatestCompletedScan(siteOrigin: string): Promise<string | undefined> {
+  await ensureSchema();
+  const result = await getPool().query(
+    "SELECT id FROM scans WHERE site_origin = $1 AND status = 'completed' ORDER BY created_at DESC LIMIT 1",
+    [siteOrigin],
+  );
+  return result.rows[0]?.id;
+}
+
+export async function cloneScanScreens(fromScanId: string, toScanId: string): Promise<number> {
+  await ensureSchema();
+  const result = await getPool().query(
+    `INSERT INTO scan_screens (id, scan_id, url, canonical_url, title, screen_type, adapter, signature, screenshot_key, full_page_key, target_count, metadata)
+     SELECT gen_random_uuid(), $2, url, canonical_url, title, screen_type, adapter, signature, screenshot_key, full_page_key, target_count, metadata
+     FROM scan_screens
+     WHERE scan_id = $1
+     ON CONFLICT (scan_id, signature) DO NOTHING
+     RETURNING id`,
+    [fromScanId, toScanId],
+  );
+  return result.rowCount || 0;
+}
