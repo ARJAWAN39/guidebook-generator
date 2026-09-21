@@ -85,7 +85,14 @@ export async function POST(request: Request, { params }: { params: Promise<{ sca
           customPostType: typeof screen.metadata.customPostType === "string" ? screen.metadata.customPostType : undefined,
           productType: typeof screen.metadata.productType === "string" ? screen.metadata.productType : undefined,
           visibleTextHints: (screen.metadata.fieldLabels as string[]) || [],
-          annotatedLabels: (screen.metadata.labels as string[]) || [],
+          aiControls: (screen.metadata.aiControls as Array<{
+            label: string;
+            whatItIs: string;
+            whenToUse: string;
+            howToUse: string[];
+            proTip?: string;
+          }>) || [],
+          annotatedLabels: ((screen.metadata.annotatedLabels as string[]) || (screen.metadata.labels as string[]) || []),
         },
       };
     });

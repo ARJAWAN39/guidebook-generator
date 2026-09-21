@@ -209,7 +209,7 @@ function normalizeStepKey(step: ExecutedStep): string {
 }
 
 function isWeakGuideEvidence(step: ExecutedStep): boolean {
-  if (!step.success || !step.screenshotUrl) return true;
+  if (!step.success || (!step.screenshotUrl && !step.fullPageScreenshotUrl)) return true;
   if (step.visualReview && (!step.visualReview.accepted || step.visualReview.score < Number(process.env.AI_MIN_VISUAL_SCORE || 80))) return true;
   const isElementor = (step.currentUrl || step.step.urlPath || "").includes("action=elementor") || /elementor/i.test(step.step.title);
   if (isElementor) return false;
@@ -243,10 +243,26 @@ function selectGuideSteps(executedSteps: ExecutedStep[]): ExecutedStep[] {
   return [...selected.values()];
 }
 
-function findGuideStep(steps: ExecutedStep[], usedStepIds: Set<string>, pattern: RegExp): ExecutedStep | undefined {
+function identityHaystack(step: ExecutedStep): string {
+  return `${step.step.urlPath} ${step.currentUrl || ""} ${step.step.title} ${step.step.targetSelector || ""} ${(step.step.labels || []).join(" ")} ${(step.step.highlightSelectors || []).join(" ")}`;
+}
+
+function findGuideStep(
+  steps: ExecutedStep[],
+  usedStepIds: Set<string>,
+  pattern: RegExp,
+  exclude?: RegExp,
+  scope: "full" | "identity" = "full",
+): ExecutedStep | undefined {
   return steps.find((step) => {
     if (usedStepIds.has(step.step.id)) return false;
-    const haystack = `${step.step.urlPath} ${step.currentUrl || ""} ${step.step.title} ${step.step.sectionTitle} ${step.pageTitle || ""}`;
+    // Narrow scope: section titles and instructions routinely mention
+    // Elementor/login in passing, so exclusions (and the top-bar Elementor
+    // match) only consider step identity fields.
+    if (exclude && exclude.test(identityHaystack(step))) return false;
+    const haystack = scope === "identity"
+      ? identityHaystack(step)
+      : `${identityHaystack(step)} ${step.step.sectionTitle} ${step.pageTitle || ""} ${step.step.figureCaption || ""} ${step.step.instruction || ""} ${step.step.calloutNote || ""}`;
     return pattern.test(haystack);
   });
 }
@@ -1058,18 +1074,28 @@ function synthesizeBeginnerGuidebook(
   else if (compStr.includes("w3") || menuStr.includes("w3tc")) cachePluginName = "W3 Total Cache";
 
   const assignedStepIds = new Set<string>();
-  const takeStep = (pattern: RegExp): ExecutedStep | undefined => {
-    const step = findGuideStep(guideSteps, assignedStepIds, pattern);
+  const takeStep = (pattern: RegExp, exclude?: RegExp, scope: "full" | "identity" = "full"): ExecutedStep | undefined => {
+    const step = findGuideStep(guideSteps, assignedStepIds, pattern, exclude, scope);
     if (step) assignedStepIds.add(step.step.id);
     return step;
   };
 
   const stepLogin = takeStep(/login|wp-login/i);
-  const stepDashboard = takeStep(/index\.php|dashboard/i);
-  const stepFrontend = takeStep(/visit site|site name.*admin bar|admin bar.*site name|live public website.*top admin bar/i);
-  const stepTopBarElementor = takeStep(/edit with elementor action in top admin toolbar|top admin bar edit with elementor|live public website.*edit with elementor|edit with elementor action shortcut|edit with elementor link/i);
+  // Exclude the Visit Site hover step: it also lives on index.php and would
+  // otherwise be claimed here, leaving 6.1 without its figure.
+  const stepDashboard = takeStep(/index\.php|dashboard/i, /visit site|view site|wp-admin-bar-site-name|elementor/i);
+  // Take the top-bar Elementor shortcut first (identity scope: section titles
+  // mention Elementor in passing and must not trigger this) so the broader
+  // frontend pattern below cannot steal it, and vice versa.
+  const stepTopBarElementor = takeStep(/wp-admin-bar-elementor|elementor_edit|top admin bar.*elementor|elementor.*top admin bar|live public website.*elementor|edit with elementor action shortcut|edit with elementor link|frontend.*elementor|elementor.*frontend/i, undefined, "identity");
+  // NOTE: no bare "view site" token — the cache step's "View Live Site" label
+  // would otherwise be mistaken for the Visit Site shortcut.
+  const stepFrontend = takeStep(
+    /wp-admin-bar-site-name|wp-admin-bar-view-site|visit site|site name.*admin bar|admin bar.*site name|live public website|public homepage|frontend overview|homepage architecture/i,
+    /elementor|wp-login|login/i,
+  );
   const stepMedia = takeStep(/upload\.php|media library/i);
-  const stepPages = takeStep(/edit\.php\?post_type=page|pages list|pages directory/i);
+  const stepPages = takeStep(/edit\.php\?post_type=page|all pages|pages list|pages directory|manage pages|pages management/i);
   const stepPageEditor = takeStep(/post-new\.php\?post_type=page|page editor|page document|edit page/i);
   const stepElementorAnatomy = takeStep(/elementor.*canvas|elementor.*anatomy|elementor.*workspace|full visual workspace/i);
   const stepElementorWidgets = takeStep(/widget library|element.*search|elements search/i);
@@ -1084,15 +1110,42 @@ function synthesizeBeginnerGuidebook(
   const stepMenus = takeStep(/nav-menus|menus/i);
   const stepSeo = takeStep(/seo|wpseo|rank_math|aioseo/i);
   const stepCache = takeStep(/cache|purge/i);
+  // Generic frontend screenshot reused for 6.2 only when the dedicated top-bar
+  // Elementor shortcut evidence is missing. Excludes admin tooling so the
+  // fallback is always a genuine public-website view (admin bar visible).
+  const stepLiveFallback = takeStep(
+    /homepage|live site|public website|front-end|frontend|view site|visit site/i,
+    /wp-login|dashboard|upload|edit\.php|edit-tags|post-new|post\.php|nav-menus|entries|submissions|seo|cache|elementor|inspector|navigator|responsive|widget|theme builder/i,
+  );
 
   let figureIndex = 1;
+  const MISSING_SCREENSHOT_NOTE =
+    `> ⚠️ **Screenshot missing:** the automated scan did not capture this screen, so only written steps are shown. ` +
+    `Re-run the scan and check the scan findings log for \`screenshot_excluded\` or \`visual_evidence_rejected\` entries for this workflow.\n\n`;
   const renderScreenshot = (step?: ExecutedStep, captionTitle?: string): string => {
-    if (!step?.screenshotUrl || usedStepIds.has(step.step.id)) return "";
+    const imgUrl = step?.screenshotUrl || step?.fullPageScreenshotUrl;
+    if (!step || !imgUrl || usedStepIds.has(step.step.id)) return "";
     usedStepIds.add(step.step.id);
     const currentFigNum = figureIndex++;
     const caption = `Figure ${currentFigNum} — ${cleanGuideText(captionTitle || step.step.figureCaption || step.step.title)}`;
 
-    let out = `\n![${caption}](${step.screenshotUrl})\n\n`;
+    let out = `\n![${caption}](${imgUrl})\n\n`;
+    out += `*${caption}*\n\n`;
+    out += generateDetailedCalloutBreakdown(step, currentFigNum, context, understanding);
+    return out;
+  };
+  /**
+   * Fallback renderer that reuses an already-figured screenshot (e.g. the
+   * dashboard, which also shows the top admin bar) under a new Figure number
+   * so Method sections never ship as text-only.
+   */
+  const renderScreenshotReuse = (step?: ExecutedStep, captionTitle?: string): string => {
+    const imgUrl = step?.screenshotUrl || step?.fullPageScreenshotUrl;
+    if (!step || !imgUrl) return "";
+    const currentFigNum = figureIndex++;
+    const caption = `Figure ${currentFigNum} — ${cleanGuideText(captionTitle || step.step.figureCaption || step.step.title)}`;
+
+    let out = `\n![${caption}](${imgUrl})\n\n`;
     out += `*${caption}*\n\n`;
     out += generateDetailedCalloutBreakdown(step, currentFigNum, context, understanding);
     return out;
@@ -1106,7 +1159,7 @@ function synthesizeBeginnerGuidebook(
     { title: "5. Media Asset Management & Image Guidelines", stepsCount: stepMedia ? 1 : 0 },
     {
       title: "6. Standard Pages & Visual Page Builder (Elementor)",
-      stepsCount: (stepFrontend ? 1 : 0) + (stepTopBarElementor ? 1 : 0) + (stepPages ? 1 : 0) + (stepPageEditor ? 1 : 0) + (stepElementorAnatomy ? 1 : 0) + (stepElementorWidgets ? 1 : 0) + (stepElementorInspector ? 1 : 0) + (stepElementorNavigator ? 1 : 0) + (stepElementorResponsive ? 1 : 0) + (stepElementorTemplates ? 1 : 0),
+      stepsCount: ((stepFrontend || stepDashboard) ? 1 : 0) + ((stepTopBarElementor || stepLiveFallback) ? 1 : 0) + (stepPages ? 1 : 0) + (stepPageEditor ? 1 : 0) + (stepElementorAnatomy ? 1 : 0) + (stepElementorWidgets ? 1 : 0) + (stepElementorInspector ? 1 : 0) + (stepElementorNavigator ? 1 : 0) + (stepElementorResponsive ? 1 : 0) + (stepElementorTemplates ? 1 : 0),
     },
     { title: "7. Website Catalog & Content Workflows", stepsCount: (stepProducts ? 1 : 0) + (stepCpt ? 1 : 0) },
     { title: "8. Company News & Articles", stepsCount: stepPosts ? 1 : 0 },
@@ -1225,9 +1278,9 @@ function synthesizeBeginnerGuidebook(
   md += `2. Hover your mouse cursor over your website name in the top-left corner.\n`;
   md += `3. In the dropdown menu that appears, click **Visit Site**.\n`;
   md += `4. Your browser will switch from the admin dashboard to your live public website.\n\n`;
-  if (stepFrontend) {
-    md += renderScreenshot(stepFrontend, "WordPress Admin Bar — Site Name & Visit Site Shortcut");
-  }
+  md += renderScreenshot(stepFrontend, "WordPress Admin Bar — Site Name & Visit Site Shortcut") ||
+    renderScreenshotReuse(stepDashboard, "WordPress Admin Bar — Site Name & Visit Site Shortcut (top bar on dashboard)") ||
+    MISSING_SCREENSHOT_NOTE;
 
   // 6.2 Method 1 (Step 2): Launching the Visual Builder from the Live Website ("Edit with Elementor")
   md += `### 6.${sec6Index++} Method 1 (Step 2): Launching the Visual Builder from the Live Website ("Edit with Elementor")\n`;
@@ -1236,9 +1289,9 @@ function synthesizeBeginnerGuidebook(
   md += `2. Look at the top black admin bar that stays visible across the top of your screen while logged in.\n`;
   md += `3. Click the **Edit with Elementor** button in the top toolbar.\n`;
   md += `4. Elementor will launch and load the visual drag-and-drop workspace in 2–3 seconds.\n\n`;
-  if (stepTopBarElementor) {
-    md += renderScreenshot(stepTopBarElementor, "Live Public Website — Edit with Elementor Action Shortcut");
-  }
+  md += renderScreenshot(stepTopBarElementor, "Live Public Website — Edit with Elementor Action Shortcut") ||
+    renderScreenshot(stepLiveFallback, "Live Public Website — Top Admin Bar with Elementor Shortcut") ||
+    MISSING_SCREENSHOT_NOTE;
 
   // 6.3 Method 2: Finding & Managing Pages in WordPress Admin ("All Pages")
   md += `### 6.${sec6Index++} Method 2: Finding & Managing Pages in WordPress Admin ("All Pages")\n`;
@@ -1247,9 +1300,7 @@ function synthesizeBeginnerGuidebook(
   md += `2. You will see a list of every page created on your website along with its published date and author.\n`;
   md += `3. Use the search bar in the top-right corner to locate your target page.\n`;
   md += `4. Hover your mouse over the page title and click **Edit with Elementor**.\n\n`;
-  if (stepPages) {
-    md += renderScreenshot(stepPages, "WordPress Pages Directory and Search Filters");
-  }
+  md += renderScreenshot(stepPages, "WordPress Pages Directory and Search Filters") || MISSING_SCREENSHOT_NOTE;
 
   // 6.4 Page Document Settings & Publishing Controls
   md += `### 6.${sec6Index++} Page Document Settings & Publishing Controls\n`;
@@ -1483,7 +1534,7 @@ export function synthesizeWithBlueprint(
 
   const findStep = (pattern: RegExp): ExecutedStep | undefined => {
     return executedSteps.find(
-      (s) => !embeddedStepIds.has(s.step.id) && (pattern.test(s.step.urlPath) || pattern.test(s.step.title) || pattern.test(s.step.sectionTitle))
+      (s) => !embeddedStepIds.has(s.step.id) && (pattern.test(s.step.urlPath) || pattern.test(s.step.title) || pattern.test(s.step.sectionTitle) || pattern.test(s.currentUrl || "") || pattern.test((s.step.labels || []).join(" ")) || pattern.test(s.step.targetSelector || ""))
     );
   };
 

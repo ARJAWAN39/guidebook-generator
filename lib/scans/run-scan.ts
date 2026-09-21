@@ -768,6 +768,15 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
           metadata: {
             ...analysis.metadata,
             visualReview,
+            // Persisted so Re-Generate (resynthesize) keeps the same callout
+            // badges and control descriptions without re-running the browser.
+            labels: (annotationResult.labels && annotationResult.labels.length > 0) ? annotationResult.labels : highlightLabels,
+            annotatedLabels: (annotationResult.labels && annotationResult.labels.length > 0) ? annotationResult.labels : highlightLabels,
+            aiControls: aiScreenResult?.controls || [],
+            buttons: pageState.buttons.map((button) => button.text),
+            headings: pageState.headings,
+            tableRows: pageState.tableRows,
+            tabs: pageState.tabs.map((tab) => tab.text),
           },
         });
 

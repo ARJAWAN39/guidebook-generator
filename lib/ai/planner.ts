@@ -76,6 +76,9 @@ SAFETY RULES:
 - ONLY safe, non-destructive navigation and tab opening.
 - NEVER delete, publish, change settings, or submit live form data.
 - Use realistic admin paths relative to wp-admin (e.g. "edit.php?post_type=product", "post-new.php?post_type=product", "upload.php", "edit.php?post_type=page").
+- FRONTEND REQUIREMENT: You MUST include these two steps exactly as specified (they teach clients how to reach the visual builder from the live site and back every Section 6 of the handbook):
+  * Title "WordPress Admin Bar — Site Name & Visit Site Shortcut", instruction mentioning hovering the site title [Site Name] in the top black admin toolbar and clicking [Visit Site Shortcut], urlPath "index.php", action "hover", targetSelector "#wp-admin-bar-site-name", highlightSelectors ["#wp-admin-bar-site-name", "#wp-admin-bar-view-site", "#wpadminbar"], labels ["Site Name", "Visit Site Shortcut"].
+  * Title "Live Public Website — Edit with Elementor Action Shortcut", instruction mentioning clicking the Edit with Elementor link [Edit with Elementor] in the top black toolbar while viewing the live public website, urlPath "${context.siteUrl}", action "hover", targetSelector "#wp-admin-bar-elementor_edit", highlightSelectors ["#wp-admin-bar-elementor_edit", "#wpadminbar"], labels ["Edit with Elementor", "Header & Footer Shortcuts"].
 ${isElementor ? `- ELEMENTOR REQUIREMENT: When Elementor is present or requested, you MUST include visual editor steps using urlPath "${elementorPath}" with titles covering:
   * "Elementor Full Visual Workspace Anatomy" (highlight: ["#elementor-panel, .elementor-panel", "#elementor-preview-responsive-wrapper, #elementor-preview-iframe"], labels: ["Widget Library & Tool Panel", "Live Visual Canvas"])
   * "Elementor Widget Library & Elements Search" (highlight: ["#elementor-panel-elements-search-input", ".elementor-panel-category-basic, .elementor-element-wrapper:nth-of-type(1)"], labels: ["Search Widgets", "Basic Widgets Grid"])
@@ -203,8 +206,83 @@ function sanitizePlan(plan: AutomationPlan, context: SiteDiscoveryContext): Auto
     guideTitle: plan.guideTitle || `${context.siteTitle || "WordPress"} Website User Guide`,
     summary: plan.summary || "Step-by-step user guide for website content management.",
     targetAudience: plan.targetAudience || "Client content managers",
-    sections,
+    sections: ensureFrontendSteps(sections, context),
   };
+}
+
+/**
+ * Guarantees the two frontend hover steps exist even when the LLM omits or
+ * renames them. Without these, Section 6.1/6.2 of the handbook renders as
+ * text-only with no screenshot.
+ */
+function ensureFrontendSteps(
+  sections: AutomationPlan["sections"],
+  context: SiteDiscoveryContext,
+): AutomationPlan["sections"] {
+  const allSteps = sections.flatMap((sec) => sec.steps);
+  const hasVisitSite = allSteps.some(
+    (st) =>
+      st.targetSelector === "#wp-admin-bar-site-name" ||
+      /visit site|view-site|wp-admin-bar-site-name|wp-admin-bar-view-site/i.test(
+        `${st.title} ${st.figureCaption} ${(st.labels || []).join(" ")} ${(st.highlightSelectors || []).join(" ")}`,
+      ),
+  );
+  const hasTopBarElementor = allSteps.some(
+    (st) =>
+      st.targetSelector === "#wp-admin-bar-elementor_edit" ||
+      /wp-admin-bar-elementor|elementor_edit|top admin bar.*elementor|elementor.*top admin bar|live public website.*elementor|edit with elementor action shortcut/i.test(
+        `${st.title} ${st.sectionTitle}`,
+      ),
+  );
+  if (hasVisitSite && hasTopBarElementor) return sections;
+
+  const missing: PlanStep[] = [];
+  if (!hasVisitSite) {
+    missing.push({
+      id: "step-frontend-visit-site",
+      stepNumber: 0,
+      sectionTitle: "1. Website Overview & Public Architecture",
+      title: "WordPress Admin Bar — Site Name & Visit Site Shortcut",
+      instruction:
+        "In the WordPress admin dashboard, hover over your site title [Site Name] in the top black admin toolbar and click [Visit Site Shortcut] to switch directly to the live public website.",
+      urlPath: "index.php",
+      action: "hover",
+      targetSelector: "#wp-admin-bar-site-name",
+      highlightSelectors: ["#wp-admin-bar-site-name", "#wp-admin-bar-view-site", "#wpadminbar"],
+      labels: ["Site Name", "Visit Site Shortcut"],
+      figureCaption: "Figure — WordPress Admin Bar — Site Name & Visit Site Shortcut",
+      calloutNote: "Hover over the site title in the top admin bar to open the quick shortcut to your live public website.",
+    });
+  }
+  if (!hasTopBarElementor) {
+    missing.push({
+      id: "step-frontend-elementor-shortcut",
+      stepNumber: 0,
+      sectionTitle: "1. Website Overview & Public Architecture",
+      title: "Live Public Website — Edit with Elementor Action Shortcut",
+      instruction:
+        "While viewing any page on your live public website, click the Edit with Elementor link [Edit with Elementor] in the top black toolbar to directly enter the visual builder.",
+      urlPath: context.siteUrl,
+      action: "hover",
+      targetSelector: "#wp-admin-bar-elementor_edit",
+      highlightSelectors: ["#wp-admin-bar-elementor_edit", "#wpadminbar"],
+      labels: ["Edit with Elementor", "Header & Footer Shortcuts"],
+      figureCaption: "Figure — Live Public Website — Edit with Elementor Action Shortcut",
+      calloutNote: "Clicking Edit with Elementor from the live site immediately opens the page in the visual drag-and-drop editor.",
+    });
+  }
+
+  const patched = sections.length > 0 ? [...sections] : [{
+    title: "1. Website Overview & Public Architecture",
+    description: "Overview of the public frontend website layout, top navigation, and visual live page builder.",
+    steps: [],
+  }];
+  patched[0] = { ...patched[0], steps: [...missing, ...patched[0].steps] };
+  let stepIndex = 1;
+  return patched.map((sec) => ({
+    ...sec,
+    steps: sec.steps.map((st) => ({ ...st, stepNumber: stepIndex++ })),
+  }));
 }
 
 export function generateDeterministicPlan(
