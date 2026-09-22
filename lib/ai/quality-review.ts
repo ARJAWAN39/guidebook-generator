@@ -44,6 +44,18 @@ function heuristicGuideReview(guidebook: GuidebookOutput, acceptedSteps: Execute
     blockers.push("Guide is unexpectedly short given the number of captured workflows.");
   }
 
+  // Text-only Method sections: each missing figure ships an explicit note.
+  const missingNotes = (guidebook.markdown.match(/Screenshot missing/g) || []).length;
+  if (missingNotes > 0) {
+    warnings.push(`${missingNotes} section(s) ship without screenshots (see ⚠️ notes); re-scan to capture the missing evidence.`);
+  }
+  // Entry-path coverage: a guide teaching the Elementor entry path must show it.
+  const teachesEntryPath = /method 1 \(step 1\)|navigating from dashboard to live website/i.test(guidebook.markdown);
+  const hasVisitSiteFigure = /!\[Figure[^]]*visit site/i.test(guidebook.markdown);
+  if (teachesEntryPath && !hasVisitSiteFigure) {
+    warnings.push("Guide teaches dashboard-to-site navigation but embeds no Visit Site screenshot; clients cannot see the entry path.");
+  }
+
   const score = Math.max(0, 100 - blockers.length * 22 - warnings.length * 4);
   return {
     passed: blockers.length === 0 && score >= Number(process.env.AI_MIN_GUIDE_SCORE || 90),

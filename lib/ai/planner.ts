@@ -213,9 +213,10 @@ function sanitizePlan(plan: AutomationPlan, context: SiteDiscoveryContext): Auto
 /**
  * Guarantees the two frontend hover steps exist even when the LLM omits or
  * renames them. Without these, Section 6.1/6.2 of the handbook renders as
- * text-only with no screenshot.
+ * text-only with no screenshot. Exported so the resynthesize API can upgrade
+ * plans stored by older code.
  */
-function ensureFrontendSteps(
+export function ensureFrontendSteps(
   sections: AutomationPlan["sections"],
   context: SiteDiscoveryContext,
 ): AutomationPlan["sections"] {

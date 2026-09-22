@@ -4,6 +4,7 @@ import { signedArtifactUrl } from "@/lib/scans/object-store";
 import { synthesizeGuidebook, synthesizeWithBlueprint, type ExecutedStep, type GuidebookOutput } from "@/lib/ai/synthesizer";
 import { detectWebsiteArchetype, ARCHETYPE_BLUEPRINTS } from "@/lib/ai/archetypes";
 import type { AutomationPlan, SiteDiscoveryContext } from "@/lib/ai/planner";
+import { ensureFrontendSteps } from "@/lib/ai/planner";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -46,7 +47,31 @@ export async function POST(request: Request, { params }: { params: Promise<{ sca
       }),
     );
 
-    const planSteps = snapshot.plan?.sections.flatMap((section) => section.steps) || [];
+    const siteContext: SiteDiscoveryContext = {
+      siteUrl: snapshot.siteUrl,
+      adminUrl: `${snapshot.siteUrl.replace(/\/+$/, "")}/wp-admin/`,
+      siteTitle: snapshot.title || "Website",
+      adminMenus: [],
+      detectedComponents: snapshot.detectedComponents || [],
+      postTypes: [],
+    };
+
+    const storedPlan: AutomationPlan = snapshot.plan || {
+      prompt: snapshot.prompt || "",
+      guideTitle: `${snapshot.title || "Website"} - User Guide`,
+      summary: `${snapshot.understanding?.workflowSummary || "Complete website user guide."}`,
+      targetAudience: "Website Administrator & Content Manager",
+      sections: [],
+    };
+    // Upgrade plans stored by older code that lack the frontend entry steps,
+    // so re-synthesis and the displayed AI Action Plan stay structurally
+    // correct. (Figures still require a fresh scan when evidence is missing.)
+    const plan: AutomationPlan = {
+      ...storedPlan,
+      sections: ensureFrontendSteps(storedPlan.sections, siteContext),
+    };
+
+    const planSteps = plan.sections.flatMap((section) => section.steps);
 
     // Reconstruct ExecutedSteps
     const executedSteps: ExecutedStep[] = screensWithUrls.map((screen, index) => {
@@ -97,23 +122,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ sca
       };
     });
 
-    const siteContext: SiteDiscoveryContext = {
-      siteUrl: snapshot.siteUrl,
-      adminUrl: `${snapshot.siteUrl.replace(/\/+$/, "")}/wp-admin/`,
-      siteTitle: snapshot.title || "Website",
-      adminMenus: [],
-      detectedComponents: snapshot.detectedComponents || [],
-      postTypes: [],
-    };
-
-    const plan: AutomationPlan = snapshot.plan || {
-      prompt: snapshot.prompt || "",
-      guideTitle: `${snapshot.title || "Website"} - User Guide`,
-      summary: `${snapshot.understanding?.workflowSummary || "Complete website user guide."}`,
-      targetAudience: "Website Administrator & Content Manager",
-      sections: [],
-    };
-
     let newGuidebook: GuidebookOutput;
     try {
       newGuidebook = await synthesizeGuidebook(plan, executedSteps, siteContext, snapshot.understanding);
@@ -123,9 +131,11 @@ export async function POST(request: Request, { params }: { params: Promise<{ sca
       newGuidebook = synthesizeWithBlueprint(plan, executedSteps, siteContext, ARCHETYPE_BLUEPRINTS[archetypeKey], snapshot.understanding);
     }
 
-    // Update database record
+    // Update database record (including the upgraded plan so the AI Action
+    // Plan tab stays structurally correct on subsequent views)
     await updateScan(scanId, {
       generatedGuidebook: newGuidebook,
+      automationPlan: plan,
     });
 
     const updatedSnapshot = await getScanSnapshot(scanId);

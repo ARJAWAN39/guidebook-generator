@@ -449,19 +449,39 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
 
         if (planStep.action === "hover" && planStep.targetSelector) {
           try {
+            const targetCount = await page.locator(planStep.targetSelector).count().catch(() => 0);
+            if (targetCount === 0) {
+              await recordFinding({
+                scanId,
+                severity: "warning",
+                kind: "hover_target_missing",
+                url: redactUrl(page.url()),
+                message: `${planStep.title}: hover target "${planStep.targetSelector}" not found in DOM; screenshot will lack the hover state.`,
+              });
+            }
             await page.locator(planStep.targetSelector).first().hover({ timeout: 5000 }).catch(() => undefined);
-            await page.evaluate((selector) => {
+            const submenuState = await page.evaluate((selector) => {
               const el = document.querySelector(selector);
-              if (el) {
-                el.classList.add("hover");
-                const sub = el.querySelector(".ab-sub-wrapper, .ab-submenu, ul");
-                if (sub) {
-                  (sub as HTMLElement).style.display = "block";
-                  (sub as HTMLElement).style.visibility = "visible";
-                  (sub as HTMLElement).style.opacity = "1";
-                }
-              }
-            }, planStep.targetSelector).catch(() => undefined);
+              if (!el) return "target-missing";
+              el.classList.add("hover");
+              const sub = el.querySelector(".ab-sub-wrapper, .ab-submenu, ul");
+              if (!sub) return "no-submenu";
+              (sub as HTMLElement).style.display = "block";
+              (sub as HTMLElement).style.visibility = "visible";
+              (sub as HTMLElement).style.opacity = "1";
+              const rect = (sub as HTMLElement).getBoundingClientRect();
+              const style = window.getComputedStyle(sub as HTMLElement);
+              return rect.width > 0 && rect.height > 0 && style.visibility !== "hidden" ? "submenu-open" : "submenu-hidden";
+            }, planStep.targetSelector).catch(() => "evaluation-failed" as const);
+            if (submenuState !== "submenu-open" && submenuState !== "no-submenu") {
+              await recordFinding({
+                scanId,
+                severity: "warning",
+                kind: "hover_no_submenu",
+                url: redactUrl(page.url()),
+                message: `${planStep.title}: hover state "${submenuState}" for "${planStep.targetSelector}"; dropdown may not be visible in screenshot.`,
+              });
+            }
             await page.waitForTimeout(500);
           } catch {
             // non-fatal

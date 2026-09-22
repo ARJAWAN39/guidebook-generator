@@ -42,26 +42,37 @@ export default function EvidenceDashboard({ snapshot, session, onReset, onSnapsh
     const hasWeakEvidence = snapshot.screens.some((screen) =>
       /loading|blank|untitled|error/i.test(`${screen.title} ${screen.screenType}`)
     );
+    // Entry-path coverage: Section 6 teaches dashboard → live site →
+    // Elementor, so its figures must exist or the handover misleads.
+    const needsElementorEntry =
+      /elementor/i.test((snapshot.detectedComponents || []).join(" ")) ||
+      /edit with elementor/i.test(markdownText);
+    const hasVisitSiteFigure = /!\[Figure[^]]*visit site/i.test(markdownText);
+    const hasTopBarElementorFigure =
+      /!\[Figure[^]]*edit with elementor action shortcut/i.test(markdownText);
+    const hasEntryFigures = hasVisitSiteFigure && (!needsElementorEntry || hasTopBarElementorFigure);
     const score = [
       hasGuidebook,
       hasScreenshots,
       hasUnderstanding,
       hasEnoughScreenshots,
       !hasWeakEvidence,
+      hasEntryFigures,
     ].filter(Boolean).length;
 
     return {
       score,
-      label: score >= 5 ? "Client-ready" : score >= 4 ? "Needs review" : "Draft only",
+      label: score >= 6 ? "Client-ready" : score >= 4 ? "Needs review" : "Draft only",
       checks: [
         { label: "Guidebook text generated", pass: hasGuidebook },
         { label: "Screenshots embedded", pass: hasScreenshots },
         { label: "Site-specific understanding available", pass: hasUnderstanding },
         { label: "Most planned workflows captured", pass: hasEnoughScreenshots },
         { label: "No obvious blank/loading evidence titles", pass: !hasWeakEvidence },
+        { label: "Entry-path figures present (Visit Site + Elementor shortcut)", pass: hasEntryFigures },
       ],
     };
-  }, [guidebook, snapshot.plan, snapshot.screens, understanding]);
+  }, [guidebook, snapshot.plan, snapshot.screens, snapshot.detectedComponents, understanding, markdownText]);
 
   const handleCopyMarkdown = () => {
     if (!guidebook?.markdown) return;

@@ -1134,22 +1134,6 @@ function synthesizeBeginnerGuidebook(
     out += generateDetailedCalloutBreakdown(step, currentFigNum, context, understanding);
     return out;
   };
-  /**
-   * Fallback renderer that reuses an already-figured screenshot (e.g. the
-   * dashboard, which also shows the top admin bar) under a new Figure number
-   * so Method sections never ship as text-only.
-   */
-  const renderScreenshotReuse = (step?: ExecutedStep, captionTitle?: string): string => {
-    const imgUrl = step?.screenshotUrl || step?.fullPageScreenshotUrl;
-    if (!step || !imgUrl) return "";
-    const currentFigNum = figureIndex++;
-    const caption = `Figure ${currentFigNum} — ${cleanGuideText(captionTitle || step.step.figureCaption || step.step.title)}`;
-
-    let out = `\n![${caption}](${imgUrl})\n\n`;
-    out += `*${caption}*\n\n`;
-    out += generateDetailedCalloutBreakdown(step, currentFigNum, context, understanding);
-    return out;
-  };
 
   const beginnerSections = [
     { title: "1. Start Here & Safety First", stepsCount: 1 },
@@ -1159,7 +1143,7 @@ function synthesizeBeginnerGuidebook(
     { title: "5. Media Asset Management & Image Guidelines", stepsCount: stepMedia ? 1 : 0 },
     {
       title: "6. Standard Pages & Visual Page Builder (Elementor)",
-      stepsCount: ((stepFrontend || stepDashboard) ? 1 : 0) + ((stepTopBarElementor || stepLiveFallback) ? 1 : 0) + (stepPages ? 1 : 0) + (stepPageEditor ? 1 : 0) + (stepElementorAnatomy ? 1 : 0) + (stepElementorWidgets ? 1 : 0) + (stepElementorInspector ? 1 : 0) + (stepElementorNavigator ? 1 : 0) + (stepElementorResponsive ? 1 : 0) + (stepElementorTemplates ? 1 : 0),
+      stepsCount: (stepFrontend ? 1 : 0) + ((stepTopBarElementor || stepLiveFallback) ? 1 : 0) + (stepPages ? 1 : 0) + (stepPageEditor ? 1 : 0) + (stepElementorAnatomy ? 1 : 0) + (stepElementorWidgets ? 1 : 0) + (stepElementorInspector ? 1 : 0) + (stepElementorNavigator ? 1 : 0) + (stepElementorResponsive ? 1 : 0) + (stepElementorTemplates ? 1 : 0),
     },
     { title: "7. Website Catalog & Content Workflows", stepsCount: (stepProducts ? 1 : 0) + (stepCpt ? 1 : 0) },
     { title: "8. Company News & Articles", stepsCount: stepPosts ? 1 : 0 },
@@ -1279,7 +1263,6 @@ function synthesizeBeginnerGuidebook(
   md += `3. In the dropdown menu that appears, click **Visit Site**.\n`;
   md += `4. Your browser will switch from the admin dashboard to your live public website.\n\n`;
   md += renderScreenshot(stepFrontend, "WordPress Admin Bar — Site Name & Visit Site Shortcut") ||
-    renderScreenshotReuse(stepDashboard, "WordPress Admin Bar — Site Name & Visit Site Shortcut (top bar on dashboard)") ||
     MISSING_SCREENSHOT_NOTE;
 
   // 6.2 Method 1 (Step 2): Launching the Visual Builder from the Live Website ("Edit with Elementor")

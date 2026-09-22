@@ -59,14 +59,14 @@ describe("Section 6 frontend screenshots", () => {
     expect(s61 + s62 + s63).not.toContain("Screenshot missing");
   });
 
-  it("reuses the dashboard screenshot for 6.1 and warns for 6.2 when frontend evidence is missing", () => {
+  it("warns explicitly for 6.1 and 6.2 when frontend evidence is missing", () => {
     const plan = generateDeterministicPlan("Elementor guide", context);
     const planSteps = plan.sections.flatMap((s) => s.steps);
     // Drop the two frontend hover steps entirely (capture failed/skipped).
     const remaining = planSteps.filter(
       (st) => st.targetSelector !== "#wp-admin-bar-site-name" && st.targetSelector !== "#wp-admin-bar-elementor_edit",
     );
-    // Keep only admin steps: no genuine frontend screenshot exists for 6.2 fallback.
+    // Keep only admin steps: no genuine frontend screenshot exists for fallbacks.
     const adminOnly = remaining.filter((st) => !st.urlPath.startsWith("http"));
     const executed = executedFor(adminOnly);
 
@@ -74,9 +74,9 @@ describe("Section 6 frontend screenshots", () => {
 
     const s61 = sectionRange(guidebook.markdown, "### 6.1", "### 6.2");
     const s62 = sectionRange(guidebook.markdown, "### 6.2", "### 6.3");
-    // 6.1 falls back to the dashboard screenshot (same top admin bar).
-    expect(s61).toContain("![Figure");
-    // 6.2 has no usable fallback: explicit warning instead of silent text-only.
+    // No misleading reuse: an explicit warning instead of a wrong figure.
+    expect(s61).toContain("Screenshot missing");
+    expect(s61).not.toContain("![Figure");
     expect(s62).toContain("Screenshot missing");
   });
 
