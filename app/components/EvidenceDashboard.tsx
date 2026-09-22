@@ -487,7 +487,9 @@ export default function EvidenceDashboard({ snapshot, session, onReset, onSnapsh
                         ? "🛡️ Blocked"
                         : link.ok === true
                         ? `✓ ${link.statusCode || "OK"}`
-                        : `✕ ${link.statusCode || "Failed"}`}
+                        : link.ok === false || link.statusCode !== undefined || link.error
+                        ? `✕ ${link.statusCode || "Failed"}`
+                        : "○ Not checked"}
                     </td>
                     <td>{link.scope}</td>
                     <td title={link.targetUrl}>{link.targetUrl}</td>

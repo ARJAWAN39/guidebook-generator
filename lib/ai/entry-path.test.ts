@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { ensureFrontendSteps, type SiteDiscoveryContext } from "./planner";
+import { ensureFrontendSteps, normalizeCacheHoverSteps, generateDeterministicPlan, type AutomationPlan, type SiteDiscoveryContext } from "./planner";
 import { reviewGuidebookQuality } from "./quality-review";
 
 const context: SiteDiscoveryContext = {
@@ -97,5 +97,40 @@ describe("frontend entry-path backstop", () => {
     );
     expect(report.warnings.some((w) => /without screenshots/i.test(w))).toBe(true);
     expect(report.warnings.some((w) => /visit site/i.test(w))).toBe(true);
+  });
+
+  it("plans the cache-purge step as a hover so it survives screenshot dedup", () => {
+    const plan = generateDeterministicPlan("Cache guide", context);
+    const cacheStep = plan.sections
+      .flatMap((s) => s.steps)
+      .find((st) => /cache purge/i.test(st.title));
+    expect(cacheStep).toBeDefined();
+    expect(cacheStep!.action).toBe("hover");
+    expect(cacheStep!.targetSelector).toContain("litespeed");
+  });
+
+  it("normalizes LLM-planned cache navigate steps into hover steps", () => {
+    const sections: AutomationPlan["sections"] = [
+      {
+        title: "Cache",
+        description: "Cache",
+        steps: [
+          {
+            id: "step-1",
+            stepNumber: 1,
+            sectionTitle: "Cache",
+            title: "Purge the Cache",
+            instruction: "Click Purge All.",
+            urlPath: "index.php",
+            action: "navigate",
+            highlightSelectors: ["#wp-admin-bar-litespeed-menu"],
+            figureCaption: "Figure 1",
+          },
+        ],
+      },
+    ];
+    const normalized = normalizeCacheHoverSteps(sections);
+    expect(normalized[0].steps[0].action).toBe("hover");
+    expect(normalized[0].steps[0].targetSelector).toContain("litespeed");
   });
 });

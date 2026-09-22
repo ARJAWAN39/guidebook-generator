@@ -206,8 +206,38 @@ function sanitizePlan(plan: AutomationPlan, context: SiteDiscoveryContext): Auto
     guideTitle: plan.guideTitle || `${context.siteTitle || "WordPress"} Website User Guide`,
     summary: plan.summary || "Step-by-step user guide for website content management.",
     targetAudience: plan.targetAudience || "Client content managers",
-    sections: ensureFrontendSteps(sections, context),
+    sections: ensureFrontendSteps(normalizeCacheHoverSteps(sections), context),
   };
+}
+
+/**
+ * The cache-purge step must hover its admin-bar menu (not just navigate):
+ * index.php is shared with several steps and plain navigation gets
+ * deduplicated, while hovering opens the Purge dropdown the guidebook
+ * actually documents. Matches the deterministic planner's own step shape.
+ */
+export function normalizeCacheHoverSteps(
+  sections: AutomationPlan["sections"],
+): AutomationPlan["sections"] {
+  return sections.map((sec) => ({
+    ...sec,
+    steps: sec.steps.map((st) => {
+      const isCacheStep =
+        /cache|purge/i.test(`${st.title} ${st.instruction}`) &&
+        st.urlPath === "index.php" &&
+        st.action === "navigate";
+      if (!isCacheStep) return st;
+      const menuSelector = (st.highlightSelectors || []).find((sel) =>
+        /litespeed|wp-rocket|w3tc|sg-optimizer|cache/i.test(sel),
+      );
+      return {
+        ...st,
+        action: "hover" as const,
+        targetSelector:
+          st.targetSelector || menuSelector || "#wp-admin-bar-litespeed-menu, #wp-admin-bar-wp-rocket",
+      };
+    }),
+  }));
 }
 
 /**
@@ -823,7 +853,8 @@ export function generateDeterministicPlan(
         title: "Cache Purge & Live Verification Controls",
         instruction: "After publishing changes, hover over the Cache Purge tool in the top bar [Cache Purge Button] -> click Purge All, then click View Site [View Live Site] in Incognito.",
         urlPath: "index.php",
-        action: "navigate",
+        action: "hover",
+        targetSelector: "#wp-admin-bar-litespeed-menu, #wp-admin-bar-wp-rocket",
         highlightSelectors: ["#wp-admin-bar-litespeed-menu", "#wp-admin-bar-wp-rocket", "#wpadminbar"],
         labels: ["Cache Purge Button", "View Live Site"],
         figureCaption: `Figure ${stepIndex - 1} — WordPress Cache Purge & Verification Controls`,

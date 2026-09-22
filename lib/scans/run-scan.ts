@@ -862,9 +862,14 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
       }
 
       const links = await extractLinks(page);
+      const pageBase = page.url().split("#")[0];
       for (const { href } of links.slice(0, 30)) {
         try {
           const u = new URL(href, page.url());
+          // Same-page fragment anchors (e.g. WordPress "Skip to main
+          // content" links like #wpbody-content) can never meaningfully
+          // fail; recording them only pollutes the Safety Log.
+          if (u.hash && u.toString().split("#")[0] === pageBase) continue;
           await recordLink({
             scanId,
             sourceUrl: page.url(),
