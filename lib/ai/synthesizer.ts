@@ -1081,9 +1081,13 @@ function synthesizeBeginnerGuidebook(
   };
 
   const stepLogin = takeStep(/login|wp-login/i);
-  // Exclude the Visit Site hover step: it also lives on index.php and would
-  // otherwise be claimed here, leaving 6.1 without its figure.
-  const stepDashboard = takeStep(/index\.php|dashboard/i, /visit site|view site|wp-admin-bar-site-name|elementor/i);
+  // Match on the "dashboard" token (title/section/url), never on bare
+  // index.php alone: the cache and SEO-fallback steps also live on index.php
+  // and would otherwise be claimed here. Exclude the Visit Site hover step,
+  // Elementor toolbar steps, and SEO plugin screens (e.g.
+  // admin.php?page=wpseo_dashboard contains "dashboard") so a missing
+  // dashboard can never backfill with the wrong screenshot.
+  const stepDashboard = takeStep(/dashboard/i, /visit site|view site|wp-admin-bar-site-name|elementor|admin\.php|wpseo|seo|cache|purge|login|wp-login/i);
   // Take the top-bar Elementor shortcut first (identity scope: section titles
   // mention Elementor in passing and must not trigger this) so the broader
   // frontend pattern below cannot steal it, and vice versa.
@@ -1237,9 +1241,7 @@ function synthesizeBeginnerGuidebook(
   // 4. Dashboard Overview
   md += `## 4. Dashboard & Navigation Overview\n\n`;
   md += `### Understanding the Control Room Layout\n`;
-  if (stepDashboard) {
-    md += renderScreenshot(stepDashboard, "WordPress Admin Dashboard and Navigation Sidebar");
-  }
+  md += renderScreenshot(stepDashboard, "WordPress Admin Dashboard and Navigation Sidebar") || MISSING_SCREENSHOT_NOTE;
 
   // 5. Media Asset Management
   md += `## 5. Media Asset Management & Image Guidelines\n\n`;

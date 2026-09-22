@@ -160,4 +160,47 @@ describe("Section 6 click-path screenshots", () => {
       if (step.screenshotUrl) expect(guidebook.markdown).toContain(step.screenshotUrl);
     }
   });
+
+  it("never substitutes an SEO plugin screen for the dashboard figure", () => {
+    const plan = generateDeterministicPlan("Elementor guide", context);
+    const planSteps = plan.sections.flatMap((s) => s.steps);
+    const dashboardStep = planSteps.find((st) => st.title === "Main WordPress Dashboard Overview");
+    expect(dashboardStep).toBeDefined();
+    const seoStep = planSteps.find((st) => /SEO Meta Tags/i.test(st.title));
+    expect(seoStep).toBeDefined();
+    const executed: ExecutedStep[] = planSteps.map((st) => {
+      // Dashboard capture failed; SEO step captured a Yoast-style admin page
+      // whose URL contains "dashboard" (admin.php?page=wpseo_dashboard).
+      if (st.id === dashboardStep!.id) {
+        return { step: st, success: false, pageTitle: st.title, currentUrl: `https://example.test/wp-admin/${st.urlPath}` };
+      }
+      if (st.id === seoStep!.id) {
+        return {
+          step: { ...st, urlPath: "admin.php?page=wpseo_dashboard" },
+          screenshotUrl: "https://storage.example.test/scans/abc/screens/yoast.png",
+          success: true as const,
+          pageTitle: "SEO Settings ‹ Example — WordPress",
+          currentUrl: "https://example.test/wp-admin/admin.php?page=wpseo_dashboard",
+        };
+      }
+      return {
+        step: st,
+        screenshotUrl: `https://storage.example.test/scans/abc/screens/${st.id}.png`,
+        success: true as const,
+        pageTitle: st.title,
+        currentUrl: `https://example.test/wp-admin/${st.urlPath}`,
+      };
+    });
+
+    const guidebook = synthesizeWithTemplate(plan, executed, context);
+
+    const dashSection = sectionRange(
+      guidebook.markdown,
+      "### Understanding the Control Room Layout",
+      "## 5.",
+    );
+    // Honest warning instead of the Yoast screenshot under a Dashboard caption.
+    expect(dashSection).toContain("Screenshot missing");
+    expect(dashSection).not.toContain("yoast.png");
+  });
 });
