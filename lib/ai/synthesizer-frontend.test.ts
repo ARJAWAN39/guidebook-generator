@@ -64,7 +64,7 @@ describe("Section 6 frontend screenshots", () => {
     const planSteps = plan.sections.flatMap((s) => s.steps);
     // Drop the two frontend hover steps entirely (capture failed/skipped).
     const remaining = planSteps.filter(
-      (st) => st.targetSelector !== "#wp-admin-bar-site-name" && st.targetSelector !== "#wp-admin-bar-elementor_edit",
+      (st) => st.targetSelector !== "#wp-admin-bar-site-name" && !(st.targetSelector || "").includes("wp-admin-bar-elementor"),
     );
     // Keep only admin steps: no genuine frontend screenshot exists for fallbacks.
     const adminOnly = remaining.filter((st) => !st.urlPath.startsWith("http"));

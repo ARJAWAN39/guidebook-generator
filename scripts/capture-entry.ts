@@ -39,8 +39,8 @@ const STEP_CONFIG: Record<
   { targetSelector: string; highlightSelectors: string[]; labels: string[]; callout: string }
 > = {
   elementor: {
-    targetSelector: "#wp-admin-bar-elementor_edit",
-    highlightSelectors: ["#wp-admin-bar-elementor_edit", "#wpadminbar"],
+    targetSelector: "[id^=\"wp-admin-bar-elementor_edit\"]",
+    highlightSelectors: ["[id^=\"wp-admin-bar-elementor_edit\"]", "#wp-admin-bar-elementor_edit", "#wpadminbar"],
     labels: ["Edit with Elementor"],
     callout: "Live Public Website — Edit with Elementor Action Shortcut",
   },
@@ -135,15 +135,20 @@ async function run(): Promise<void> {
 
     const adminBarCount = await page.locator("#wpadminbar").count().catch(() => 0);
     const targetCount = await page.locator(config.targetSelector).count().catch(() => 0);
+    process.stderr.write(`[capture] adminBar=${adminBarCount} target=${targetCount} url=${page.url()}\n`);
     // Diagnostic: which admin-bar items actually exist (helps when the target moved).
-    const adminBarIds = await page
-      .evaluate(() =>
+    let adminBarIds: string[] = [];
+    try {
+      adminBarIds = await page.evaluate(() =>
         [...document.querySelectorAll("#wpadminbar li")].map((li) => li.id || "?").slice(0, 40),
-      )
-      .catch(() => [] as string[]);
+      );
+    } catch (err) {
+      process.stderr.write(`[capture] adminBarIds evaluate failed: ${err instanceof Error ? err.message.split("\n")[0] : String(err)}\n`);
+    }
 
     let targetState = "target-missing";
     if (targetCount > 0) {
+      process.stderr.write(`[capture] hovering ${config.targetSelector}\n`);
       await page.locator(config.targetSelector).first().hover({ timeout: 5000 }).catch(() => undefined);
       targetState = await page
         .evaluate((selector) => {
@@ -161,6 +166,7 @@ async function run(): Promise<void> {
         }, config.targetSelector)
         .catch(() => "evaluation-failed");
       await page.waitForTimeout(500);
+      process.stderr.write(`[capture] targetState=${targetState}\n`);
     }
 
     // Keep only selectors that resolve to a visible element (mirrors run-scan).
@@ -189,6 +195,7 @@ async function run(): Promise<void> {
       calloutText: config.callout,
       labels: config.labels,
     });
+    process.stderr.write(`[capture] annotated=${annotation.count}\n`);
 
     const png = await page.screenshot({ type: "png", fullPage: false, animations: "disabled" });
     mkdirSync(dirname(outPath), { recursive: true });

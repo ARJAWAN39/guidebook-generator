@@ -36,7 +36,7 @@ describe("frontend entry-path backstop", () => {
     const upgraded = ensureFrontendSteps(stale, context);
     const all = upgraded.flatMap((s) => s.steps);
     expect(all.some((st) => st.targetSelector === "#wp-admin-bar-site-name")).toBe(true);
-    expect(all.some((st) => st.targetSelector === "#wp-admin-bar-elementor_edit")).toBe(true);
+    expect(all.some((st) => (st.targetSelector || "").includes("wp-admin-bar-elementor"))).toBe(true);
     // Step numbers stay strictly sequential after injection.
     expect(all.map((st) => st.stepNumber)).toEqual(all.map((_, i) => i + 1));
   });
@@ -67,8 +67,8 @@ describe("frontend entry-path backstop", () => {
             instruction: "Click Edit with Elementor.",
             urlPath: "https://example.test",
             action: "hover" as const,
-            targetSelector: "#wp-admin-bar-elementor_edit",
-            highlightSelectors: ["#wp-admin-bar-elementor_edit"],
+            targetSelector: "[id^=\"wp-admin-bar-elementor_edit\"]",
+            highlightSelectors: ["[id^=\"wp-admin-bar-elementor_edit\"]"],
             figureCaption: "Figure 2",
           },
         ],

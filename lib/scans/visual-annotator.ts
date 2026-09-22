@@ -204,35 +204,6 @@ export async function injectVisualAnnotations(
       const maxToRender = Math.min(validEntries.length, 4);
       const placedBadges: Array<{ top: number; bottom: number; left: number; right: number }> = [];
 
-      function getFontAwesomeSvg(label: string): string {
-        const l = (label || "").toLowerCase();
-        if (l.indexOf("widget") !== -1 || l.indexOf("add") !== -1 || l.indexOf("element") !== -1) {
-          return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" style="width:12px;height:12px;margin-right:5px;fill:#ffffff;flex-shrink:0;"><path d="M256 512A256 256 0 1 0 256 0a256 256 0 1 0 0 512zM232 344l0-64-64 0c-13.3 0-24-10.7-24-24s10.7-24 24-24l64 0 0-64c0-13.3 10.7-24 24-24s24 10.7 24 24l0 64 64 0c13.3 0 24 10.7 24 24s-10.7 24-24 24l-64 0 0 64c0 13.3-10.7 24-24 24s-24-10.7-24-24z"/></svg>`;
-        }
-        if (l.indexOf("canvas") !== -1 || l.indexOf("content") !== -1 || l.indexOf("edit") !== -1 || l.indexOf("title") !== -1) {
-          return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" style="width:12px;height:12px;margin-right:5px;fill:#ffffff;flex-shrink:0;"><path d="M471.6 21.7c-21.9-21.9-57.3-21.9-79.2 0L362.3 51.7l97.9 97.9 30.1-30.1c21.9-21.9 21.9-57.3 0-79.2L471.6 21.7zm-299.2 220c-6.1 6.1-10.8 13.6-13.5 21.9l-29.6 88.8c-2.9 8.6-.6 18.1 5.8 24.6s15.9 8.7 24.6 5.8l88.8-29.6c8.2-2.7 15.7-7.4 21.9-13.5L437.7 172.3 339.7 74.3 172.4 241.7zM96 64C43 64 0 107 0 160L0 416c0 53 43 96 96 96l256 0c53 0 96-43 96-96l0-96c0-17.7-14.3-32-32-32s-32 14.3-32 32l0 96c0 17.7-14.3 32-32 32L96 448c-17.7 0-32-14.3-32-32l0-256c0-17.7 14.3-32 32-32l96 0c17.7 0 32-14.3 32-32s-14.3-32-32-32L96 64z"/></svg>`;
-        }
-        if (l.indexOf("structure") !== -1 || l.indexOf("navigator") !== -1 || l.indexOf("menu") !== -1) {
-          return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 512" style="width:12px;height:12px;margin-right:5px;fill:#ffffff;flex-shrink:0;"><path d="M256 64c0-17.7 14.3-32 32-32l64 0c17.7 0 32 14.3 32 32l0 64c0 17.7-14.3 32-32 32l-64 0c-17.7 0-32-14.3-32-32l0-64zM240 0c-26.5 0-48 21.5-48 48l0 96c0 26.5 21.5 48 48 48l48 0 0 32-144 0c-26.5 0-48 21.5-48 48l0 32-16 0c-26.5 0-48 21.5-48 48l0 96c0 26.5 21.5 48 48 48l96 0c26.5 0 48-21.5 48-48l0-96c0-26.5-21.5-48-48-48l-16 0 0-32 128 0 0 32-16 0c-26.5 0-48 21.5-48 48l0 96c0 26.5 21.5 48 48 48l96 0c26.5 0 48-21.5 48-48l0-96c0-26.5-21.5-48-48-48l-16 0 0-32 128 0 0 32-16 0c-26.5 0-48 21.5-48 48l0 96c0 26.5 21.5 48 48 48l96 0c26.5 0 48-21.5 48-48l0-96c0-26.5-21.5-48-48-48l-16 0 0-32c0-26.5-21.5-48-48-48l-144 0 0-32 48 0c26.5 0 48-21.5 48-48l0-96c0-26.5-21.5-48-48-48l-96 0z"/></svg>`;
-        }
-        if (l.indexOf("publish") !== -1 || l.indexOf("update") !== -1 || l.indexOf("save") !== -1) {
-          return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512" style="width:12px;height:12px;margin-right:5px;fill:#ffffff;flex-shrink:0;"><path d="M64 32C28.7 32 0 60.7 0 96L0 416c0 35.3 28.7 64 64 64l320 0c35.3 0 64-28.7 64-64l0-242.7c0-17-6.7-33.3-18.7-45.3L352 50.7C340 38.7 323.7 32 306.7 32L64 32zm0 96c0-17.7 14.3-32 32-32l192 0c17.7 0 32 14.3 32 32l0 64c0 17.7-14.3 32-32 32L96 224c-17.7 0-32-14.3-32-32l0-64zM224 288a64 64 0 1 1 0 128 64 64 0 1 1 0-128z"/></svg>`;
-        }
-        if (l.indexOf("responsive") !== -1 || l.indexOf("mobile") !== -1) {
-          return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 384 512" style="width:12px;height:12px;margin-right:5px;fill:#ffffff;flex-shrink:0;"><path d="M16 64C16 28.7 44.7 0 80 0L304 0c35.3 0 64 28.7 64 64l0 384c0 35.3-28.7 64-64 64L80 512c-35.3 0-64-28.7-64-64L16 64zM192 400a32 32 0 1 0 0 64 32 32 0 1 0 0-64zM64 64l0 288 256 0 0-288L64 64z"/></svg>`;
-        }
-        if (l.indexOf("history") !== -1 || l.indexOf("revision") !== -1) {
-          return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" style="width:12px;height:12px;margin-right:5px;fill:#ffffff;flex-shrink:0;"><path d="M256 0a256 256 0 1 1 0 512A256 256 0 1 1 256 0zM232 120l0 136c0 8 4 15.5 10.7 20l96 64c11 7.4 25.9 4.4 33.3-6.7s4.4-25.9-6.7-33.3L280 236.8l0-116.8c0-13.3-10.7-24-24-24s-24 10.7-24 24z"/></svg>`;
-        }
-        if (l.indexOf("search") !== -1 || l.indexOf("filter") !== -1) {
-          return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" style="width:12px;height:12px;margin-right:5px;fill:#ffffff;flex-shrink:0;"><path d="M416 208c0 45.9-14.9 88.3-40 122.7L502.6 457.4c12.5 12.5 12.5 32.8 0 45.3s-32.8 12.5-45.3 0L330.7 376c-34.4 25.2-76.8 40-122.7 40C93.1 416 0 322.9 0 208S93.1 0 208 0S416 93.1 416 208zM208 352a144 144 0 1 0 0-288 144 144 0 1 0 0 288z"/></svg>`;
-        }
-        if (l.indexOf("image") !== -1 || l.indexOf("media") !== -1 || l.indexOf("photo") !== -1) {
-          return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" style="width:12px;height:12px;margin-right:5px;fill:#ffffff;flex-shrink:0;"><path d="M448 80c8.8 0 16 7.2 16 16l0 320c0 8.8-7.2 16-16 16L64 432c-8.8 0-16-7.2-16-16L48 96c0-8.8 7.2-16 16-16l384 0zM64 32C28.7 32 0 60.7 0 96L0 416c0 35.3 28.7 64 64 64l384 0c35.3 0 64-28.7 64-64l0-320c0-35.3-28.7-64-64-64L64 32zm80 192a48 48 0 1 0 0-96 48 48 0 1 0 0 96zm224 160l-96-128-64 80-32-40-64 88 256 0z"/></svg>`;
-        }
-        return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" style="width:12px;height:12px;margin-right:5px;fill:#ffffff;flex-shrink:0;"><path d="M256 512A256 256 0 1 0 256 0a256 256 0 1 0 0 512zm0-352a96 96 0 1 1 0 192 96 96 0 1 1 0-192z"/></svg>`;
-      }
-
       for (let renderIdx = 0; renderIdx < maxToRender; renderIdx++) {
         const entry = validEntries[renderIdx];
         const el = entry.el;
@@ -249,7 +220,7 @@ export async function injectVisualAnnotations(
           const aria = (el.getAttribute("aria-label") || "").toLowerCase();
           const text = (el.innerText || "").trim().replace(/\s+/g, " ");
 
-          if (id === "wp-admin-bar-site-name" || id.indexOf("site-name") !== -1) labelText = "TMS Plus / Visit Site";
+          if (id === "wp-admin-bar-site-name" || id.indexOf("site-name") !== -1) { const siteNameEl = el.querySelector('a') || el; const siteText = (siteNameEl.textContent || "").trim().replace(/\s+/g, " "); labelText = siteText ? `${siteText.slice(0, 18)} / Visit Site` : "Site Name / Visit Site"; }
           else if (id === "wp-admin-bar-elementor_edit" || id.indexOf("elementor_edit") !== -1 || (cls.indexOf("elementor") !== -1 && cls.indexOf("edit") !== -1)) labelText = "Edit with Elementor";
           else if (id.indexOf("elementor-panel-elements-search") !== -1) labelText = "Search Widgets";
           else if (aria.indexOf("structure") !== -1 || id.indexOf("elementor-navigator") !== -1 || cls.indexOf("elementor-navigator") !== -1) labelText = el.tagName === "BUTTON" ? "Structure Toggle Button" : "Structure Hierarchy Window";
@@ -257,6 +228,9 @@ export async function injectVisualAnnotations(
           else if (aria.indexOf("responsive") !== -1 || aria.indexOf("mobile") !== -1 || id.indexOf("elementor-panel-footer-responsive") !== -1 || cls.indexOf("elementor-responsive-switcher") !== -1) labelText = "Device Switcher (Mobile/Tablet)";
           else if (id.indexOf("elementor-panel-elements") !== -1 || cls.indexOf("elementor-panel-category") !== -1 || (id === "elementor-panel" && cls.indexOf("elementor-panel") !== -1)) labelText = "Widget Library";
           else if (id.indexOf("elementor-preview") !== -1 || cls.indexOf("elementor-editor-active") !== -1) labelText = "Visual Canvas";
+          else if (id.indexOf("elementor-panel-elements-search") !== -1 || (cls.indexOf("elementor") !== -1 && id.indexOf("search") !== -1)) labelText = "Search Widgets";
+          else if (id.indexOf("elementor-controls") !== -1 || cls.indexOf("elementor-controls") !== -1) labelText = "Inspector Controls";
+          else if ((cls.indexOf("elementor-tab-content") !== -1 || cls.indexOf("elementor-section-wrap") !== -1) && !labelText) labelText = "Widget Settings Panel";
           else if (id.indexOf("elementor-panel-saver-button-publish") !== -1 || id.indexOf("elementor-panel-footer-saver-publish") !== -1 || (cls.indexOf("elementor-button") !== -1 && cls.indexOf("success") !== -1) || (el.tagName === "BUTTON" && text.toLowerCase().indexOf("publish") !== -1)) labelText = "Publish / Update";
           else if (id.indexOf("elementor-panel-footer-history") !== -1 || cls.indexOf("elementor-panel-footer-history") !== -1) labelText = "Revision History";
           else if (cls.indexOf("elementor-tab-control-content") !== -1) labelText = "Content Tab";
@@ -280,7 +254,6 @@ export async function injectVisualAnnotations(
         }
 
         labelText = labelText.length > 24 ? `${labelText.slice(0, 22).trim()}...` : labelText;
-        const iconSvg = getFontAwesomeSvg(labelText);
 
         // 1. Precision 2.5px outline box
         const box = document.createElement("div");
