@@ -267,6 +267,75 @@ function findGuideStep(
   });
 }
 
+/**
+ * Maps a captured screen back to the plan step that produced it (used when
+ * re-synthesizing guidebooks from stored evidence without re-running the
+ * browser). Matching is exact and consumption-aware:
+ *  1. exact title match (recorded titles equal plan titles), then
+ *  2. URL pathname match ignoring query strings (covers dynamic ids such
+ *     as post=165 vs the planned post=133), excluding the bare site root
+ *     so one homepage step can never swallow every admin screen, then
+ *  3. a unique generic fallback step (never reuses a plan id, so nothing
+ *     collides in figure numbering).
+ * The old substring logic (`screen.url.includes(step.urlPath)`) matched the
+ * first plan step whose path was a substring — e.g. every index.php screen
+ * collapsed onto the Visit Site step and was then discarded as a duplicate.
+ */
+export function matchScreenToPlanStep(
+  screen: { id: string; title: string; url: string },
+  planSteps: PlanStep[],
+  usedPlanStepIds: Set<string>,
+): PlanStep {
+  const normTitle = (screen.title || "").toLowerCase().trim();
+  if (normTitle) {
+    const exact = planSteps.find(
+      (ps) => !usedPlanStepIds.has(ps.id) && (ps.title || "").toLowerCase().trim() === normTitle,
+    );
+    if (exact) {
+      usedPlanStepIds.add(exact.id);
+      return exact;
+    }
+  }
+  let screenPath = "";
+  try {
+    screenPath = new URL(screen.url).pathname.toLowerCase() || "/";
+  } catch {
+    screenPath = "";
+  }
+  if (screenPath && screenPath !== "/") {
+    const byPath = planSteps.find((ps) => {
+      if (usedPlanStepIds.has(ps.id)) return false;
+      const raw = (ps.urlPath || "").toLowerCase();
+      let stepPath = "";
+      if (raw.startsWith("http")) {
+        try {
+          stepPath = new URL(raw).pathname.toLowerCase() || "/";
+        } catch {
+          return false;
+        }
+      } else {
+        stepPath = `/${raw.replace(/^\/+/, "").split("?")[0]}`;
+      }
+      return stepPath !== "" && stepPath !== "/" && screenPath.endsWith(stepPath);
+    });
+    if (byPath) {
+      usedPlanStepIds.add(byPath.id);
+      return byPath;
+    }
+  }
+  return {
+    id: screen.id,
+    stepNumber: 0,
+    sectionTitle: screen.title,
+    title: screen.title,
+    instruction: screen.title,
+    urlPath: screen.url,
+    action: "screenshot" as const,
+    highlightSelectors: [],
+    figureCaption: screen.title,
+  };
+}
+
 interface CalloutInfo {
   whatItIs: string;
   simpleAction?: string;

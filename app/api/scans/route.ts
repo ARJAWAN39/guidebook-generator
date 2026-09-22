@@ -13,7 +13,7 @@ import { deleteArtifact, putCredentials, signedArtifactUrl } from "@/lib/scans/o
 import { enqueueScan } from "@/lib/scans/queue";
 import { assertPublicHttpUrl, normalizeScanTargetUrl, normalizeSiteUrl } from "@/lib/scans/security";
 import { createScanSchema, DEFAULT_SCAN_LIMITS } from "@/lib/scans/types";
-import { synthesizeGuidebook, synthesizeWithBlueprint, type ExecutedStep, type GuidebookOutput } from "@/lib/ai/synthesizer";
+import { synthesizeGuidebook, synthesizeWithBlueprint, matchScreenToPlanStep, type ExecutedStep, type GuidebookOutput } from "@/lib/ai/synthesizer";
 import { detectWebsiteArchetype, ARCHETYPE_BLUEPRINTS } from "@/lib/ai/archetypes";
 import type { AutomationPlan, SiteDiscoveryContext } from "@/lib/ai/planner";
 
@@ -90,23 +90,13 @@ export async function POST(request: Request) {
             );
 
             const planSteps = cachedSnapshot.plan?.sections.flatMap((section) => section.steps) || [];
-            const executedSteps: ExecutedStep[] = screensWithUrls.map((screen, index) => {
-              const matchedPlanStep = planSteps.find(
-                (ps) =>
-                  ps.title.toLowerCase() === screen.title.toLowerCase() ||
-                  ps.urlPath.toLowerCase().includes(screen.url.toLowerCase()) ||
-                  screen.url.toLowerCase().includes(ps.urlPath.toLowerCase()),
-              ) || {
-                id: screen.id,
-                stepNumber: index + 1,
-                sectionTitle: screen.title,
-                title: screen.title,
-                instruction: screen.title,
-                urlPath: screen.url,
-                action: "screenshot" as const,
-                highlightSelectors: [],
-                figureCaption: screen.title,
-              };
+            const usedPlanStepIds = new Set<string>();
+            const executedSteps: ExecutedStep[] = screensWithUrls.map((screen) => {
+              const matchedPlanStep = matchScreenToPlanStep(
+                { id: screen.id, title: screen.title, url: screen.url },
+                planSteps,
+                usedPlanStepIds,
+              );
 
               return {
                 step: matchedPlanStep,

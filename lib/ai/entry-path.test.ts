@@ -1,5 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { ensureFrontendSteps, normalizeCacheHoverSteps, generateDeterministicPlan, type AutomationPlan, type SiteDiscoveryContext } from "./planner";
+import { matchScreenToPlanStep } from "./synthesizer";
+import type { PlanStep } from "./planner";
 import { reviewGuidebookQuality } from "./quality-review";
 
 const context: SiteDiscoveryContext = {
@@ -155,5 +157,61 @@ describe("frontend entry-path backstop", () => {
     for (const st of entrySteps) {
       expect(st.urlPath).toBe("https://example.test/");
     }
+  });
+});
+
+describe("matchScreenToPlanStep", () => {
+  const planSteps: PlanStep[] = [
+    {
+      id: "step-1", stepNumber: 1, sectionTitle: "Overview",
+      title: "WordPress Admin Bar — Site Name & Visit Site Shortcut",
+      instruction: "Hover.", urlPath: "index.php", action: "hover",
+      highlightSelectors: [], figureCaption: "Figure 1",
+    },
+    {
+      id: "step-2", stepNumber: 2, sectionTitle: "Overview",
+      title: "Live Public Website Homepage Arrival",
+      instruction: "View.", urlPath: "https://example.test/", action: "navigate",
+      highlightSelectors: [], figureCaption: "Figure 2",
+    },
+    {
+      id: "step-11", stepNumber: 11, sectionTitle: "Dashboard",
+      title: "Main WordPress Dashboard Overview",
+      instruction: "Use the sidebar.", urlPath: "index.php", action: "navigate",
+      highlightSelectors: [], figureCaption: "Figure 11",
+    },
+  ];
+
+  it("matches the dashboard screen to the dashboard step, not the earlier Visit Site step", () => {
+    const used = new Set<string>();
+    const visit = matchScreenToPlanStep(
+      { id: "s1", title: "WordPress Admin Bar — Site Name & Visit Site Shortcut", url: "https://example.test/wp-admin/index.php" },
+      planSteps, used,
+    );
+    expect(visit.id).toBe("step-1");
+    const dash = matchScreenToPlanStep(
+      { id: "s2", title: "Main WordPress Dashboard Overview", url: "https://example.test/wp-admin/index.php" },
+      planSteps, used,
+    );
+    expect(dash.id).toBe("step-11");
+  });
+
+  it("never lets the homepage-root step swallow admin screens", () => {
+    const used = new Set<string>();
+    const widget = matchScreenToPlanStep(
+      { id: "s3", title: "Something Renamed By Review", url: "https://example.test/wp-admin/post.php?post=165&action=elementor" },
+      planSteps, used,
+    );
+    expect(widget.id).not.toBe("step-2");
+  });
+
+  it("falls back to a unique generic step when nothing matches", () => {
+    const used = new Set<string>();
+    const mystery = matchScreenToPlanStep(
+      { id: "s9", title: "Mystery Plugin Screen", url: "https://example.test/wp-admin/admin.php?page=mystery" },
+      planSteps, used,
+    );
+    expect(mystery.id).toBe("s9");
+    expect(mystery.title).toBe("Mystery Plugin Screen");
   });
 });
