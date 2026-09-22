@@ -36,7 +36,7 @@ const PROMPT_PRESETS = [
 ];
 
 export default function Home() {
-  const [siteUrl, setSiteUrl] = useState("https://tmsplus.six.my/wp-login.php");
+  const [siteUrl, setSiteUrl] = useState("https://tmsplus.six.my/");
   const [username, setUsername] = useState("admin@tms");
   const [password, setPassword] = useState("1owPXu%M#XqPMv9Yb^^bBsgb");
   const [prompt, setPrompt] = useState(PROMPT_PRESETS[0].text);
@@ -197,15 +197,16 @@ export default function Home() {
 
                 {/* Target Site & Credentials */}
                 <label className="field-label">
-                  WordPress Site or Admin URL
+                  WordPress Site Homepage URL
                   <input
                     className="glass-input"
                     type="url"
                     value={siteUrl}
                     onChange={(event) => setSiteUrl(event.target.value)}
-                    placeholder="https://tmsplus.six.my/wp-login.php"
+                    placeholder="https://tmsplus.six.my/"
                     required
                   />
+                  <span className="field-hint">Use the public homepage address — not wp-login.php or wp-admin. Login details go below.</span>
                 </label>
                 <div className="credential-grid">
                   <label className="field-label">

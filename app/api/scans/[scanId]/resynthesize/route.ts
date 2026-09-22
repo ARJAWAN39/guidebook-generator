@@ -5,6 +5,7 @@ import { synthesizeGuidebook, synthesizeWithBlueprint, type ExecutedStep, type G
 import { detectWebsiteArchetype, ARCHETYPE_BLUEPRINTS } from "@/lib/ai/archetypes";
 import type { AutomationPlan, SiteDiscoveryContext } from "@/lib/ai/planner";
 import { ensureFrontendSteps } from "@/lib/ai/planner";
+import { normalizeScanTargetUrl } from "@/lib/scans/security";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -47,9 +48,11 @@ export async function POST(request: Request, { params }: { params: Promise<{ sca
       }),
     );
 
+    const cleanSiteUrl = normalizeScanTargetUrl(new URL(snapshot.siteUrl)).toString();
     const siteContext: SiteDiscoveryContext = {
-      siteUrl: snapshot.siteUrl,
-      adminUrl: `${snapshot.siteUrl.replace(/\/+$/, "")}/wp-admin/`,
+      siteUrl: cleanSiteUrl,
+      frontendUrl: cleanSiteUrl,
+      adminUrl: `${cleanSiteUrl.replace(/\/+$/, "")}/wp-admin/`,
       siteTitle: snapshot.title || "Website",
       adminMenus: [],
       detectedComponents: snapshot.detectedComponents || [],

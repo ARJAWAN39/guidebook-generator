@@ -399,6 +399,7 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
 
     const siteContext: SiteDiscoveryContext = {
       siteUrl: record.site_url,
+      frontendUrl: auth.siteBaseUrl,
       adminUrl: auth.adminUrl,
       siteTitle: auth.title,
       adminMenus,

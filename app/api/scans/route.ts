@@ -11,7 +11,7 @@ import {
 } from "@/lib/scans/db";
 import { deleteArtifact, putCredentials, signedArtifactUrl } from "@/lib/scans/object-store";
 import { enqueueScan } from "@/lib/scans/queue";
-import { assertPublicHttpUrl, normalizeSiteUrl } from "@/lib/scans/security";
+import { assertPublicHttpUrl, normalizeScanTargetUrl, normalizeSiteUrl } from "@/lib/scans/security";
 import { createScanSchema, DEFAULT_SCAN_LIMITS } from "@/lib/scans/types";
 import { synthesizeGuidebook, synthesizeWithBlueprint, type ExecutedStep, type GuidebookOutput } from "@/lib/ai/synthesizer";
 import { detectWebsiteArchetype, ARCHETYPE_BLUEPRINTS } from "@/lib/ai/archetypes";
@@ -39,7 +39,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const target = await assertPublicHttpUrl(normalizeSiteUrl(parsed.data.siteUrl));
+    const target = normalizeScanTargetUrl(await assertPublicHttpUrl(normalizeSiteUrl(parsed.data.siteUrl)));
     const scanId = randomUUID();
     const accessToken = createAccessToken();
     const limits = { ...DEFAULT_SCAN_LIMITS, ...parsed.data.limits };
@@ -133,6 +133,7 @@ export async function POST(request: Request) {
 
             const siteContext: SiteDiscoveryContext = {
               siteUrl: target.toString(),
+              frontendUrl: target.toString(),
               adminUrl: `${target.origin}/wp-admin/`,
               siteTitle: cachedSnapshot.title || "Website",
               adminMenus: [],

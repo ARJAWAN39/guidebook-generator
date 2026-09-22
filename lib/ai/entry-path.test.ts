@@ -4,6 +4,7 @@ import { reviewGuidebookQuality } from "./quality-review";
 
 const context: SiteDiscoveryContext = {
   siteUrl: "https://example.test",
+  frontendUrl: "https://example.test/",
   adminUrl: "https://example.test/wp-admin/",
   siteTitle: "Example Site",
   adminMenus: [{ title: "Pages", url: "edit.php?post_type=page" }],
@@ -132,5 +133,27 @@ describe("frontend entry-path backstop", () => {
     const normalized = normalizeCacheHoverSteps(sections);
     expect(normalized[0].steps[0].action).toBe("hover");
     expect(normalized[0].steps[0].targetSelector).toContain("litespeed");
+  });
+
+  it("points frontend entry steps at the site root even when the scan target is a login URL", () => {
+    const loginContext: SiteDiscoveryContext = {
+      ...context,
+      siteUrl: "https://example.test/wp-login.php",
+      frontendUrl: "https://example.test/",
+    };
+    const plan = generateDeterministicPlan("Elementor guide", loginContext);
+    const steps = plan.sections.flatMap((s) => s.steps);
+    // Arrival + toolbar-shortcut steps must point at the public site root,
+    // never at the login URL the scan was created with. (The Visit Site
+    // hover step itself correctly stays on index.php.)
+    const entrySteps = steps.filter(
+      (st) =>
+        (st.targetSelector || "").includes("wp-admin-bar-elementor") ||
+        st.title === "Live Public Website Homepage Arrival",
+    );
+    expect(entrySteps.length).toBeGreaterThanOrEqual(2);
+    for (const st of entrySteps) {
+      expect(st.urlPath).toBe("https://example.test/");
+    }
   });
 });

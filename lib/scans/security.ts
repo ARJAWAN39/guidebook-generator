@@ -37,6 +37,19 @@ export function wordpressBaseUrl(input: URL): URL {
   return new URL(pathname, input.origin);
 }
 
+/**
+ * Normalizes a user-supplied scan target to the public site root.
+ * Users routinely paste the login/admin address (the scan form even used
+ * to suggest it), which would otherwise poison every frontend URL in the
+ * plan, screenshots, and guidebook with wp-login.php/wp-admin paths.
+ */
+export function normalizeScanTargetUrl(input: URL): URL {
+  const url = new URL(input.toString());
+  url.pathname = url.pathname.replace(/\/(wp-login\.php|wp-admin\/?)?$/, "/");
+  url.hash = "";
+  return url;
+}
+
 function isPublicAddress(address: string): boolean {
   if (!net.isIP(address)) return false;
   const parsed = ipaddr.process(address);

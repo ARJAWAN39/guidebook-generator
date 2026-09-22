@@ -5,6 +5,7 @@ import type { ExecutedStep } from "./synthesizer";
 
 const context: SiteDiscoveryContext = {
   siteUrl: "https://example.test",
+  frontendUrl: "https://example.test/",
   adminUrl: "https://example.test/wp-admin/",
   siteTitle: "Example Site",
   adminMenus: [

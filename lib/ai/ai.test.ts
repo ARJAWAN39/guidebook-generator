@@ -7,6 +7,7 @@ import { makeVisualEvidenceKey, reviewEvidenceScreenshot } from "./visual-review
 describe("AI Action Planner & Synthesizer", () => {
   const mockContext: SiteDiscoveryContext = {
     siteUrl: "https://fastbikes.com.my",
+    frontendUrl: "https://fastbikes.com.my/",
     adminUrl: "https://fastbikes.com.my/wp-admin/",
     siteTitle: "Fast Bikes",
     adminMenus: [

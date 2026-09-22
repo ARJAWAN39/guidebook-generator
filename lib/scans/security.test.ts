@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { assertPublicHttpUrl, canonicalizeUrl, normalizeSiteUrl, redactSensitiveText, redactUrl, wordpressBaseUrl } from "./security";
+import { assertPublicHttpUrl, canonicalizeUrl, normalizeScanTargetUrl, normalizeSiteUrl, redactSensitiveText, redactUrl, wordpressBaseUrl } from "./security";
 
 describe("target security", () => {
   it("requires HTTPS for credential-bearing scan targets", () => {
@@ -22,6 +22,17 @@ describe("target security", () => {
   it("derives a subdirectory WordPress base", () => {
     expect(wordpressBaseUrl(new URL("https://example.com/site/wp-admin/edit.php")).toString())
       .toBe("https://example.com/site/");
+  });
+
+  it.each([
+    ["https://example.com/wp-login.php", "https://example.com/"],
+    ["https://example.com/wp-admin", "https://example.com/"],
+    ["https://example.com/wp-admin/", "https://example.com/"],
+    ["https://example.com/", "https://example.com/"],
+    ["https://example.com/blog/wp-login.php", "https://example.com/blog/"],
+    ["https://example.com/shop/", "https://example.com/shop/"],
+  ])("strips admin/login suffixes from scan target %s", (input, expected) => {
+    expect(normalizeScanTargetUrl(new URL(input)).toString()).toBe(expected);
   });
 });
 

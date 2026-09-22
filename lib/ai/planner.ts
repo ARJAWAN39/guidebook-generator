@@ -29,6 +29,8 @@ export interface AutomationPlan {
 
 export interface SiteDiscoveryContext {
   siteUrl: string;
+  /** Public site root used by all frontend (live-website) plan steps. */
+  frontendUrl: string;
   adminUrl: string;
   siteTitle?: string;
   adminMenus: Array<{ title: string; url: string; subItems?: Array<{ title: string; url: string }> }>;
@@ -78,7 +80,7 @@ SAFETY RULES:
 - Use realistic admin paths relative to wp-admin (e.g. "edit.php?post_type=product", "post-new.php?post_type=product", "upload.php", "edit.php?post_type=page").
 - FRONTEND REQUIREMENT: You MUST include these two steps exactly as specified (they teach clients how to reach the visual builder from the live site and back every Section 6 of the handbook):
   * Title "WordPress Admin Bar — Site Name & Visit Site Shortcut", instruction mentioning hovering the site title [Site Name] in the top black admin toolbar and clicking [Visit Site Shortcut], urlPath "index.php", action "hover", targetSelector "#wp-admin-bar-site-name", highlightSelectors ["#wp-admin-bar-site-name", "#wp-admin-bar-view-site", "#wpadminbar"], labels ["Site Name", "Visit Site Shortcut"].
-  * Title "Live Public Website — Edit with Elementor Action Shortcut", instruction mentioning clicking the Edit with Elementor link [Edit with Elementor] in the top black toolbar while viewing the live public website, urlPath "${context.siteUrl}", action "hover", targetSelector "[id^=\"wp-admin-bar-elementor_edit\"]", highlightSelectors ["[id^=\"wp-admin-bar-elementor_edit\"]", "#wp-admin-bar-elementor_edit", "#wpadminbar"], labels ["Edit with Elementor", "Header & Footer Shortcuts"]. The frontend menu item id varies per page (elementor_edit_page, elementor_edit_doc_<id>), so the prefix selector is required.
+  * Title "Live Public Website — Edit with Elementor Action Shortcut", instruction mentioning clicking the Edit with Elementor link [Edit with Elementor] in the top black toolbar while viewing the live public website, urlPath "${context.frontendUrl}", action "hover", targetSelector "[id^=\"wp-admin-bar-elementor_edit\"]", highlightSelectors ["[id^=\"wp-admin-bar-elementor_edit\"]", "#wp-admin-bar-elementor_edit", "#wpadminbar"], labels ["Edit with Elementor", "Header & Footer Shortcuts"]. The frontend menu item id varies per page (elementor_edit_page, elementor_edit_doc_<id>), so the prefix selector is required.
 ${isElementor ? `- ELEMENTOR REQUIREMENT: When Elementor is present or requested, you MUST include visual editor steps using urlPath "${elementorPath}" with titles covering:
   * "Elementor Full Visual Workspace Anatomy" (highlight: ["#elementor-panel, .elementor-panel", "#elementor-preview-responsive-wrapper, #elementor-preview-iframe"], labels: ["Widget Library & Tool Panel", "Live Visual Canvas"])
   * "Elementor Widget Library & Elements Search" (highlight: ["#elementor-panel-elements-search-input", ".elementor-panel-category-basic, .elementor-element-wrapper:nth-of-type(1)"], labels: ["Search Widgets", "Basic Widgets Grid"])
@@ -206,8 +208,30 @@ function sanitizePlan(plan: AutomationPlan, context: SiteDiscoveryContext): Auto
     guideTitle: plan.guideTitle || `${context.siteTitle || "WordPress"} Website User Guide`,
     summary: plan.summary || "Step-by-step user guide for website content management.",
     targetAudience: plan.targetAudience || "Client content managers",
-    sections: ensureFrontendSteps(normalizeCacheHoverSteps(sections), context),
+    sections: ensureFrontendSteps(normalizeCacheHoverSteps(forceFrontendUrls(sections, context)), context),
   };
+}
+
+/**
+ * Frontend entry steps must point at the public site root, never at a
+ * login/admin URL the LLM may have echoed from the scan target. Matches by
+ * admin-bar target selector (or the arrival title) and rewrites the URL.
+ */
+function forceFrontendUrls(
+  sections: AutomationPlan["sections"],
+  context: SiteDiscoveryContext,
+): AutomationPlan["sections"] {
+  return sections.map((sec) => ({
+    ...sec,
+    steps: sec.steps.map((st) => {
+      const isFrontendEntry =
+        (st.targetSelector || "").includes("wp-admin-bar-site-name") ||
+        (st.targetSelector || "").includes("wp-admin-bar-elementor") ||
+        /homepage arrival/i.test(st.title || "");
+      if (!isFrontendEntry || st.urlPath === context.frontendUrl) return st;
+      return { ...st, urlPath: context.frontendUrl };
+    }),
+  }));
 }
 
 /**
@@ -293,7 +317,7 @@ export function ensureFrontendSteps(
       title: "Live Public Website — Edit with Elementor Action Shortcut",
       instruction:
         "While viewing any page on your live public website, click the Edit with Elementor link [Edit with Elementor] in the top black toolbar to directly enter the visual builder.",
-      urlPath: context.siteUrl,
+      urlPath: context.frontendUrl,
       action: "hover",
       targetSelector: "[id^=\"wp-admin-bar-elementor_edit\"]",
       highlightSelectors: ["[id^=\"wp-admin-bar-elementor_edit\"]", "#wp-admin-bar-elementor_edit", "#wpadminbar"],
@@ -376,7 +400,7 @@ export function generateDeterministicPlan(
         : "1. Website Overview & Public Architecture",
       title: "Live Public Website Homepage Arrival",
       instruction: "After clicking Visit Site, review the live public homepage [Homepage Headline] exactly as visitors see it, with the black admin toolbar [Top Admin Toolbar] across the top while logged in.",
-      urlPath: context.siteUrl,
+      urlPath: context.frontendUrl,
       action: "navigate",
       highlightSelectors: ["#wpadminbar", "main h1"],
       labels: ["Top Admin Toolbar", "Homepage Headline"],
@@ -391,7 +415,7 @@ export function generateDeterministicPlan(
         : "1. Website Overview & Public Architecture",
       title: "Live Public Website — Edit with Elementor Action Shortcut",
       instruction: "While viewing any page on your live public website, click the Edit with Elementor link [Edit with Elementor] in the top black toolbar to directly enter the visual builder.",
-      urlPath: context.siteUrl,
+      urlPath: context.frontendUrl,
       action: "hover",
       targetSelector: "[id^=\"wp-admin-bar-elementor_edit\"]",
       highlightSelectors: ["[id^=\"wp-admin-bar-elementor_edit\"]", "#wp-admin-bar-elementor_edit", "#wpadminbar"],
