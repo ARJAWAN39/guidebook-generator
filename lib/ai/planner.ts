@@ -126,7 +126,7 @@ DISCOVERED WORDPRESS SITE CONTEXT:
 - Custom Post Types: ${JSON.stringify(context.postTypes)}
 - Available Admin Menus: ${JSON.stringify(context.adminMenus.slice(0, 40))}
 
-Create an actionable, comprehensive 15 to 25 step browser automation plan that captures exact screens for the designer's requested comprehensive guide covering all management areas (Frontend Overview, Login, Dashboard, Media Library & Uploads, Pages, Page Builder/Elementor, all Custom Post Types list & add views, Custom Fields/ACF, Brand/Categories Taxonomies, Menus, Forms Inquiries, SEO, and Cache Purge).`;
+Create an actionable, comprehensive 15 to 60 step browser automation plan that captures exact screens for the designer's requested comprehensive guide covering all management areas (Frontend Overview, Login, Dashboard, Media Library & Uploads, Pages, Page Builder/Elementor, all Custom Post Types list & add views, Custom Fields/ACF, Brand/Categories Taxonomies, Menus, Forms Inquiries, SEO, and Cache Purge). Model the click-through path exactly as a visitor-turned-editor experiences it: login → dashboard → hover/click Visit Site → live frontend arrival → hover/click Edit with Elementor → visual editor, then every management area in turn. One screenshot per screen: never plan a workflow step without a corresponding screenshot, and do not cap coverage — 50+ steps are welcome when the site has many management areas.`;
 
   const responseText = await callLlm(
     [
@@ -337,6 +337,21 @@ export function generateDeterministicPlan(
       labels: ["TMS Plus Site Name", "Visit Site Shortcut"],
       figureCaption: `Figure ${stepIndex - 1} — WordPress Admin Bar — Site Name & Visit Site Shortcut`,
       calloutNote: "Hover over the site title in the top admin bar to open the quick shortcut to your live public website.",
+    },
+    {
+      id: `step-${stepIndex}`,
+      stepNumber: stepIndex++,
+      sectionTitle: isElementor
+        ? "1. Website Overview & Visual Page Builder (Elementor)"
+        : "1. Website Overview & Public Architecture",
+      title: "Live Public Website Homepage Arrival",
+      instruction: "After clicking Visit Site, review the live public homepage [Homepage Headline] exactly as visitors see it, with the black admin toolbar [Top Admin Toolbar] across the top while logged in.",
+      urlPath: context.siteUrl,
+      action: "navigate",
+      highlightSelectors: ["#wpadminbar", "main h1"],
+      labels: ["Top Admin Toolbar", "Homepage Headline"],
+      figureCaption: `Figure ${stepIndex - 1} — Live Public Website Homepage Arrival`,
+      calloutNote: "This is the visitor view of your homepage; the admin bar proves you are logged in and can jump into editing.",
     },
     {
       id: `step-${stepIndex}`,

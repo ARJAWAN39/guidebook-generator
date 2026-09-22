@@ -50,7 +50,7 @@ function heuristicGuideReview(guidebook: GuidebookOutput, acceptedSteps: Execute
     warnings.push(`${missingNotes} section(s) ship without screenshots (see ⚠️ notes); re-scan to capture the missing evidence.`);
   }
   // Entry-path coverage: a guide teaching the Elementor entry path must show it.
-  const teachesEntryPath = /method 1 \(step 1\)|navigating from dashboard to live website/i.test(guidebook.markdown);
+  const teachesEntryPath = /entry method a: from the live website|method 1 \(step 1\)|navigating from dashboard to live website|arrival check: your live homepage/i.test(guidebook.markdown);
   const hasVisitSiteFigure = /!\[Figure[^]]*visit site/i.test(guidebook.markdown);
   if (teachesEntryPath && !hasVisitSiteFigure) {
     warnings.push("Guide teaches dashboard-to-site navigation but embeds no Visit Site screenshot; clients cannot see the entry path.");

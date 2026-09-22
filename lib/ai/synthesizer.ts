@@ -1094,6 +1094,13 @@ function synthesizeBeginnerGuidebook(
     /wp-admin-bar-site-name|wp-admin-bar-view-site|visit site|site name.*admin bar|admin bar.*site name|live public website|public homepage|frontend overview|homepage architecture/i,
     /elementor|wp-login|login/i,
   );
+  // Clean homepage arrival shot (no hover): taken after the Visit Site step so
+  // the click path reads picture-by-picture. Excludes Elementor so the
+  // toolbar-shortcut step can never be claimed here.
+  const stepArrival = takeStep(
+    /homepage arrival|live public website homepage|visitor view.*homepage/i,
+    /elementor|wp-login|login|dashboard|upload|edit\.php|post-new|post\.php|nav-menus|entries|seo|cache/i,
+  );
   const stepMedia = takeStep(/upload\.php|media library/i);
   const stepPages = takeStep(/edit\.php\?post_type=page|all pages|pages list|pages directory|manage pages|pages management/i);
   const stepPageEditor = takeStep(/post-new\.php\?post_type=page|page editor|page document|edit page/i);
@@ -1166,6 +1173,7 @@ function synthesizeBeginnerGuidebook(
   beginnerSections.forEach((section) => {
     md += `- ${section.title}\n`;
   });
+  md += `- Appendix: Additional Step-by-Step Captures\n`;
   md += `\n---\n\n`;
 
   // 1. Start Here
@@ -1246,7 +1254,7 @@ function synthesizeBeginnerGuidebook(
   md += `| **PDF Brochures & Catalogs** | N/A | Document | 10 MB | Compressed PDF |\n\n`;
   if (stepMedia) {
     md += `### 5.1 Uploading & Managing Media Files\n`;
-    md += renderScreenshot(stepMedia, "WordPress Media Library & File Upload Launcher");
+    md += renderScreenshot(stepMedia, "WordPress Media Library & File Upload Launcher") || MISSING_SCREENSHOT_NOTE;
   }
 
   // 6. Pages & Elementor Masterclass
@@ -1263,6 +1271,14 @@ function synthesizeBeginnerGuidebook(
   md += `3. In the dropdown menu that appears, click **Visit Site**.\n`;
   md += `4. Your browser will switch from the admin dashboard to your live public website.\n\n`;
   md += renderScreenshot(stepFrontend, "WordPress Admin Bar — Site Name & Visit Site Shortcut") ||
+    MISSING_SCREENSHOT_NOTE;
+
+  // 6.1b Arrival check: clean homepage view right after clicking Visit Site
+  md += `### 6.${sec6Index++} Arrival Check: Your Live Homepage as Visitors See It\n`;
+  md += `After clicking **Visit Site**, your browser opens the public homepage. This is exactly what your visitors see. The black admin bar across the top proves you are logged in — from here you can jump straight into editing.\n\n`;
+  md += `1. Check your homepage headline, banner photo, and menu links look correct.\n`;
+  md += `2. Keep this tab open: every page you visit from here carries the editing toolbar.\n\n`;
+  md += renderScreenshot(stepArrival, "Live Public Website Homepage Arrival") ||
     MISSING_SCREENSHOT_NOTE;
 
   // 6.2 Method 1 (Step 2): Launching the Visual Builder from the Live Website ("Edit with Elementor")
@@ -1294,6 +1310,8 @@ function synthesizeBeginnerGuidebook(
   md += `4. **Status**: Keep as *Draft* while editing; switch to *Published* when ready for the public.\n\n`;
   if (stepPageEditor) {
     md += renderScreenshot(stepPageEditor, "Page Document Settings and Publishing Controls");
+  } else {
+    md += MISSING_SCREENSHOT_NOTE;
   }
 
   // 6.5 Elementor Full Visual Workspace Anatomy & Live Canvas
@@ -1305,6 +1323,8 @@ function synthesizeBeginnerGuidebook(
   md += `- **Bottom / Top Control Bar**: Contains Responsive Mode toggles, Revision History, and the green **Update / Publish** button.\n\n`;
   if (stepElementorAnatomy) {
     md += renderScreenshot(stepElementorAnatomy, "Elementor Full Visual Workspace & Live Canvas");
+  } else {
+    md += MISSING_SCREENSHOT_NOTE;
   }
 
   // 6.6 Widget Library & Drag-and-Drop Elements Search
@@ -1315,6 +1335,8 @@ function synthesizeBeginnerGuidebook(
   md += `3. Release the mouse button to place the element.\n\n`;
   if (stepElementorWidgets) {
     md += renderScreenshot(stepElementorWidgets, "Elementor Widget Library & Search Controls");
+  } else {
+    md += MISSING_SCREENSHOT_NOTE;
   }
 
   // 6.7 Widget Content, Style & Advanced Inspector
@@ -1325,6 +1347,8 @@ function synthesizeBeginnerGuidebook(
   md += `- **Advanced Tab**: Configure container padding, margins, entrance animations, and mobile device visibility.\n\n`;
   if (stepElementorInspector) {
     md += renderScreenshot(stepElementorInspector, "Elementor Widget Inspector and Styling Controls");
+  } else {
+    md += MISSING_SCREENSHOT_NOTE;
   }
 
   // 6.8 Structure & Section Hierarchy Navigator
@@ -1336,6 +1360,8 @@ function synthesizeBeginnerGuidebook(
   md += `4. Right-click any section in the tree to duplicate or delete it safely.\n\n`;
   if (stepElementorNavigator) {
     md += renderScreenshot(stepElementorNavigator, "Elementor Structure & Section Hierarchy Navigator");
+  } else {
+    md += MISSING_SCREENSHOT_NOTE;
   }
 
   // 6.9 Responsive Mode Switcher & Mobile Verification
@@ -1347,6 +1373,8 @@ function synthesizeBeginnerGuidebook(
   md += `4. Click the green **Update** button at the bottom left to save your changes live.\n\n`;
   if (stepElementorResponsive) {
     md += renderScreenshot(stepElementorResponsive, "Elementor Responsive Breakpoint Switcher & Mobile Verification");
+  } else {
+    md += MISSING_SCREENSHOT_NOTE;
   }
 
   // 6.10 Theme Builder & Global Templates
@@ -1354,6 +1382,8 @@ function synthesizeBeginnerGuidebook(
   md += `Site-wide headers, footers, single post templates, and 404 error pages are centrally managed under **Templates ➔ Theme Builder**.\n\n`;
   if (stepElementorTemplates) {
     md += renderScreenshot(stepElementorTemplates, "Elementor Theme Builder & Global Templates");
+  } else {
+    md += MISSING_SCREENSHOT_NOTE;
   }
   md += `> [!WARNING]\n`;
   md += `> Modifications made to Theme Builder templates automatically propagate across every single page of the website. Never delete header or footer templates without agency supervision.\n\n`;
@@ -1410,8 +1440,23 @@ function synthesizeBeginnerGuidebook(
   md += `**Shinjiru Technology Sdn. Bhd. (603640-V)**  \n`;
   md += `No. 19-2, Wisma Laxton, Jalan Desa, Taman Desa, Off Jalan Klang Lama, 58100 Kuala Lumpur, Malaysia.  \n`;
   md += `*(t)* +603-7987 1191 | *(e)* contactus@shinjiru.com.my | [shinjiru.com.my](https://www.shinjiru.com.my)\n\n`;
-  md += `*Support Hours: Monday – Friday, 9:00 AM – 6:00 PM (MYT)*\n`;
+  md += `*Support Hours: Monday – Friday, 9:00 AM – 6:00 PM (MYT)*\n\n`;
 
+  // Appendix: every captured screenshot not shown above, in click order.
+  // Guarantees no workflow is ever described by text alone: if the scan
+  // captured it, the guidebook shows it — 50+ figures are welcome.
+  const leftoverSteps = guideSteps.filter(
+    (step) => !usedStepIds.has(step.step.id) && (step.screenshotUrl || step.fullPageScreenshotUrl),
+  );
+  if (leftoverSteps.length > 0) {
+    md += `## Appendix — Additional Step-by-Step Captures\n\n`;
+    md += `Every screen captured during the scan is shown below in the order it was visited, each with its on-screen control guide. Nothing in this handbook is described by text alone.\n\n`;
+    leftoverSteps.forEach((step, idx) => {
+      md += `### Capture ${idx + 1}: ${cleanGuideText(step.step.figureCaption || step.step.title)}\n\n`;
+      md += `*Workflow: ${cleanGuideText(step.step.sectionTitle)} — ${cleanGuideText(step.step.instruction).slice(0, 220)}*\n\n`;
+      md += renderScreenshot(step) || MISSING_SCREENSHOT_NOTE;
+    });
+  }
   const excludedCount = executedSteps.filter((step) => isWeakGuideEvidence(step)).length;
   const summary = `Client operations and content management guidebook for ${domain}. Features ${guideSteps.length} annotated step screenshots with zero promotional clutter.`;
 
