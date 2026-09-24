@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { generateDeterministicPlan, type SiteDiscoveryContext } from "./planner";
-import { synthesizeWithTemplate } from "./synthesizer";
+import { synthesizeGuidebook, synthesizeWithTemplate } from "./synthesizer";
 import type { ExecutedStep } from "./synthesizer";
 
 const context: SiteDiscoveryContext = {
@@ -203,5 +203,29 @@ describe("Section 6 click-path screenshots", () => {
     // Honest warning instead of the Yoast screenshot under a Dashboard caption.
     expect(dashSection).toContain("Screenshot missing");
     expect(dashSection).not.toContain("yoast.png");
+  });
+});
+
+describe("GUIDEBOOK_LLM_SYNTHESIS kill-switch", () => {
+  it("runs the deterministic path when set to 0, identical in shape to the template path", async () => {
+    const old = process.env.GUIDEBOOK_LLM_SYNTHESIS;
+    process.env.GUIDEBOOK_LLM_SYNTHESIS = "0";
+    try {
+      const plan = generateDeterministicPlan("Elementor guide", context);
+      const planSteps = plan.sections.flatMap((s) => s.steps);
+      const executed: ExecutedStep[] = planSteps.slice(0, 3).map((st, i) => ({
+        step: st,
+        screenshotUrl: `https://storage.example.test/scans/abc/screens/step-${i + 1}.png`,
+        success: true as const,
+        pageTitle: st.title,
+        currentUrl: `https://example.test/wp-admin/${st.urlPath}`,
+      }));
+      const guidebook = await synthesizeGuidebook(plan, executed, context, undefined);
+      expect(guidebook.markdown).toContain("# WEBSITE HANDBOOK");
+      expect(guidebook.markdown).toContain("![Figure");
+    } finally {
+      if (old === undefined) delete process.env.GUIDEBOOK_LLM_SYNTHESIS;
+      else process.env.GUIDEBOOK_LLM_SYNTHESIS = old;
+    }
   });
 });

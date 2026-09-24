@@ -70,7 +70,13 @@ export async function synthesizeGuidebook(
   );
   const blueprint = ARCHETYPE_BLUEPRINTS[archetypeKey];
 
-  const llmConfig = detectLlmConfig();
+  // Kill-switch for environments whose LLM quotas cannot handle full
+  // evidence payloads (e.g. small VPS on free tiers): every synthesis then
+  // runs the deterministic beginner path, making fresh scans and
+  // re-synthesizes byte-identical in logic instead of at the mercy of
+  // whichever LLM call happens to succeed, fail, or time out.
+  const llmSynthesisEnabled = process.env.GUIDEBOOK_LLM_SYNTHESIS !== "0";
+  const llmConfig = llmSynthesisEnabled ? detectLlmConfig() : undefined;
   if (llmConfig && llmConfig.apiKey) {
     try {
       return await synthesizeWithLlm(plan, executedSteps, context, blueprint, understanding);
