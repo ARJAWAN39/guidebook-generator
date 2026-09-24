@@ -658,3 +658,36 @@ Analyze this screen and return the JSON object with the key controls.`;
   };
 }
 
+
+export interface PlanHighlightPreference {
+  highlightSelectors: string[];
+  labels?: string[];
+  preferPlanHighlights?: boolean;
+}
+
+/**
+ * Decides whether a step uses its own curated highlight selectors/labels or
+ * AI-guessed controls. Elementor steps and steps flagged with
+ * preferPlanHighlights always use the plan (e.g. the dashboard, where the
+ * sidebar + toolbar matter more than whatever the AI happens to notice,
+ * like a Quick Draft Save button); everything else prefers AI controls when
+ * the analyzer found any, falling back to the plan.
+ */
+export function pickHighlightCandidates(
+  step: PlanHighlightPreference,
+  options: { isElementorStep: boolean; aiControls?: Array<{ selector: string; label: string }> },
+): { selectors: string[]; labels?: string[] } {
+  const usePlan =
+    options.isElementorStep ||
+    step.preferPlanHighlights === true ||
+    !options.aiControls ||
+    options.aiControls.length === 0;
+  if (usePlan) {
+    return { selectors: step.highlightSelectors, labels: step.labels };
+  }
+  const controls = options.aiControls || [];
+  return {
+    selectors: controls.map((c) => c.selector),
+    labels: controls.map((c) => c.label),
+  };
+}

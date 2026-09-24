@@ -29,7 +29,7 @@ import { generateAutomationPlan, type AutomationPlan, type SiteDiscoveryContext 
 import { synthesizeGuidebook, synthesizeWithBlueprint, type ExecutedStep, type GuidebookOutput } from "../ai/synthesizer";
 import { detectWebsiteArchetype, ARCHETYPE_BLUEPRINTS } from "../ai/archetypes";
 import { clearVisualAnnotations, injectVisualAnnotations, restoreAdminPageAfterScreenshot } from "./visual-annotator";
-import { extractWordPressPageState, analyzeLiveScreenWithAi, type AiScreenControl } from "../ai/browser-agent";
+import { extractWordPressPageState, analyzeLiveScreenWithAi, pickHighlightCandidates, type AiScreenControl } from "../ai/browser-agent";
 import { generateSystemUnderstanding, type InventoryEvidence, type PublicPageSignal, type SiteSystemUnderstanding } from "../ai/system-understanding";
 import { reviewEvidenceScreenshot } from "../ai/visual-review";
 import { reviewGuidebookQuality, type GuideQualityReport } from "../ai/quality-review";
@@ -584,18 +584,15 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
           });
           continue;
         }
-        // Ask Groq AI to analyze live page controls dynamically
-        const aiScreenResult = isElementorStep ? null : await analyzeLiveScreenWithAi(pageState, siteContext, planStep.title);
-        const aiCandidateSelectors = isElementorStep
-          ? planStep.highlightSelectors
-          : (aiScreenResult?.controls && aiScreenResult.controls.length > 0)
-            ? aiScreenResult.controls.map((c) => c.selector)
-            : planStep.highlightSelectors;
-        const aiCandidateLabels = isElementorStep
-          ? planStep.labels
-          : (aiScreenResult?.controls && aiScreenResult.controls.length > 0)
-            ? aiScreenResult.controls.map((c) => c.label)
-            : planStep.labels;
+        // Ask Groq AI to analyze live page controls dynamically, unless the
+        // step carries curated highlights (Elementor steps, dashboard).
+        const aiScreenResult = isElementorStep || planStep.preferPlanHighlights
+          ? null
+          : await analyzeLiveScreenWithAi(pageState, siteContext, planStep.title);
+        const { selectors: aiCandidateSelectors, labels: aiCandidateLabels } = pickHighlightCandidates(
+          planStep,
+          { isElementorStep, aiControls: aiScreenResult?.controls },
+        );
 
         const candidateItems: Array<{ selector: string; label: string }> = [];
         for (let i = 0; i < aiCandidateSelectors.length; i++) {

@@ -60,6 +60,36 @@ describe("AI Action Planner & Synthesizer", () => {
     expect(guidebook.stepsCount).toBe(mockExecuted.length);
   });
 
+  it("prefers curated plan highlights for flagged steps instead of AI guesses", async () => {
+    const { pickHighlightCandidates } = await import("./browser-agent");
+    const planStep = {
+      highlightSelectors: ["#adminmenu", "#wpadminbar"],
+      labels: ["Navigation Sidebar", "Top Admin Toolbar"],
+      preferPlanHighlights: true,
+    };
+    const aiControls = [{ selector: "#save-post", label: "Save Draft" }];
+
+    // Flagged step ignores AI controls entirely (no Save Draft badge).
+    expect(pickHighlightCandidates(planStep, { isElementorStep: false, aiControls }))
+      .toEqual({ selectors: ["#adminmenu", "#wpadminbar"], labels: ["Navigation Sidebar", "Top Admin Toolbar"] });
+    // Elementor steps keep existing behavior.
+    expect(pickHighlightCandidates({ highlightSelectors: ["#a"], labels: ["A"] }, { isElementorStep: true, aiControls }).selectors)
+      .toEqual(["#a"]);
+    // Unflagged steps still prefer AI controls when present, plan otherwise.
+    expect(pickHighlightCandidates({ highlightSelectors: ["#a"], labels: ["A"] }, { isElementorStep: false, aiControls }).selectors)
+      .toEqual(["#save-post"]);
+    expect(pickHighlightCandidates({ highlightSelectors: ["#a"], labels: ["A"] }, { isElementorStep: false, aiControls: [] }).selectors)
+      .toEqual(["#a"]);
+  });
+
+  it("flags the dashboard step to use curated highlights", () => {
+    const plan = generateHeuristicPlan("Fast Bikes guide", mockContext);
+    const dashboard = plan.sections.flatMap((s) => s.steps).find((st) => st.title === "Main WordPress Dashboard Overview");
+    expect(dashboard).toBeDefined();
+    expect(dashboard!.preferPlanHighlights).toBe(true);
+    expect(dashboard!.labels).toEqual(["Navigation Sidebar", "Top Admin Toolbar"]);
+  });
+
   it("decides the next browser agent action for plugin and product prompts", async () => {
     const { decideNextAgentAction } = await import("./browser-agent");
     const mockPageState = {
