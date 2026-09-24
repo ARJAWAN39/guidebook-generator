@@ -38,15 +38,31 @@ const PROMPT_PRESETS = [
 const SITE_PRESETS = [
   // Testing-only convenience: live secrets below are visible in source and
   // in the shipped client bundle. Rotate both accounts after testing.
-  { name: "TMS Plus", url: "https://tmsplus.six.my/", username: "admin@tms", password: "1owPXu%M#XqPMv9Yb^^bBsgb", icon: "🏍️" },
-  { name: "Grease Expert", url: "https://gx.six.my/", username: "admin@gx", password: "5A02LYsF8#xjh", icon: "⚙️" },
+  {
+    name: "TMS Plus",
+    url: "https://tmsplus.six.my/",
+    username: "admin@tms",
+    password: "1owPXu%M#XqPMv9Yb^^bBsgb",
+    icon: "🏍️",
+    prompt:
+      "Generate a complete client operations manual for TMS Plus (tmsplus.six.my), a product catalog website on WordPress + Elementor + WooCommerce. Walk through every workflow picture by picture, in click order: (1) log in at wp-admin and tour the dashboard, (2) hover the site name and click Visit Site to reach the live homepage, (3) click Edit with Elementor in the top toolbar and tour the full editor — widget library search, Content/Style/Advanced inspector, Structure navigator, responsive mobile check, and Update publishing, (4) manage Pages via All Pages and page document settings, (5) upload and organize Media with correct dimensions and alt text, (6) manage product catalog records including custom specification fields, featured images, and categories, (7) publish news posts, (8) edit header/footer navigation menus, (9) review MetForm customer inquiries and export CSV, (10) set Yoast SEO focus keyphrase, title and meta description, (11) purge cache and verify changes in an incognito window, (12) recover from common mistakes with revision history and undo. Every step needs its annotated screenshot — no text-only steps.",
+  },
+  {
+    name: "Grease Expert",
+    url: "https://gx.six.my/",
+    username: "admin@gx",
+    password: "5A02LYsF8#xjh",
+    icon: "⚙️",
+    prompt:
+      "Generate a complete client operations manual for Grease Expert (gx.six.my), a services website on WordPress + Elementor + Astra. Walk through every workflow picture by picture, in click order: (1) log in at wp-admin and tour the dashboard, (2) hover the site name and click Visit Site to reach the live homepage, (3) click Edit with Elementor in the top toolbar and tour the full editor — widget library search, Content/Style/Advanced inspector, Structure navigator, responsive mobile check, and Update publishing, (4) manage Pages via All Pages and page document settings, (5) upload and organize Media with correct dimensions and alt text, (6) publish news and announcement posts, (7) edit header/footer navigation menus, (8) review customer form inquiries and export entries, (9) set SEO titles and meta descriptions, (10) purge LiteSpeed cache and verify changes in an incognito window, (11) recover from common mistakes with revision history and undo. Every step needs its annotated screenshot — no text-only steps.",
+  },
 ];
 
 export default function Home() {
   const [siteUrl, setSiteUrl] = useState(SITE_PRESETS[0].url);
   const [username, setUsername] = useState(SITE_PRESETS[0].username);
   const [password, setPassword] = useState(SITE_PRESETS[0].password);
-  const [prompt, setPrompt] = useState(PROMPT_PRESETS[0].text);
+  const [prompt, setPrompt] = useState(SITE_PRESETS[0].prompt);
   const [fastTestMode, setFastTestMode] = useState(false);
   const [session, setSession] = useState<ScanSession | null>(null);
   const [snapshot, setSnapshot] = useState<ScanSnapshot | null>(null);
@@ -216,6 +232,7 @@ export default function Home() {
                           setSiteUrl(preset.url);
                           setUsername(preset.username);
                           setPassword(preset.password);
+                          setPrompt(preset.prompt);
                         }}
                         style={{ cursor: "pointer", border: "1px solid rgba(99, 102, 241, 0.4)", background: selected ? "rgba(99, 102, 241, 0.3)" : "rgba(30, 41, 59, 0.5)" }}
                       >
