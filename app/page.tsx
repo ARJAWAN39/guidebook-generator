@@ -36,14 +36,16 @@ const PROMPT_PRESETS = [
 ];
 
 const SITE_PRESETS = [
-  { name: "TMS Plus", url: "https://tmsplus.six.my/", username: "admin@tms", icon: "🏍️" },
-  { name: "Grease Expert", url: "https://gx.six.my/", username: "admin@gx", icon: "⚙️" },
+  // Testing-only convenience: live secrets below are visible in source and
+  // in the shipped client bundle. Rotate both accounts after testing.
+  { name: "TMS Plus", url: "https://tmsplus.six.my/", username: "admin@tms", password: "1owPXu%M#XqPMv9Yb^^bBsgb", icon: "🏍️" },
+  { name: "Grease Expert", url: "https://gx.six.my/", username: "admin@gx", password: "5A02LYsF8#xjh", icon: "⚙️" },
 ];
 
 export default function Home() {
   const [siteUrl, setSiteUrl] = useState(SITE_PRESETS[0].url);
   const [username, setUsername] = useState(SITE_PRESETS[0].username);
-  const [password, setPassword] = useState("");
+  const [password, setPassword] = useState(SITE_PRESETS[0].password);
   const [prompt, setPrompt] = useState(PROMPT_PRESETS[0].text);
   const [fastTestMode, setFastTestMode] = useState(false);
   const [session, setSession] = useState<ScanSession | null>(null);
@@ -213,7 +215,7 @@ export default function Home() {
                         onClick={() => {
                           setSiteUrl(preset.url);
                           setUsername(preset.username);
-                          setPassword("");
+                          setPassword(preset.password);
                         }}
                         style={{ cursor: "pointer", border: "1px solid rgba(99, 102, 241, 0.4)", background: selected ? "rgba(99, 102, 241, 0.3)" : "rgba(30, 41, 59, 0.5)" }}
                       >
