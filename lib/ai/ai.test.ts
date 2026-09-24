@@ -320,11 +320,11 @@ describe("AI Action Planner & Synthesizer", () => {
 
     process.env.LLM_PROVIDER = "gemini";
     process.env.GEMINI_API_KEY = "AQ.test_gemini_key";
-    process.env.GEMINI_MODEL = "gemini-3.6-flash";
+    process.env.GEMINI_MODEL = "gemini-3.8-flash";
 
     const config = detectLlmConfig();
     expect(config?.provider).toBe("gemini");
-    expect(config?.model).toBe("gemini-3.6-flash");
+    expect(config?.model).toBe("gemini-3.8-flash");
     expect(config?.baseUrl).toBe("https://generativelanguage.googleapis.com/v1beta");
 
     process.env.GEMINI_API_KEY = oldKey;

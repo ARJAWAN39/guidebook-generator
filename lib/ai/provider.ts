@@ -19,7 +19,7 @@ export function detectLlmConfig(options: { vision?: boolean } = {}): LlmConfig |
     return {
       apiKey: process.env.GEMINI_API_KEY,
       baseUrl: "https://generativelanguage.googleapis.com/v1beta",
-      model: process.env.GEMINI_MODEL || "gemini-3.6-flash",
+      model: process.env.GEMINI_MODEL || "gemini-3.8-flash",
       provider: "gemini",
     };
   }
@@ -67,7 +67,7 @@ export function detectLlmConfig(options: { vision?: boolean } = {}): LlmConfig |
     return {
       apiKey: process.env.GEMINI_API_KEY,
       baseUrl: "https://generativelanguage.googleapis.com/v1beta",
-      model: process.env.GEMINI_MODEL || "gemini-3.6-flash",
+      model: process.env.GEMINI_MODEL || "gemini-3.8-flash",
       provider: "gemini",
     };
   }
@@ -225,7 +225,7 @@ async function callGemini(
   messages: Array<{ role: "system" | "user" | "assistant"; content: LlmMessageContent }>,
   options: { jsonMode?: boolean; temperature?: number; maxTokens?: number }
 ): Promise<string> {
-  const model = config.model || "gemini-3.6-flash";
+  const model = config.model || "gemini-3.8-flash";
   const url = `${config.baseUrl}/models/${model}:generateContent?key=${config.apiKey}`;
 
   const parseParts = (content: LlmMessageContent) => {
