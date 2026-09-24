@@ -35,10 +35,15 @@ const PROMPT_PRESETS = [
   },
 ];
 
+const SITE_PRESETS = [
+  { name: "TMS Plus", url: "https://tmsplus.six.my/", username: "admin@tms", icon: "🏍️" },
+  { name: "Grease Expert", url: "https://gx.six.my/", username: "admin@gx", icon: "⚙️" },
+];
+
 export default function Home() {
-  const [siteUrl, setSiteUrl] = useState("https://tmsplus.six.my/");
-  const [username, setUsername] = useState("admin@tms");
-  const [password, setPassword] = useState("1owPXu%M#XqPMv9Yb^^bBsgb");
+  const [siteUrl, setSiteUrl] = useState(SITE_PRESETS[0].url);
+  const [username, setUsername] = useState(SITE_PRESETS[0].username);
+  const [password, setPassword] = useState("");
   const [prompt, setPrompt] = useState(PROMPT_PRESETS[0].text);
   const [fastTestMode, setFastTestMode] = useState(false);
   const [session, setSession] = useState<ScanSession | null>(null);
@@ -196,6 +201,27 @@ export default function Home() {
                 <hr style={{ border: 0, borderTop: "1px solid rgba(255, 255, 255, 0.08)", margin: "4px 0" }} />
 
                 {/* Target Site & Credentials */}
+                <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center" }}>
+                  <span style={{ fontSize: "0.8rem", color: "var(--text-muted)" }}>🌐 Target site:</span>
+                  {SITE_PRESETS.map((preset) => {
+                    const selected = siteUrl.replace(/\/+$/, "") === preset.url.replace(/\/+$/, "");
+                    return (
+                      <button
+                        type="button"
+                        key={preset.url}
+                        className="badge badge-indigo"
+                        onClick={() => {
+                          setSiteUrl(preset.url);
+                          setUsername(preset.username);
+                          setPassword("");
+                        }}
+                        style={{ cursor: "pointer", border: "1px solid rgba(99, 102, 241, 0.4)", background: selected ? "rgba(99, 102, 241, 0.3)" : "rgba(30, 41, 59, 0.5)" }}
+                      >
+                        {preset.icon} {preset.name}
+                      </button>
+                    );
+                  })}
+                </div>
                 <label className="field-label">
                   WordPress Site Homepage URL
                   <input
@@ -215,7 +241,7 @@ export default function Home() {
                       className="glass-input"
                       value={username}
                       onChange={(event) => setUsername(event.target.value)}
-                      placeholder="admin@tms"
+                      placeholder="temp-username"
                       autoComplete="username"
                       required
                     />
@@ -227,7 +253,7 @@ export default function Home() {
                       type="password"
                       value={password}
                       onChange={(event) => setPassword(event.target.value)}
-                      placeholder="1owPXu%M#XqPMv9Yb^^bBsgb"
+                      placeholder="Enter temporary password"
                       autoComplete="current-password"
                       required
                     />
