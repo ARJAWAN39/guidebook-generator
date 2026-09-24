@@ -84,14 +84,25 @@ export function classifyHref(href: string, label: string, siteOrigin: string): C
 
 export function isBlockedRequest(method: string, url: string): ClassifiedAction | null {
   const upperMethod = method.toUpperCase();
+  let pathname = "";
+  try {
+    pathname = new URL(url).pathname.toLowerCase();
+  } catch {
+    return null;
+  }
+  // WordPress code file editors are never opened — not even for viewing.
+  // wp-config.php has no admin UI, but these editors reach the same class of
+  // site code files, so the whole category stays off limits in every scan.
+  if (pathname.endsWith("/plugin-editor.php") || pathname.endsWith("/theme-editor.php")) {
+    return { classification: "blocked_mutation", skipReason: "WordPress code file editors are disabled: wp-config.php and site code must never be touched" };
+  }
   if (["PUT", "PATCH", "DELETE"].includes(upperMethod)) {
     return { classification: "blocked_mutation", skipReason: `${upperMethod} requests are disabled in read-only mode` };
   }
   if (upperMethod !== "POST") return null;
 
-  const parsed = new URL(url);
-  if (parsed.pathname.endsWith("/wp-login.php")) return null;
-  if (parsed.pathname.endsWith("/wp-admin/admin-ajax.php")) {
+  if (pathname.endsWith("/wp-login.php")) return null;
+  if (pathname.endsWith("/wp-admin/admin-ajax.php")) {
     return { classification: "blocked_mutation", skipReason: "Unapproved WordPress AJAX POST blocked" };
   }
   return { classification: "blocked_mutation", skipReason: "POST request blocked in read-only mode" };

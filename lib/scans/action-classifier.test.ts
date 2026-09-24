@@ -44,4 +44,16 @@ describe("isBlockedRequest", () => {
   it("allows GET requests", () => {
     expect(isBlockedRequest("GET", "https://example.com/wp-admin/edit.php")).toBeNull();
   });
+
+  it("never opens WordPress code file editors, even for viewing", () => {
+    for (const page of ["plugin-editor.php", "theme-editor.php"]) {
+      for (const method of ["GET", "POST"]) {
+        const blocked = isBlockedRequest(method, `https://example.com/wp-admin/${page}`);
+        expect(blocked?.classification).toBe("blocked_mutation");
+        expect(blocked?.skipReason).toMatch(/wp-config\.php/i);
+      }
+    }
+    // Unrelated admin screens stay allowed.
+    expect(isBlockedRequest("GET", "https://example.com/wp-admin/plugin-install.php")).toBeNull();
+  });
 });

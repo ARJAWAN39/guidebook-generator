@@ -77,6 +77,7 @@ The browser automation will:
 SAFETY RULES:
 - ONLY safe, non-destructive navigation and tab opening.
 - NEVER delete, publish, change settings, or submit live form data.
+- CODE FILES ARE OFF LIMITS: NEVER plan steps opening plugin-editor.php or theme-editor.php, and NEVER touch wp-config.php or any site code file. Observe and screenshot only.
 - Use realistic admin paths relative to wp-admin (e.g. "edit.php?post_type=product", "post-new.php?post_type=product", "upload.php", "edit.php?post_type=page").
 - FRONTEND REQUIREMENT: You MUST include these two steps exactly as specified (they teach clients how to reach the visual builder from the live site and back every Section 6 of the handbook):
   * Title "WordPress Admin Bar — Site Name & Visit Site Shortcut", instruction mentioning hovering the site title [Site Name] in the top black admin toolbar and clicking [Visit Site Shortcut], urlPath "index.php", action "hover", targetSelector "#wp-admin-bar-site-name", highlightSelectors ["#wp-admin-bar-site-name", "#wp-admin-bar-view-site", "#wpadminbar"], labels ["Site Name", "Visit Site Shortcut"].
