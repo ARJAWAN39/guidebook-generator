@@ -759,6 +759,30 @@ button:disabled { opacity: .55; cursor: wait; transform: none !important; }
   font-style: italic;
 }
 
+/* Floating back-to-top button for long guidebooks (hidden in print via the
+   global print rule that hides all buttons). */
+.back-to-top {
+  position: fixed;
+  right: 28px;
+  bottom: 28px;
+  z-index: 9000;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  border: 1px solid rgba(16, 185, 129, 0.5);
+  background: linear-gradient(135deg, #059669 0%, #10b981 100%);
+  color: #ffffff;
+  font-size: 1.4rem;
+  font-weight: 800;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
+.back-to-top:hover {
+  filter: brightness(1.12);
+}
+
 /* ==========================================================================
    Print / Export to PDF Layout (Shinjiru Handbook Standard)
    ========================================================================== */

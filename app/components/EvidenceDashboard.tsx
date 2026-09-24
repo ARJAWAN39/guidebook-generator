@@ -3,6 +3,7 @@
 import { useState, useMemo } from "react";
 import Image from "next/image";
 import { marked } from "marked";
+import BackToTop from "./BackToTop";
 import type { ScanSnapshot } from "@/lib/scans/types";
 
 interface Props {
@@ -316,6 +317,7 @@ export default function EvidenceDashboard({ snapshot, session, onReset, onSnapsh
                 className="guidebook-markdown"
                 dangerouslySetInnerHTML={{ __html: htmlContent }}
               />
+              <BackToTop />
             </article>
           ) : (
             <div className="glass-card empty-state" style={{ padding: "40px", textAlign: "center" }}>
