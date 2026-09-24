@@ -1207,7 +1207,7 @@ function synthesizeBeginnerGuidebook(
   let figureIndex = 1;
   const MISSING_SCREENSHOT_NOTE =
     `> ⚠️ **Screenshot missing:** the automated scan did not capture this screen, so only written steps are shown. ` +
-    `Re-run the scan and check the scan findings log for \`screenshot_excluded\` or \`visual_evidence_rejected\` entries for this workflow.\n\n`;
+    `Re-run the scan and check the scan findings log for \`screenshot_excluded\`, \`visual_evidence_rejected\`, or \`step_failed\` entries for this workflow.\n\n`;
   const renderScreenshot = (step?: ExecutedStep, captionTitle?: string): string => {
     const imgUrl = step?.screenshotUrl || step?.fullPageScreenshotUrl;
     if (!step || !imgUrl || usedStepIds.has(step.step.id)) return "";

@@ -840,6 +840,16 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
       } catch (stepErr) {
         await restoreAdminPageAfterScreenshot(page).catch(() => undefined);
         console.warn(`Step ${stepNum} failed during execution:`, stepErr);
+        // A crashed step leaves no screenshot AND no exclusion finding, which
+        // makes the guidebook's "check the findings log" note a dead end.
+        // Record it so every text-only section is traceable.
+        await recordFinding({
+          scanId,
+          severity: "warning",
+          kind: "step_failed",
+          url: redactUrl(page.url()),
+          message: `${planStep.title}: browser automation failed before screenshot capture (${stepErr instanceof Error ? stepErr.message : String(stepErr)}).`,
+        }).catch(() => undefined);
       }
 
       await updateScan(scanId, {

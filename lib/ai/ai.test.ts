@@ -196,6 +196,52 @@ describe("AI Action Planner & Synthesizer", () => {
     expect(result.duplicateGroups[0]?.duplicateStepNumbers).toEqual([2]);
   });
 
+  it("keeps Visit Site, Dashboard, and Cache steps sharing one index.php screen", () => {
+    // Real-world trap: all three capture index.php with the identical page
+    // title, but each feeds a different guidebook figure with different
+    // annotations — dropping any of them produces a text-only section.
+    const mkStep = (overrides: object) => ({
+      step: {
+        id: "step-x",
+        stepNumber: 1,
+        sectionTitle: "Section",
+        title: "Title",
+        instruction: "Do it.",
+        urlPath: "index.php",
+        action: "navigate" as const,
+        highlightSelectors: [],
+        figureCaption: "Figure",
+        ...overrides,
+      },
+      success: true,
+      currentUrl: "https://example.test/wp-admin/index.php",
+      pageTitle: "Dashboard ‹ Example — WordPress",
+      screenshotUrl: "https://storage.example.test/s.png",
+    });
+    const steps = [
+      mkStep({
+        id: "step-1", stepNumber: 1, sectionTitle: "1. Website Overview",
+        title: "WordPress Admin Bar — Site Name & Visit Site Shortcut",
+        action: "hover" as const, targetSelector: "#wp-admin-bar-site-name",
+      }),
+      mkStep({
+        id: "step-11", stepNumber: 11, sectionTitle: "3. WordPress Dashboard & Navigation",
+        title: "Main WordPress Dashboard Overview",
+      }),
+      mkStep({
+        id: "step-21", stepNumber: 21, sectionTitle: "12. Publishing Workflow & Cache Purge",
+        title: "Cache Purge & Live Verification Controls",
+        action: "hover" as const,
+        targetSelector: "#wp-admin-bar-litespeed-menu, #wp-admin-bar-wp-rocket",
+      }),
+    ];
+
+    const result = dedupeExecutedSteps(steps);
+
+    expect(result.steps).toHaveLength(3);
+    expect(result.duplicateGroups).toHaveLength(0);
+  });
+
   it("rejects repeated visual evidence for the same WordPress workflow", async () => {
     const plan = generateHeuristicPlan("Media workflow", mockContext);
     const mediaStep = plan.sections.flatMap((section) => section.steps).find((step) => step.urlPath === "upload.php");

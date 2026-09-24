@@ -309,9 +309,18 @@ export function dedupeExecutedSteps(executedSteps: ExecutedStep[]): {
 
   for (const step of executedSteps) {
     const isElementor = (step.currentUrl || step.step.urlPath || "").includes("action=elementor") || /elementor/i.test(step.step.title);
+    // The key must distinguish different plan steps that intentionally share
+    // one screen: e.g. the Visit Site hover, the Dashboard overview, and the
+    // Cache Purge hover all capture index.php with the same page title, but
+    // each feeds a different guidebook figure with different annotations.
+    // Section + action + target keep those apart while true duplicates
+    // (same section, same interaction, same screen) still merge.
     const key = isElementor
       ? `elementor|${step.step.id}|${cleanText(step.step.title).toLowerCase()}`
       : [
+          cleanText(step.step.sectionTitle).toLowerCase(),
+          step.step.action || "",
+          step.step.targetSelector || "",
           workflowKeyFor(step),
           pathOf(step.currentUrl || step.step.urlPath).replace(/([?&](post|product|item|paged)=)[^&]+/g, "$1*"),
           cleanText(step.pageTitle || step.step.title).toLowerCase(),
