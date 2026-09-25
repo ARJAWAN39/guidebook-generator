@@ -1221,22 +1221,42 @@ function synthesizeBeginnerGuidebook(
     return out;
   };
 
+  // Order the content chapters (Elementor/pages, media, catalog, news,
+  // menus, inquiries, SEO, cache) by the site's real sidebar menus — Section 4
+  // is the map. Elementor/page editing always comes first, right after the
+  // dashboard; the rest follow the detected menu order. Chapters with no
+  // matching menu keep their relative fallback order (stable sort).
+  type ContentChapterKey = "pages" | "media" | "catalog" | "news" | "menus" | "inquiries" | "seo" | "cache";
+  const menuHaystack = (context.adminMenus || []).map((m) =>
+    `${m.title} ${m.url} ${(m.subItems || []).map((s) => `${s.title} ${s.url}`).join(" ")}`.toLowerCase(),
+  );
+  const menuRank = (patterns: RegExp[]): number => {
+    for (let i = 0; i < menuHaystack.length; i++) {
+      if (patterns.some((rx) => rx.test(menuHaystack[i]))) return i;
+    }
+    return Number.MAX_SAFE_INTEGER;
+  };
+  const contentChapters: Array<{ key: ContentChapterKey; baseTitle: string; stepsCount: number; rank: number }> = [
+    { key: "pages", baseTitle: "Standard Pages & Visual Page Builder (Elementor)", stepsCount: (stepFrontend ? 1 : 0) + ((stepTopBarElementor || stepLiveFallback) ? 1 : 0) + (stepPages ? 1 : 0) + (stepPageEditor ? 1 : 0) + (stepElementorAnatomy ? 1 : 0) + (stepElementorWidgets ? 1 : 0) + (stepElementorInspector ? 1 : 0) + (stepElementorNavigator ? 1 : 0) + (stepElementorResponsive ? 1 : 0) + (stepElementorTemplates ? 1 : 0), rank: -1 },
+    { key: "media", baseTitle: "Media Asset Management & Image Guidelines", stepsCount: stepMedia ? 1 : 0, rank: menuRank([/media|upload|library/]) },
+    { key: "catalog", baseTitle: "Website Catalog & Content Workflows", stepsCount: (stepProducts ? 1 : 0) + (stepCpt ? 1 : 0), rank: menuRank([/product|shop|motor|accessor|brand|catalog|portfolio|post_type=(?!page\b)/]) },
+    { key: "news", baseTitle: "Company News & Articles", stepsCount: stepPosts ? 1 : 0, rank: menuRank([/\bposts?\b(?!_type)|news|blog|article/, /edit\.php$/, /post-new\.php$/]) },
+    { key: "menus", baseTitle: "Site Navigation & Header/Footer Menus", stepsCount: stepMenus ? 1 : 0, rank: menuRank([/appearance|nav-menus|customize/, /\bmenus?\b/]) },
+    { key: "inquiries", baseTitle: "Customer Inquiries & Lead Management", stepsCount: stepForms ? 1 : 0, rank: menuRank([/metform|wpforms|flamingo|fluent|contact|inquir|entries|submission/, /\bforms?\b/]) },
+    { key: "seo", baseTitle: "Basic On-Page SEO Guidelines", stepsCount: stepSeo ? 1 : 0, rank: menuRank([/seo|yoast|rank math|aioseo/]) },
+    { key: "cache", baseTitle: "Publishing Workflow & Cache Purge", stepsCount: stepCache ? 1 : 0, rank: menuRank([/cache|litespeed|rocket|purge/]) },
+  ];
+  contentChapters.sort((a, b) => a.rank - b.rank);
+  let majorNum = 5;
+  const orderedContent = contentChapters.map((ch) => ({ key: ch.key, title: `${majorNum++}. ${ch.baseTitle}`, stepsCount: ch.stepsCount }));
+  let mediaNum = 5;
+
   const beginnerSections = [
     { title: "1. Start Here & Safety First", stepsCount: 1 },
     { title: "2. Plain English WordPress Glossary", stepsCount: 1 },
     { title: "3. System Access & Login Gateway", stepsCount: stepLogin ? 1 : 0 },
     { title: "4. Dashboard & Navigation Overview", stepsCount: stepDashboard ? 1 : 0 },
-    { title: "5. Media Asset Management & Image Guidelines", stepsCount: stepMedia ? 1 : 0 },
-    {
-      title: "6. Standard Pages & Visual Page Builder (Elementor)",
-      stepsCount: (stepFrontend ? 1 : 0) + ((stepTopBarElementor || stepLiveFallback) ? 1 : 0) + (stepPages ? 1 : 0) + (stepPageEditor ? 1 : 0) + (stepElementorAnatomy ? 1 : 0) + (stepElementorWidgets ? 1 : 0) + (stepElementorInspector ? 1 : 0) + (stepElementorNavigator ? 1 : 0) + (stepElementorResponsive ? 1 : 0) + (stepElementorTemplates ? 1 : 0),
-    },
-    { title: "7. Website Catalog & Content Workflows", stepsCount: (stepProducts ? 1 : 0) + (stepCpt ? 1 : 0) },
-    { title: "8. Company News & Articles", stepsCount: stepPosts ? 1 : 0 },
-    { title: "9. Site Navigation & Header/Footer Menus", stepsCount: stepMenus ? 1 : 0 },
-    { title: "10. Customer Inquiries & Lead Management", stepsCount: stepForms ? 1 : 0 },
-    { title: "11. Basic On-Page SEO Guidelines", stepsCount: stepSeo ? 1 : 0 },
-    { title: "12. Publishing Workflow & Cache Purge", stepsCount: stepCache ? 1 : 0 },
+    ...orderedContent.map(({ title, stepsCount }) => ({ title, stepsCount })),
     { title: "13. Emergency Troubleshooting & Recovery", stepsCount: 1 },
     { title: "14. Technical Support & Agency Contacts", stepsCount: 1 },
   ];
@@ -1317,8 +1337,29 @@ function synthesizeBeginnerGuidebook(
   md += `## 4. Dashboard & Navigation Overview\n\n`;
   md += `### Understanding the Control Room Layout\n`;
   md += renderScreenshot(stepDashboard, "WordPress Admin Dashboard and Navigation Sidebar") || MISSING_SCREENSHOT_NOTE;
+  md += `**How to read this handbook:** the chapters below follow this same dashboard — starting with Elementor page editing (your most-used task), then the rest of your sidebar menus in order.`;
+  {
+    const menuNames = (context.adminMenus || []).map((m) => m.title).filter(Boolean).slice(0, 14);
+    if (menuNames.length > 0) {
+      md += ` Your menus, top to bottom: ${menuNames.join(", ")}.\n\n`;
+    } else {
+      md += `\n\n`;
+    }
+  }
+
+  // Builds one handbook chapter out of order so chapters can be emitted
+  // following the site's sidebar menus instead of a hardcoded sequence.
+  const capturePart = (build: () => void): string => {
+    const saved = md;
+    md = "";
+    build();
+    const part = md;
+    md = saved;
+    return part;
+  };
 
   // 5. Media Asset Management
+  const partMedia = capturePart(() => {
   md += `## 5. Media Asset Management & Image Guidelines\n\n`;
   md += `### 📐 Recommended Image Dimensions Matrix\n`;
   md += `To keep your website sharp, professional, and fast-loading, prepare images according to these exact specifications before uploading:\n\n`;
@@ -1333,8 +1374,10 @@ function synthesizeBeginnerGuidebook(
     md += `### 5.1 Uploading & Managing Media Files\n`;
     md += renderScreenshot(stepMedia, "WordPress Media Library & File Upload Launcher") || MISSING_SCREENSHOT_NOTE;
   }
+  });
 
   // 6. Pages & Elementor Masterclass
+  const partPages = capturePart(() => {
   md += `## 6. Standard Pages & Visual Page Builder (Elementor)\n\n`;
   md += `Standard pages (such as Home, About Us, Services, and Contact) are constructed and visually managed using **Elementor**. Below are the two standard methods to open and edit your pages, followed by the complete visual editor workspace anatomy:\n\n`;
 
@@ -1464,8 +1507,10 @@ function synthesizeBeginnerGuidebook(
   }
   md += `> [!WARNING]\n`;
   md += `> Modifications made to Theme Builder templates automatically propagate across every single page of the website. Never delete header or footer templates without agency supervision.\n\n`;
+  });
 
   // 7. Catalog & Records
+  const partCatalog = capturePart(() => {
   md += `## 7. Website Catalog & Content Workflows\n\n`;
   if (understanding?.commerceMode === "catalog_inquiry") {
     md += `> [!NOTE]\n`;
@@ -1474,31 +1519,61 @@ function synthesizeBeginnerGuidebook(
   let sec7Index = 1;
   if (stepProducts) md += `### 7.${sec7Index++} Product Catalog and Inventory Management\n` + renderScreenshot(stepProducts, "Product Catalog and Inventory Management");
   if (stepCpt) md += `### 7.${sec7Index++} Custom Content Records and Metadata Panel\n` + renderScreenshot(stepCpt, "Custom Content Records and Metadata Panel");
+  });
 
   // 8. News
+  const partNews = capturePart(() => {
   md += `## 8. Company News & Articles\n\n`;
   let sec8Index = 1;
   if (stepPosts) md += `### 8.${sec8Index++} Adding a News Announcement & Blog Article\n` + renderScreenshot(stepPosts, "News Articles and Company Announcements Management");
+  });
 
   // 9. Menus
+  const partMenus = capturePart(() => {
   md += `## 9. Site Navigation & Header/Footer Menus\n\n`;
   let sec9Index = 1;
   if (stepMenus) md += `### 9.${sec9Index++} Managing Navigation Links & Dropdown Menus\n` + renderScreenshot(stepMenus, "WordPress Navigation Menus Editor");
+  });
 
   // 10. Forms
+  const partInquiries = capturePart(() => {
   md += `## 10. Customer Inquiries & Lead Management\n\n`;
   let sec10Index = 1;
   if (stepForms) md += `### 10.${sec10Index++} Reviewing Customer Inquiries in ${formPluginName}\n` + renderScreenshot(stepForms, "Customer Inquiries and Form Submissions List");
+  });
 
   // 11. SEO
+  const partSeo = capturePart(() => {
   md += `## 11. Basic On-Page SEO Guidelines\n\n`;
   let sec11Index = 1;
   if (stepSeo) md += `### 11.${sec11Index++} Optimizing Search Engine Visibility in ${seoPluginName}\n` + renderScreenshot(stepSeo, "SEO Status and Meta Snippet Settings");
+  });
 
   // 12. Cache
+  const partCache = capturePart(() => {
   md += `## 12. Publishing Workflow & Cache Purge\n\n`;
   let sec12Index = 1;
   if (stepCache) md += `### 12.${sec12Index++} The 3-Step Live Verification Routine & Cache Purge\n` + renderScreenshot(stepCache, "Cache Purge and Live Verification Controls");
+  });
+
+  // Emit the content chapters in sidebar-menu order (Elementor first).
+  // Each part keeps its own ## header; renumber it to the emitted position
+  // (subsection numbers self-correct downstream in sanitizeGuidebookMarkdown).
+  const chapterParts: Record<string, string> = {
+    pages: partPages,
+    media: partMedia,
+    catalog: partCatalog,
+    news: partNews,
+    menus: partMenus,
+    inquiries: partInquiries,
+    seo: partSeo,
+    cache: partCache,
+  };
+  orderedContent.forEach(({ key }, idx) => {
+    const num = 5 + idx;
+    if (key === "media") mediaNum = num;
+    md += chapterParts[key].replace(/^## \d+\./m, `## ${num}.`);
+  });
 
   // 13. Troubleshooting
   md += `## 13. Emergency Troubleshooting & Recovery\n\n`;
@@ -1508,7 +1583,7 @@ function synthesizeBeginnerGuidebook(
   md += `| **Text layout or fonts look broken** | Extra formatting was copied from Microsoft Word or external web pages. | Highlight the text in the editor, click *Clear Formatting*, or re-paste using \`Ctrl+Shift+V\`. |\n`;
   md += `| **Accidentally deleted text or section** | Work-in-progress mistake before saving. | In Elementor, press \`Ctrl+Z\` (Undo) or click the *History* tab in the bottom-left panel to restore an earlier revision. |\n`;
   md += `| **Page displays a 404 Not Found error** | Page slug was changed or page was moved to Trash. | Open *Pages ➔ Trash* and click *Restore*, or check menu links in *Appearance ➔ Menus*. |\n`;
-  md += `| **Uploaded image looks blurry or stretched** | Image resolution is too low or aspect ratio does not match template. | Refer to Section 5 Dimensions Matrix and upload a properly proportioned high-resolution image. |\n`;
+  md += `| **Uploaded image looks blurry or stretched** | Image resolution is too low or aspect ratio does not match template. | Refer to the image dimensions matrix in Section ${mediaNum} and upload a properly proportioned high-resolution image. |\n`;
   md += `| **White screen or fatal error** | Plugin conflict or severe PHP issue. | Stop editing immediately and contact Shinjiru Support. |\n\n`;
 
   // 14. Contact

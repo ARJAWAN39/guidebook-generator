@@ -40,7 +40,7 @@ function sectionRange(markdown: string, from: string, to: string): string {
   return markdown.slice(start, end);
 }
 
-describe("Section 6 click-path screenshots", () => {
+describe("Section 5 click-path screenshots (Elementor first, per sidebar order)", () => {
   it("embeds figures for Visit Site, arrival, shortcut, and All Pages even when the LLM renames the frontend steps", () => {
     const plan = generateDeterministicPlan("Elementor guide", context);
     const planSteps = plan.sections.flatMap((s) => s.steps);
@@ -51,10 +51,10 @@ describe("Section 6 click-path screenshots", () => {
 
     const guidebook = synthesizeWithTemplate(plan, executed, context);
 
-    const s61 = sectionRange(guidebook.markdown, "### 6.1", "### 6.2");
-    const sArrival = sectionRange(guidebook.markdown, "### 6.2", "### 6.3");
-    const s62 = sectionRange(guidebook.markdown, "### 6.3", "### 6.4");
-    const s63 = sectionRange(guidebook.markdown, "### 6.4", "### 6.5");
+    const s61 = sectionRange(guidebook.markdown, "### 5.1", "### 5.2");
+    const sArrival = sectionRange(guidebook.markdown, "### 5.2", "### 5.3");
+    const s62 = sectionRange(guidebook.markdown, "### 5.3", "### 5.4");
+    const s63 = sectionRange(guidebook.markdown, "### 5.4", "### 5.5");
     expect(s61).toContain("![Figure");
     expect(sArrival).toContain("![Figure");
     expect(sArrival).toContain("Arrival Check");
@@ -79,9 +79,9 @@ describe("Section 6 click-path screenshots", () => {
 
     const guidebook = synthesizeWithTemplate(plan, executed, context);
 
-    const s61 = sectionRange(guidebook.markdown, "### 6.1", "### 6.2");
-    const sArrival = sectionRange(guidebook.markdown, "### 6.2", "### 6.3");
-    const s62 = sectionRange(guidebook.markdown, "### 6.3", "### 6.4");
+    const s61 = sectionRange(guidebook.markdown, "### 5.1", "### 5.2");
+    const sArrival = sectionRange(guidebook.markdown, "### 5.2", "### 5.3");
+    const s62 = sectionRange(guidebook.markdown, "### 5.3", "### 5.4");
     expect(s61).toContain("Screenshot missing");
     expect(s61).not.toContain("![Figure");
     expect(sArrival).toContain("Screenshot missing");
@@ -101,7 +101,7 @@ describe("Section 6 click-path screenshots", () => {
 
     const guidebook = synthesizeWithTemplate(plan, executed, context);
 
-    const s61 = sectionRange(guidebook.markdown, "### 6.1", "### 6.2");
+    const s61 = sectionRange(guidebook.markdown, "### 5.1", "### 5.2");
     expect(s61).toContain("![Figure");
     expect(s61).toContain(`step-1-full.png`);
   });
@@ -227,5 +227,31 @@ describe("GUIDEBOOK_LLM_SYNTHESIS kill-switch", () => {
       if (old === undefined) delete process.env.GUIDEBOOK_LLM_SYNTHESIS;
       else process.env.GUIDEBOOK_LLM_SYNTHESIS = old;
     }
+  });
+});
+
+describe("Sidebar-ordered chapters", () => {
+  it("puts Elementor first and follows detected menu order instead of hardcoded sequence", () => {
+    const menuContext: SiteDiscoveryContext = {
+      ...context,
+      adminMenus: [
+        { title: "Menus", url: "nav-menus.php" },
+        { title: "Media", url: "upload.php" },
+        { title: "Pages", url: "edit.php?post_type=page" },
+      ],
+    };
+    const plan = generateDeterministicPlan("Elementor guide", menuContext);
+    const executed = executedFor(plan.sections.flatMap((s) => s.steps));
+    const guidebook = synthesizeWithTemplate(plan, executed, menuContext);
+
+    const pagesAt = guidebook.markdown.indexOf("## 5. Standard Pages & Visual Page Builder (Elementor)");
+    const menusAt = guidebook.markdown.indexOf("## 6. Site Navigation & Header/Footer Menus");
+    const mediaAt = guidebook.markdown.indexOf("## 7. Media Asset Management & Image Guidelines");
+    expect(pagesAt).toBeGreaterThanOrEqual(0);
+    // Menus menu (rank 0) beats Media menu (rank 1); unmatched chapters trail.
+    expect(menusAt).toBeGreaterThan(pagesAt);
+    expect(mediaAt).toBeGreaterThan(menusAt);
+    // Dashboard roadmap names the detected menus in order.
+    expect(guidebook.markdown).toContain("Your menus, top to bottom: Menus, Media, Pages.");
   });
 });
