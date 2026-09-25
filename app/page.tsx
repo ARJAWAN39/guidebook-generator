@@ -58,9 +58,39 @@ const SITE_PRESETS = [
   },
 ];
 
+const ACTIVE_SCAN_KEY = "guidebook-active-scan";
+
+/** Shared-tab session storage: localStorage survives new tabs, reloads, and
+ *  OS-evicted tabs on the same browser — sessionStorage (per-tab) dropped
+ *  users back to a fresh screen and orphaned their running scan. Falls back
+ *  to one legacy sessionStorage entry once, then migrates it over. */
+function readStoredSession(): ScanSession | null {
+  try {
+    const raw = window.localStorage.getItem(ACTIVE_SCAN_KEY) || window.sessionStorage.getItem(ACTIVE_SCAN_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<ScanSession>;
+    if (typeof parsed.scanId !== "string" || typeof parsed.accessToken !== "string") return null;
+    return { scanId: parsed.scanId, accessToken: parsed.accessToken };
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredSession(nextSession: ScanSession | null): void {
+  try {
+    if (nextSession) {
+      window.localStorage.setItem(ACTIVE_SCAN_KEY, JSON.stringify(nextSession));
+    } else {
+      window.localStorage.removeItem(ACTIVE_SCAN_KEY);
+    }
+    window.sessionStorage.removeItem(ACTIVE_SCAN_KEY);
+  } catch {
+    // Private-mode storage denial must never break the form.
+  }
+}
+
 export default function Home() {
-  const [siteUrl, setSiteUrl] = useState(SITE_PRESETS[0].url);
-  const [username, setUsername] = useState(SITE_PRESETS[0].username);
+  const [siteUrl, setSiteUrl] = useState(SITE_PRESETS[0].url);  const [username, setUsername] = useState(SITE_PRESETS[0].username);
   const [password, setPassword] = useState(SITE_PRESETS[0].password);
   const [prompt, setPrompt] = useState(SITE_PRESETS[0].prompt);
   const [fastTestMode, setFastTestMode] = useState(false);
@@ -81,17 +111,9 @@ export default function Home() {
   }, []);
 
   useEffect(() => {
-    const saved = window.sessionStorage.getItem("guidebook-active-scan");
-    if (!saved) return;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    try {
-      const parsed = JSON.parse(saved) as Partial<ScanSession>;
-      if (typeof parsed.scanId === "string" && typeof parsed.accessToken === "string") {
-        timer = setTimeout(() => setSession({ scanId: parsed.scanId!, accessToken: parsed.accessToken! }), 0);
-      }
-    } catch {
-      window.sessionStorage.removeItem("guidebook-active-scan");
-    }
+    const nextSession = readStoredSession();
+    if (!nextSession) return;
+    const timer = setTimeout(() => setSession(nextSession), 0);
     return () => clearTimeout(timer);
   }, []);
 
@@ -105,7 +127,10 @@ export default function Home() {
         const next = await loadSnapshot(session);
         if (!stopped && !TERMINAL_STATUSES.has(next.status)) timer = setTimeout(poll, 2_000);
       } catch (reason) {
-        if (!stopped) setError(reason instanceof Error ? reason.message : "Status polling failed");
+        const message = reason instanceof Error ? reason.message : "Status polling failed";
+        // Dead handle (revoked/expired scan): forget it so a revisit starts fresh.
+        if (/unauthorized|scan not found/i.test(message)) writeStoredSession(null);
+        if (!stopped) setError(message);
       }
     };
     void poll();
@@ -130,7 +155,7 @@ export default function Home() {
       if (!response.ok) throw new Error(data.error || "Unable to create scan");
       setPassword("");
       const nextSession = { scanId: data.scanId, accessToken: data.accessToken };
-      window.sessionStorage.setItem("guidebook-active-scan", JSON.stringify(nextSession));
+      writeStoredSession(nextSession);
       setSession(nextSession);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Unable to create scan");
@@ -149,7 +174,7 @@ export default function Home() {
   };
 
   const reset = () => {
-    window.sessionStorage.removeItem("guidebook-active-scan");
+    writeStoredSession(null);
     setSession(null);
     setSnapshot(null);
     setError(null);
