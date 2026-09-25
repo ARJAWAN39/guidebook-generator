@@ -44,8 +44,8 @@ async function settlePage(page: Page) {
 
   if (isElementor) {
     try {
-      // 1. Wait for Elementor loading overlay to be hidden or removed (up to 30s)
-      await page.waitForSelector("#elementor-loading", { state: "hidden", timeout: 30_000 }).catch(() => undefined);
+      // 1. Wait for Elementor loading overlay to be hidden or removed (up to 12s)
+      await page.waitForSelector("#elementor-loading", { state: "hidden", timeout: 12_000 }).catch(() => undefined);
 
       // 2. Wait for Elementor panel and widgets or inspector controls to hydrate
       await page.waitForFunction(() => {
@@ -55,31 +55,31 @@ async function settlePage(page: Page) {
           document.querySelectorAll(".elementor-element-wrapper").length > 0 ||
           document.querySelectorAll(".elementor-tab-control, #elementor-controls, #elementor-panel-page-editor").length > 0;
         return loaderHidden && hasContent;
-      }, { timeout: 25_000 }).catch(() => undefined);
+      }, { timeout: 10_000 }).catch(() => undefined);
 
       // 3. Dismiss any template/library modal or welcome popup if present
-      await page.locator(".elementor-templates-modal__header__close-button, .dialog-close-button, [aria-label*='close' i]").first().click({ timeout: 2000 }).catch(() => undefined);
+      await page.locator(".elementor-templates-modal__header__close-button, .dialog-close-button, [aria-label*='close' i]").first().click({ timeout: 1500 }).catch(() => undefined);
 
       // 4. Wait for preview iframe to finish loading its DOM
       const iframeElement = await page.$("#elementor-preview-iframe");
       if (iframeElement) {
         const frame = await iframeElement.contentFrame();
         if (frame) {
-          await frame.waitForLoadState("domcontentloaded", { timeout: 15_000 }).catch(() => undefined);
-          await frame.waitForSelector("body.elementor-page, .elementor-element", { state: "attached", timeout: 15_000 }).catch(() => undefined);
+          await frame.waitForLoadState("domcontentloaded", { timeout: 8_000 }).catch(() => undefined);
+          await frame.waitForSelector("body.elementor-page, .elementor-element", { state: "attached", timeout: 8_000 }).catch(() => undefined);
         }
       }
 
       // 5. Give CSS animations and widget icons time to fully settle
-      await page.waitForTimeout(1500);
+      await page.waitForTimeout(800);
       return;
     } catch {
       // Non-fatal, continue with standard wait
     }
   }
 
-  await page.waitForLoadState("domcontentloaded", { timeout: 15_000 }).catch(() => undefined);
-  await page.waitForTimeout(600);
+  await page.waitForLoadState("domcontentloaded", { timeout: 10_000 }).catch(() => undefined);
+  await page.waitForTimeout(400);
 }
 
 function expectedPostType(urlPath: string): string | undefined {
@@ -465,9 +465,9 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
           await page.mouse.move(720, 500).catch(() => undefined);
         } else {
           try {
-            await page.goto(targetNavUrl, { waitUntil: "domcontentloaded", timeout: 25_000 });
+            await page.goto(targetNavUrl, { waitUntil: "domcontentloaded", timeout: 20_000 });
           } catch {
-            await page.goto(targetNavUrl, { waitUntil: "commit", timeout: 20_000 }).catch(() => undefined);
+            await page.goto(targetNavUrl, { waitUntil: "commit", timeout: 12_000 }).catch(() => undefined);
           }
           await settlePage(page);
         }
