@@ -89,6 +89,37 @@ function writeStoredSession(nextSession: ScanSession | null): void {
   }
 }
 
+/** Cross-device handoff: the scan handle also lives in the URL so the link
+ *  can be copied from laptop to phone (browsers never share storage).
+ *  Anyone holding the link can view that scan — fine for staging. */
+function readUrlSession(): ScanSession | null {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const scanId = params.get("scan");
+    const accessToken = params.get("token");
+    if (scanId && accessToken) return { scanId, accessToken };
+  } catch {
+    // Ignore malformed URLs.
+  }
+  return null;
+}
+
+function writeUrlSession(nextSession: ScanSession | null): void {
+  try {
+    const url = new URL(window.location.href);
+    if (nextSession) {
+      url.searchParams.set("scan", nextSession.scanId);
+      url.searchParams.set("token", nextSession.accessToken);
+    } else {
+      url.searchParams.delete("scan");
+      url.searchParams.delete("token");
+    }
+    window.history.replaceState(null, "", url.toString());
+  } catch {
+    // Ignore history API failures.
+  }
+}
+
 export default function Home() {
   const [siteUrl, setSiteUrl] = useState(SITE_PRESETS[0].url);  const [username, setUsername] = useState(SITE_PRESETS[0].username);
   const [password, setPassword] = useState(SITE_PRESETS[0].password);
@@ -111,8 +142,10 @@ export default function Home() {
   }, []);
 
   useEffect(() => {
-    const nextSession = readStoredSession();
+    // URL first (shared link from another device), then this browser's storage.
+    const nextSession = readUrlSession() || readStoredSession();
     if (!nextSession) return;
+    writeStoredSession(nextSession);
     const timer = setTimeout(() => setSession(nextSession), 0);
     return () => clearTimeout(timer);
   }, []);
@@ -129,7 +162,10 @@ export default function Home() {
       } catch (reason) {
         const message = reason instanceof Error ? reason.message : "Status polling failed";
         // Dead handle (revoked/expired scan): forget it so a revisit starts fresh.
-        if (/unauthorized|scan not found/i.test(message)) writeStoredSession(null);
+        if (/unauthorized|scan not found/i.test(message)) {
+          writeStoredSession(null);
+          writeUrlSession(null);
+        }
         if (!stopped) setError(message);
       }
     };
@@ -156,6 +192,7 @@ export default function Home() {
       setPassword("");
       const nextSession = { scanId: data.scanId, accessToken: data.accessToken };
       writeStoredSession(nextSession);
+      writeUrlSession(nextSession);
       setSession(nextSession);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Unable to create scan");
@@ -175,6 +212,7 @@ export default function Home() {
 
   const reset = () => {
     writeStoredSession(null);
+    writeUrlSession(null);
     setSession(null);
     setSnapshot(null);
     setError(null);
