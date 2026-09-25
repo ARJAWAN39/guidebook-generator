@@ -418,6 +418,14 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
     const planSteps = automationPlan.sections.flatMap((sec) => sec.steps);
     const capturedScreenSignatures = new Set<string>();
     const acceptedVisualEvidenceKeys = new Set<string>();
+    // Circuit breaker for the per-step AI control analysis: when LLM quotas
+    // are exhausted every call burns tens of seconds failing over. After 3
+    // consecutive slow/failed analyses, skip it for the rest of the scan and
+    // rely on curated plan labels (strictly faster, same figures).
+    // SCAN_LLM_ANALYSIS=off forces the skip from the start.
+    const llmAnalysisOff = process.env.SCAN_LLM_ANALYSIS === "off";
+    let consecutiveAiSlow = 0;
+    let aiBreakerTripped = false;
 
     await updateScan(scanId, { stage: "capturing_evidence" });
 
@@ -441,12 +449,28 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
 
         await assertPublicHttpUrl(targetNavUrl);
 
-        try {
-          await page.goto(targetNavUrl, { waitUntil: "domcontentloaded", timeout: 25_000 });
-        } catch {
-          await page.goto(targetNavUrl, { waitUntil: "commit", timeout: 20_000 }).catch(() => undefined);
+        // Skip redundant navigation when already on the exact target URL
+        // (common for consecutive Elementor steps sharing one editor URL, or
+        // dashboard/cache revisits). Screenshots and hover prep still run, so
+        // no evidence is lost — only the reload is skipped.
+        if (page.url() === targetNavUrl) {
+          await page.evaluate(() => {
+            document.querySelectorAll(".hover").forEach((el) => el.classList.remove("hover"));
+            document.querySelectorAll("#wpadminbar .ab-sub-wrapper, #wpadminbar .ab-submenu").forEach((sub) => {
+              (sub as HTMLElement).style.display = "";
+              (sub as HTMLElement).style.visibility = "";
+              (sub as HTMLElement).style.opacity = "";
+            });
+          }).catch(() => undefined);
+          await page.mouse.move(720, 500).catch(() => undefined);
+        } else {
+          try {
+            await page.goto(targetNavUrl, { waitUntil: "domcontentloaded", timeout: 25_000 });
+          } catch {
+            await page.goto(targetNavUrl, { waitUntil: "commit", timeout: 20_000 }).catch(() => undefined);
+          }
+          await settlePage(page);
         }
-        await settlePage(page);
 
         if (planStep.action === "hover" && planStep.targetSelector) {
           try {
@@ -585,10 +609,29 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
           continue;
         }
         // Ask Groq AI to analyze live page controls dynamically, unless the
-        // step carries curated highlights (Elementor steps, dashboard).
-        const aiScreenResult = isElementorStep || planStep.preferPlanHighlights
-          ? null
-          : await analyzeLiveScreenWithAi(pageState, siteContext, planStep.title);
+        // step carries curated highlights (Elementor steps, dashboard) or the
+        // circuit breaker tripped after repeated slow/failed analyses.
+        let aiScreenResult = null;
+        if (!isElementorStep && !planStep.preferPlanHighlights && !llmAnalysisOff && !aiBreakerTripped) {
+          const aiStart = Date.now();
+          try {
+            aiScreenResult = await analyzeLiveScreenWithAi(pageState, siteContext, planStep.title);
+            consecutiveAiSlow = Date.now() - aiStart > 12_000 ? consecutiveAiSlow + 1 : 0;
+          } catch {
+            consecutiveAiSlow += 1;
+          }
+          if (consecutiveAiSlow >= 3) {
+            aiBreakerTripped = true;
+            aiScreenResult = null;
+            await recordFinding({
+              scanId,
+              severity: "info",
+              kind: "llm_analysis_disabled",
+              url: redactUrl(page.url()),
+              message: "AI control analysis disabled for remaining steps after repeated slow responses; using curated plan highlights.",
+            }).catch(() => undefined);
+          }
+        }
         const { selectors: aiCandidateSelectors, labels: aiCandidateLabels } = pickHighlightCandidates(
           planStep,
           { isElementorStep, aiControls: aiScreenResult?.controls },
