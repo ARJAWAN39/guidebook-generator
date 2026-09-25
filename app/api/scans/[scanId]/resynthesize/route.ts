@@ -6,6 +6,7 @@ import { detectWebsiteArchetype, ARCHETYPE_BLUEPRINTS } from "@/lib/ai/archetype
 import type { AutomationPlan, SiteDiscoveryContext } from "@/lib/ai/planner";
 import { ensureFrontendSteps } from "@/lib/ai/planner";
 import { normalizeScanTargetUrl } from "@/lib/scans/security";
+import { ownsScan } from "@/lib/scans/session";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -16,9 +17,15 @@ function bearerToken(request: Request): string {
 }
 
 async function authorize(request: Request, scanId: string) {
-  const token = bearerToken(request);
-  if (!token) throw new Error("unauthorized");
-  await assertScanAccess(scanId, token);
+  try {
+    const token = bearerToken(request);
+    if (!token) throw new Error("unauthorized");
+    await assertScanAccess(scanId, token);
+    return;
+  } catch {
+    // Fall through to session ownership below.
+  }
+  if (!(await ownsScan(request, scanId))) throw new Error("unauthorized");
 }
 
 export async function POST(request: Request, { params }: { params: Promise<{ scanId: string }> }) {

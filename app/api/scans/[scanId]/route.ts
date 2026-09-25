@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { assertScanAccess, getScanSnapshot, requestScanCancellation } from "@/lib/scans/db";
 import { signedArtifactUrl } from "@/lib/scans/object-store";
 import { extractScreenshotKey, refreshGuidebookImageUrls } from "@/lib/scans/guidebook-urls";
+import { ownsScan } from "@/lib/scans/session";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -12,9 +13,15 @@ function bearerToken(request: Request): string {
 }
 
 async function authorize(request: Request, scanId: string) {
-  const token = bearerToken(request);
-  if (!token) throw new Error("unauthorized");
-  await assertScanAccess(scanId, token);
+  try {
+    const token = bearerToken(request);
+    if (!token) throw new Error("unauthorized");
+    await assertScanAccess(scanId, token);
+    return;
+  } catch {
+    // Fall through to session ownership below.
+  }
+  if (!(await ownsScan(request, scanId))) throw new Error("unauthorized");
 }
 
 export async function GET(request: Request, { params }: { params: Promise<{ scanId: string }> }) {

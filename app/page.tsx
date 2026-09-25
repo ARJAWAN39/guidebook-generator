@@ -129,6 +129,77 @@ export default function Home() {
   const [snapshot, setSnapshot] = useState<ScanSnapshot | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [authUser, setAuthUser] = useState<string | null>(null);
+  const [needsSetup, setNeedsSetup] = useState(false);
+  const [authUsername, setAuthUsername] = useState("");
+  const [authPassword, setAuthPassword] = useState("");
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [recentScans, setRecentScans] = useState<Array<{ id: string; siteUrl: string; title?: string; status: string; createdAt: string }>>([]);
+
+  const refreshAuth = useCallback(async () => {
+    try {
+      const response = await fetch("/api/auth/status", { cache: "no-store" });
+      const data = await response.json();
+      if (data.authenticated) {
+        setAuthUser(data.username);
+        const listResponse = await fetch("/api/scans", { cache: "no-store" });
+        if (listResponse.ok) {
+          const listData = await listResponse.json();
+          setRecentScans(Array.isArray(listData.scans) ? listData.scans : []);
+        }
+      } else {
+        setAuthUser(null);
+        setNeedsSetup(Boolean(data.needsSetup));
+        setRecentScans([]);
+      }
+    } catch {
+      // Auth panel is best-effort; scanning works anonymously regardless.
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshAuth();
+  }, [refreshAuth]);
+
+  const submitAuth = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setAuthBusy(true);
+    setAuthError(null);
+    try {
+      const response = await fetch(needsSetup ? "/api/auth/register" : "/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username: authUsername, password: authPassword }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Authentication failed");
+      setAuthPassword("");
+      await refreshAuth();
+    } catch (reason) {
+      setAuthError(reason instanceof Error ? reason.message : "Authentication failed");
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const logout = async () => {
+    try {
+      await fetch("/api/auth/logout", { method: "POST" });
+    } catch {
+      // Ignore network errors on logout.
+    }
+    setAuthUser(null);
+    setRecentScans([]);
+  };
+
+  const openRecentScan = (scanId: string) => {
+    // Access falls back to session-cookie ownership server-side.
+    const nextSession = { scanId, accessToken: "" };
+    writeStoredSession(nextSession);
+    writeUrlSession(nextSession);
+    setSession(nextSession);
+  };
 
   const loadSnapshot = useCallback(async (activeSession: ScanSession) => {
     const response = await fetch(`/api/scans/${activeSession.scanId}`, {
@@ -194,6 +265,7 @@ export default function Home() {
       writeStoredSession(nextSession);
       writeUrlSession(nextSession);
       setSession(nextSession);
+      void refreshAuth();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Unable to create scan");
     } finally {
@@ -244,6 +316,81 @@ export default function Home() {
               <p style={{ color: "var(--text-secondary)", fontSize: "1.08rem", lineHeight: 1.7, maxWidth: 720, margin: "0 auto" }}>
                 Tell the AI what manual you need. The AI analyzes your WordPress setup, creates an automation plan, navigates Playwright through the real screens, highlights UI elements in red, and writes a complete customer guidebook.
               </p>
+            </div>
+
+            <div className="glass-card" style={{ width: "100%", maxWidth: 840, padding: 24 }}>
+              {!authUser ? (
+                <form onSubmit={submitAuth} style={{ display: "flex", flexWrap: "wrap", gap: "12px", alignItems: "flex-end" }}>
+                  <div style={{ flex: "1 1 200px" }}>
+                    <label className="field-label">
+                      {needsSetup ? "Create dashboard username" : "Dashboard username"}
+                      <input
+                        className="glass-input"
+                        value={authUsername}
+                        onChange={(e) => setAuthUsername(e.target.value)}
+                        autoComplete="username"
+                        required
+                      />
+                    </label>
+                  </div>
+                  <div style={{ flex: "1 1 200px" }}>
+                    <label className="field-label">
+                      Dashboard password
+                      <input
+                        className="glass-input"
+                        type="password"
+                        value={authPassword}
+                        onChange={(e) => setAuthPassword(e.target.value)}
+                        autoComplete={needsSetup ? "new-password" : "current-password"}
+                        required
+                      />
+                    </label>
+                  </div>
+                  <button type="submit" className="btn-primary" disabled={authBusy} style={{ padding: "10px 22px" }}>
+                    {authBusy ? "…" : needsSetup ? "Create account & sign in" : "Sign in"}
+                  </button>
+                  <span style={{ fontSize: "0.78rem", color: "var(--text-muted)", flexBasis: "100%" }}>
+                    {needsSetup
+                      ? "No account exists yet — this creates the first one. Sign in to sync scans across your laptop and phone."
+                      : "Optional — sign in to see your recent scans on any device."}
+                  </span>
+                  {authError && (
+                    <span style={{ fontSize: "0.82rem", color: "#f87171", flexBasis: "100%" }}>{authError}</span>
+                  )}
+                </form>
+              ) : (
+                <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "8px" }}>
+                    <span style={{ fontSize: "0.9rem", color: "#f8fafc" }}>
+                      👤 Signed in as <strong>{authUser}</strong>
+                    </span>
+                    <button type="button" className="btn-secondary" onClick={logout} style={{ padding: "6px 14px", fontSize: "0.82rem" }}>
+                      Sign out
+                    </button>
+                  </div>
+                  {recentScans.length > 0 && (
+                    <div style={{ display: "grid", gap: "8px" }}>
+                      <span style={{ fontSize: "0.8rem", color: "var(--text-muted)" }}>My recent scans (opens on this device too):</span>
+                      {recentScans.map((scan) => (
+                        <button
+                          key={scan.id}
+                          type="button"
+                          onClick={() => openRecentScan(scan.id)}
+                          className="glass-card"
+                          style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "12px", padding: "10px 14px", cursor: "pointer", textAlign: "left", background: "rgba(30, 41, 59, 0.4)" }}
+                        >
+                          <span style={{ fontSize: "0.85rem", color: "#f8fafc", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                            {scan.title || new URL(scan.siteUrl).hostname}
+                          </span>
+                          <span className={`badge ${scan.status === "completed" ? "badge-emerald" : "badge-indigo"}`}>
+                            {scan.status}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
             <form className="glass-card scan-form" onSubmit={startScan} style={{ width: "100%", maxWidth: 840, padding: 32 }}>

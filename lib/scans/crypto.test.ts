@@ -21,3 +21,16 @@ describe("scan secret handling", () => {
     expect(verifyAccessToken(`${token}x`, hash)).toBe(false);
   });
 });
+
+describe("dashboard password hashing", () => {
+  it("verifies correct passwords and rejects wrong ones without leaking the secret", async () => {
+    const { hashPassword, verifyPassword } = await import("./crypto");
+    const stored = hashPassword("correct-horse-123");
+    expect(stored).not.toContain("correct-horse-123");
+    expect(verifyPassword("correct-horse-123", stored)).toBe(true);
+    expect(verifyPassword("wrong-password", stored)).toBe(false);
+    expect(verifyPassword("correct-horse-123", "garbage")).toBe(false);
+    // Distinct salts produce distinct hashes for the same password.
+    expect(hashPassword("same-pass")).not.toBe(hashPassword("same-pass"));
+  });
+});

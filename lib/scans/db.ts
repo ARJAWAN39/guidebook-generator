@@ -55,14 +55,15 @@ export interface NewScanRecord {
   limits: ScanLimits;
   secretRef: string;
   expiresAt: Date;
+  userId?: string;
 }
 
 export async function createScanRecord(scan: NewScanRecord): Promise<void> {
   await ensureSchema();
   await getPool().query(
     `INSERT INTO scans
-      (id, access_token_hash, site_url, site_origin, prompt, status, stage, progress, limits, secret_ref, coverage, expires_at)
-     VALUES ($1, $2, $3, $4, $5, 'queued', 'queued', $6, $7, $8, $9, $10)`,
+      (id, access_token_hash, site_url, site_origin, prompt, status, stage, progress, limits, secret_ref, coverage, expires_at, user_id)
+     VALUES ($1, $2, $3, $4, $5, 'queued', 'queued', $6, $7, $8, $9, $10, $11)`,
     [
       scan.id,
       scan.accessTokenHash,
@@ -74,6 +75,7 @@ export async function createScanRecord(scan: NewScanRecord): Promise<void> {
       scan.secretRef,
       JSON.stringify({ adapters: [], unsupportedAreas: [], partialReasons: [], expectedWorkflows: 0, capturedWorkflows: 0 }),
       scan.expiresAt,
+      scan.userId || null,
     ],
   );
 }
@@ -536,6 +538,98 @@ export async function findLatestCompletedScan(siteOrigin: string): Promise<strin
     [siteOrigin],
   );
   return result.rows[0]?.id;
+}
+
+export interface DashboardUser {
+  id: string;
+  username: string;
+  createdAt: string;
+}
+
+export async function countUsers(): Promise<number> {
+  await ensureSchema();
+  const result = await getPool().query("SELECT count(*)::int AS total FROM users");
+  return result.rows[0]?.total || 0;
+}
+
+export async function createUser(username: string, passwordHash: string): Promise<DashboardUser> {
+  await ensureSchema();
+  const result = await getPool().query(
+    "INSERT INTO users (username, password_hash) VALUES ($1, $2) RETURNING id, username, created_at",
+    [username, passwordHash],
+  );
+  const row = result.rows[0];
+  return { id: row.id, username: row.username, createdAt: row.created_at.toISOString() };
+}
+
+export async function getUserByUsername(username: string): Promise<{ id: string; username: string; passwordHash: string } | undefined> {
+  await ensureSchema();
+  const result = await getPool().query("SELECT id, username, password_hash FROM users WHERE username = $1", [username]);
+  const row = result.rows[0];
+  if (!row) return undefined;
+  return { id: row.id, username: row.username, passwordHash: row.password_hash };
+}
+
+export async function createSession(tokenHash: string, userId: string, expiresAt: Date): Promise<void> {
+  await ensureSchema();
+  await getPool().query(
+    "INSERT INTO user_sessions (token_hash, user_id, expires_at) VALUES ($1, $2, $3) ON CONFLICT (token_hash) DO UPDATE SET user_id = EXCLUDED.user_id, expires_at = EXCLUDED.expires_at",
+    [tokenHash, userId, expiresAt],
+  );
+}
+
+export async function getSessionUser(tokenHash: string): Promise<DashboardUser | undefined> {
+  await ensureSchema();
+  const result = await getPool().query(
+    `SELECT u.id, u.username, u.created_at FROM user_sessions s
+     JOIN users u ON u.id = s.user_id
+     WHERE s.token_hash = $1 AND s.expires_at > now()`,
+    [tokenHash],
+  );
+  const row = result.rows[0];
+  if (!row) return undefined;
+  return { id: row.id, username: row.username, createdAt: row.created_at.toISOString() };
+}
+
+export async function deleteSession(tokenHash: string): Promise<void> {
+  await ensureSchema();
+  await getPool().query("DELETE FROM user_sessions WHERE token_hash = $1", [tokenHash]);
+}
+
+export async function getScanOwnerId(scanId: string): Promise<string | undefined> {
+  await ensureSchema();
+  const result = await getPool().query("SELECT user_id FROM scans WHERE id = $1", [scanId]);
+  return result.rows[0]?.user_id || undefined;
+}
+
+export interface OwnedScanSummary {
+  id: string;
+  siteUrl: string;
+  title?: string;
+  status: string;
+  stage: string;
+  prompt?: string;
+  createdAt: string;
+  completedAt?: string;
+}
+
+export async function listUserScans(userId: string, limit = 30): Promise<OwnedScanSummary[]> {
+  await ensureSchema();
+  const result = await getPool().query(
+    `SELECT id, site_url, title, status, stage, prompt, created_at, completed_at
+     FROM scans WHERE user_id = $1 ORDER BY created_at DESC LIMIT $2`,
+    [userId, limit],
+  );
+  return result.rows.map((row) => ({
+    id: row.id,
+    siteUrl: row.site_url,
+    title: row.title || undefined,
+    status: row.status,
+    stage: row.stage,
+    prompt: row.prompt || undefined,
+    createdAt: row.created_at.toISOString(),
+    completedAt: row.completed_at?.toISOString(),
+  }));
 }
 
 export async function cloneScanScreens(fromScanId: string, toScanId: string): Promise<number> {

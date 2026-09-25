@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { assertScanAccess, getFullScanManifest } from "@/lib/scans/db";
+import { ownsScan } from "@/lib/scans/session";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -8,9 +9,14 @@ export async function GET(request: Request, { params }: { params: Promise<{ scan
   const { scanId } = await params;
   const authorization = request.headers.get("authorization") || "";
   const token = authorization.startsWith("Bearer ") ? authorization.slice(7) : "";
+  let authorized = false;
   try {
     await assertScanAccess(scanId, token);
+    authorized = true;
   } catch {
+    authorized = await ownsScan(request, scanId);
+  }
+  if (!authorized) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   try {

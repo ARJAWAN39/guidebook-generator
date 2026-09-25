@@ -7,8 +7,10 @@ import {
   deleteScanRecord,
   findLatestCompletedScan,
   getScanSnapshot,
+  listUserScans,
   updateScan,
 } from "@/lib/scans/db";
+import { getRequestUser } from "@/lib/scans/session";
 import { deleteArtifact, putCredentials, signedArtifactUrl } from "@/lib/scans/object-store";
 import { enqueueScan } from "@/lib/scans/queue";
 import { assertPublicHttpUrl, normalizeScanTargetUrl, normalizeSiteUrl } from "@/lib/scans/security";
@@ -19,6 +21,17 @@ import type { AutomationPlan, SiteDiscoveryContext } from "@/lib/ai/planner";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+export async function GET(request: Request) {
+  try {
+    const user = await getRequestUser(request);
+    if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    const scans = await listUserScans(user.id);
+    return NextResponse.json({ scans }, { headers: { "Cache-Control": "no-store, private" } });
+  } catch {
+    return NextResponse.json({ error: "The scan service is temporarily unavailable" }, { status: 503 });
+  }
+}
 
 export async function POST(request: Request) {
   const contentType = request.headers.get("content-type") || "";
@@ -40,6 +53,9 @@ export async function POST(request: Request) {
     }
 
     const target = normalizeScanTargetUrl(await assertPublicHttpUrl(normalizeSiteUrl(parsed.data.siteUrl)));
+    // Attribute the scan to the signed-in dashboard user when present.
+    // Anonymous scans keep working exactly as before (userId stays null).
+    const ownerUser = await getRequestUser(request).catch(() => undefined);
     const scanId = randomUUID();
     const accessToken = createAccessToken();
     const limits = { ...DEFAULT_SCAN_LIMITS, ...parsed.data.limits };
@@ -63,6 +79,7 @@ export async function POST(request: Request) {
               limits,
               secretRef,
               expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1_000),
+              userId: ownerUser?.id,
             });
 
             await updateScan(scanId, {
@@ -175,6 +192,7 @@ export async function POST(request: Request) {
         limits,
         secretRef,
         expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1_000),
+        userId: ownerUser?.id,
       });
       await enqueueScan(scanId);
     } catch (error) {

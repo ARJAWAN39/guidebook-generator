@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { encryptionKeySource } from "./config";
 
 function getEncryptionKey(): Buffer {
@@ -48,4 +48,30 @@ export function verifyAccessToken(token: string, expectedHash: string): boolean 
 
 export function shortHash(value: string): string {
   return createHash("sha256").update(value).digest("hex").slice(0, 24);
+}
+
+// scrypt password hashing for dashboard accounts (format: scrypt$N$r$p$salt$hash).
+export function hashPassword(password: string): string {
+  const salt = randomBytes(16).toString("hex");
+  const hash = scryptSync(password, salt, 64, { N: 16384, r: 8, p: 1 }).toString("hex");
+  return `scrypt$16384$8$1$${salt}$${hash}`;
+}
+
+export function verifyPassword(password: string, stored: string): boolean {
+  try {
+    const parts = stored.split("$");
+    if (parts.length !== 6 || parts[0] !== "scrypt") return false;
+    const [, n, r, p, salt, expected] = parts;
+    const actual = scryptSync(password, salt, 64, {
+      N: Number(n),
+      r: Number(r),
+      p: Number(p),
+      maxmem: 64 * 1024 * 1024,
+    }).toString("hex");
+    const a = Buffer.from(actual, "hex");
+    const b = Buffer.from(expected, "hex");
+    return a.length === b.length && timingSafeEqual(a, b);
+  } catch {
+    return false;
+  }
 }
