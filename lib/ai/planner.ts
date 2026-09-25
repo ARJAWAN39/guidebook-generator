@@ -86,20 +86,35 @@ ${isElementor ? `- ELEMENTOR REQUIREMENT: When Elementor is present or requested
   * "Elementor Structure & Section Navigator" (highlight: ["button[aria-label*='Structure' i], [class*='navigator-toggle']", "#elementor-navigator, aside#elementor-navigator"], labels: ["Structure Toggle Button", "Structure Hierarchy Window"])
   * "Elementor Responsive Mode & Safe Publishing Controls" (highlight: ["header button[aria-label*='Mobile' i], header [class*='device'], [class*='responsive']", "header button:has-text('Publish'), button.MuiButton-containedPrimary, #elementor-panel-saver-button-publish"], labels: ["Device Switcher (Mobile/Tablet)", "Publish / Save Changes Button"])` : ""}
 
-Return ONLY valid JSON matching this structure:
+Return ONLY valid JSON matching this structure. Section titles MUST follow this new TOC:
+- "1. Welcome, Purpose & The DO NOT TOUCH Red List"
+- "2. System Access & WordPress Control Room"
+- "3. Elementor Visual Builder: Entry Methods" (MAIN FOCUS)
+- "4. Anatomy of the Elementor Workspace" (MAIN FOCUS)
+- "5. Practical Editing: Text, Headings & Buttons" (MAIN FOCUS)
+- "6. Practical Editing: Images, Banners & Media"
+- "7. Structure & Navigator: Organizing Sections"
+- "8. Responsive Design: Mobile & Tablet Verification"
+- "9. Safe Recovery & Publishing"
+- "10. Managing Pages & Document Settings"
+- "11. Media Library & Upload Best Practices"
+- "12. Customer Inquiries & Dynamic Content"
+- "13. Site Navigation & Menus"
+- "14. Publishing Verification & Cache Purge"
+- "15. Emergency Troubleshooting & Agency Contacts"
 {
-  "guideTitle": "Website User Guide",
-  "summary": "Step-by-step customer content-management manual for routine updates.",
+  "guideTitle": "Website Operations Handbook",
+  "summary": "Comprehensive step-by-step content management guide with Elementor as the primary focus.",
   "targetAudience": "Non-technical client website manager",
   "sections": [
     {
-      "title": "1. Dashboard and Navigation",
+      "title": "2. System Access & WordPress Control Room",
       "description": "How to log in and find the main content areas.",
       "steps": [
         {
           "id": "step-1",
           "stepNumber": 1,
-          "sectionTitle": "Dashboard and Navigation",
+          "sectionTitle": "2. System Access & WordPress Control Room",
           "title": "Log in and view main navigation",
           "instruction": "Open the left menu [Navigation Sidebar] to access content sections or use the top bar [Admin Toolbar].",
           "urlPath": "index.php",
@@ -126,7 +141,7 @@ DISCOVERED WORDPRESS SITE CONTEXT:
 - Custom Post Types: ${JSON.stringify(context.postTypes)}
 - Available Admin Menus: ${JSON.stringify(context.adminMenus.slice(0, 40))}
 
-Create an actionable, comprehensive 15 to 25 step browser automation plan that captures exact screens for the designer's requested comprehensive guide covering all management areas (Frontend Overview, Login, Dashboard, Media Library & Uploads, Pages, Page Builder/Elementor, all Custom Post Types list & add views, Custom Fields/ACF, Brand/Categories Taxonomies, Menus, Forms Inquiries, SEO, and Cache Purge).`;
+Create an actionable, comprehensive 15 to 60 step browser automation plan that captures exact screens for the designer's requested comprehensive guide covering all management areas (Frontend Overview, Login, Dashboard, Media Library & Uploads, Pages, Page Builder/Elementor, all Custom Post Types list & add views, Custom Fields/ACF, Brand/Categories Taxonomies, Menus, Forms Inquiries, SEO, and Cache Purge). Model the click-through path exactly as a visitor-turned-editor experiences it: login → dashboard → hover/click Visit Site → live frontend arrival → hover/click Edit with Elementor → visual editor, then every management area in turn. One screenshot per screen: never plan a workflow step without a corresponding screenshot, and do not cap coverage — 50+ steps are welcome when the site has many management areas.`;
 
   const responseText = await callLlm(
     [
@@ -326,15 +341,15 @@ export function generateDeterministicPlan(
       id: `step-${stepIndex}`,
       stepNumber: stepIndex++,
       sectionTitle: isElementor
-        ? "1. Website Overview & Visual Page Builder (Elementor)"
-        : "1. Website Overview & Public Architecture",
+        ? "3. Elementor Visual Builder"
+        : "2. System Access & WordPress Control Room",
       title: "WordPress Admin Bar — Site Name & Visit Site Shortcut",
-      instruction: "In the WordPress admin dashboard, hover over your site title [TMS Plus Site Name] in the top black admin toolbar and click [Visit Site Shortcut] to switch directly to the live public website.",
+      instruction: "In the WordPress admin dashboard, hover over your website's name [Site Name] in the top black admin toolbar and click [Visit Site Shortcut] to switch directly to the live public website.",
       urlPath: "index.php",
       action: "hover",
       targetSelector: "#wp-admin-bar-site-name",
       highlightSelectors: ["#wp-admin-bar-site-name", "#wp-admin-bar-view-site", "#wpadminbar"],
-      labels: ["TMS Plus Site Name", "Visit Site Shortcut"],
+      labels: ["Site Name", "Visit Site Shortcut"],
       figureCaption: `Figure ${stepIndex - 1} — WordPress Admin Bar — Site Name & Visit Site Shortcut`,
       calloutNote: "Hover over the site title in the top admin bar to open the quick shortcut to your live public website.",
     },
@@ -342,8 +357,23 @@ export function generateDeterministicPlan(
       id: `step-${stepIndex}`,
       stepNumber: stepIndex++,
       sectionTitle: isElementor
-        ? "1. Website Overview & Visual Page Builder (Elementor)"
-        : "1. Website Overview & Public Architecture",
+        ? "3. Elementor Visual Builder"
+        : "2. System Access & WordPress Control Room",
+      title: "Live Public Website Homepage Arrival",
+      instruction: "After clicking Visit Site, review the live public homepage [Homepage Headline] exactly as visitors see it, with the black admin toolbar [Top Admin Toolbar] across the top while logged in.",
+      urlPath: context.siteUrl,
+      action: "navigate",
+      highlightSelectors: ["#wpadminbar", "main h1"],
+      labels: ["Top Admin Toolbar", "Homepage Headline"],
+      figureCaption: `Figure ${stepIndex - 1} — Live Public Website Homepage Arrival`,
+      calloutNote: "This is the visitor view of your homepage; the admin bar proves you are logged in and can jump into editing.",
+    },
+    {
+      id: `step-${stepIndex}`,
+      stepNumber: stepIndex++,
+      sectionTitle: isElementor
+        ? "3. Elementor Visual Builder"
+        : "2. System Access & WordPress Control Room",
       title: "Live Public Website — Edit with Elementor Action Shortcut",
       instruction: "While viewing any page on your live public website, click the Edit with Elementor link [Edit with Elementor] in the top black toolbar to directly enter the visual builder.",
       urlPath: context.siteUrl,
@@ -361,7 +391,7 @@ export function generateDeterministicPlan(
       {
         id: `step-${stepIndex}`,
         stepNumber: stepIndex++,
-        sectionTitle: "1. Website Overview & Visual Page Builder (Elementor)",
+        sectionTitle: "3. Elementor Visual Builder",
         title: "Elementor Full Visual Workspace Anatomy",
         instruction: "Select widgets from the left panel, click directly on elements in the visual canvas to edit copy/media, check container structure, and click Update to save changes.",
         urlPath: elementorPath,
@@ -377,7 +407,7 @@ export function generateDeterministicPlan(
       {
         id: `step-${stepIndex}`,
         stepNumber: stepIndex++,
-        sectionTitle: "1. Website Overview & Visual Page Builder (Elementor)",
+        sectionTitle: "3. Elementor Visual Builder",
         title: "Elementor Widget Library & Elements Search",
         instruction: "Search over 50+ modular drag-and-drop elements including Headings, Text Blocks, Images, Buttons, Icons, and Forms.",
         urlPath: elementorPath,
@@ -393,7 +423,7 @@ export function generateDeterministicPlan(
       {
         id: `step-${stepIndex}`,
         stepNumber: stepIndex++,
-        sectionTitle: "1. Website Overview & Visual Page Builder (Elementor)",
+        sectionTitle: "3. Elementor Visual Builder",
         title: "Elementor Page Settings & Document Controls",
         instruction: "Click the Page Settings gear icon [Page Settings Icon] in the top toolbar to configure page status, document title, featured image, and layout options [Page Settings Panel].",
         urlPath: elementorPath,
@@ -409,7 +439,7 @@ export function generateDeterministicPlan(
       {
         id: `step-${stepIndex}`,
         stepNumber: stepIndex++,
-        sectionTitle: "1. Website Overview & Visual Page Builder (Elementor)",
+        sectionTitle: "3. Elementor Visual Builder",
         title: "Elementor Structure & Section Navigator",
         instruction: "Click the Structure icon [Structure Toggle Button] in the top toolbar to open the page outline tree [Structure Hierarchy Window] for selecting and reordering sections.",
         urlPath: elementorPath,
@@ -425,7 +455,7 @@ export function generateDeterministicPlan(
       {
         id: `step-${stepIndex}`,
         stepNumber: stepIndex++,
-        sectionTitle: "1. Website Overview & Visual Page Builder (Elementor)",
+        sectionTitle: "3. Elementor Visual Builder",
         title: "Elementor Responsive Mode & Safe Publishing Controls",
         instruction: "Switch between Desktop, Tablet, and Mobile 375px views to verify mobile layouts before saving live.",
         urlPath: elementorPath,
@@ -441,7 +471,7 @@ export function generateDeterministicPlan(
       {
         id: `step-${stepIndex}`,
         stepNumber: stepIndex++,
-        sectionTitle: "1. Website Overview & Visual Page Builder (Elementor)",
+        sectionTitle: "3. Elementor Visual Builder",
         title: "Elementor Theme Builder & Global Templates",
         instruction: "Filter templates by type (Header, Footer, Archive, Single) and manage site-wide global templates.",
         urlPath: "edit.php?post_type=elementor_library",

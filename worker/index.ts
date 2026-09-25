@@ -1,7 +1,7 @@
 import { Worker } from "bullmq";
 import { redisConnection, SCAN_QUEUE_NAME, workerConcurrency } from "../lib/scans/config";
 import { runScan } from "../lib/scans/run-scan";
-import { deleteExpiredScan, expiredScanArtifacts } from "../lib/scans/db";
+import { deleteExpiredScan, expiredScanArtifacts, updateScan } from "../lib/scans/db";
 import { deleteArtifact } from "../lib/scans/object-store";
 
 const worker = new Worker(
@@ -15,11 +15,25 @@ const worker = new Worker(
   {
     connection: redisConnection(),
     concurrency: workerConcurrency(),
+    lockDuration: 300_000,    // 5 minutes lock duration for long-running AI / browser scans
+    stalledInterval: 60_000,  // Check for stalls every 60s
+    maxStalledCount: 2,
   },
 );
 
 worker.on("completed", (job) => process.stdout.write(`Completed scan ${job.id}\n`));
-worker.on("failed", (job, error) => process.stderr.write(`Failed scan ${job?.id || "unknown"}: ${error.message}\n`));
+worker.on("failed", async (job, error) => {
+  process.stderr.write(`Failed scan ${job?.id || "unknown"}: ${error.message}\n`);
+  const scanId = job?.data?.scanId || job?.id;
+  if (scanId && typeof scanId === "string") {
+    await updateScan(scanId, {
+      status: "failed",
+      errorCode: "scan_stalled",
+      errorMessage: `Scan job failed or stalled: ${error.message}`,
+      completed: true,
+    }).catch(() => undefined);
+  }
+});
 worker.on("error", (error) => process.stderr.write(`Worker error: ${error.message}\n`));
 
 async function shutdown(signal: string) {

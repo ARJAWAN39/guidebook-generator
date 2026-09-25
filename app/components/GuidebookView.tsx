@@ -121,11 +121,43 @@ export default function GuidebookView({ guidebook, onReset }: GuidebookViewProps
 
       {/* Main Content Render Area */}
       {activeTab === "rendered" && (
-        <div className="glass-card" style={{ padding: "40px", background: "rgba(15, 23, 42, 0.75)" }}>
-          <div
-            className="guidebook-markdown"
-            dangerouslySetInnerHTML={{ __html: htmlContent }}
-          />
+        <div style={{ display: "flex", gap: "24px", alignItems: "flex-start" }}>
+          {/* Sticky TOC sidebar */}
+          <div style={{
+            width: "220px",
+            flexShrink: 0,
+            position: "sticky",
+            top: "20px",
+            maxHeight: "80vh",
+            overflowY: "auto",
+            background: "rgba(15, 23, 42, 0.85)",
+            border: "1px solid rgba(99, 102, 241, 0.2)",
+            borderRadius: "10px",
+            padding: "16px",
+          }}>
+            <div style={{ fontSize: "0.7rem", fontWeight: "800", textTransform: "uppercase", letterSpacing: "1px", color: "#6366f1", marginBottom: "10px" }}>Contents</div>
+            <div
+              style={{ fontSize: "0.75rem", lineHeight: "1.6", color: "#94a3b8" }}
+              dangerouslySetInnerHTML={{
+                __html: (htmlContent
+                  .match(/<h[23][^>]*>(.*?)<\/h[23]>/gi) ?? [])
+                  .map((h) => {
+                    const level = parseInt(h[2], 10);
+                    const text = h.replace(/<[^>]+>/g, "");
+                    const truncated = text.length > 32 ? text.slice(0, 32) + "…" : text;
+                    return `<div style="padding-left:${(level - 2) * 10}px; margin-bottom:4px;"><a href="#" style="color:#94a3b8;text-decoration:none;font-size:0.72rem;" title="${text}">${truncated}</a></div>`;
+                  })
+                  .join("")
+              }}
+            />
+          </div>
+          {/* Main guidebook content */}
+          <div className="glass-card" style={{ flex: 1, padding: "40px", background: "rgba(15, 23, 42, 0.75)", minWidth: 0 }}>
+            <div
+              className="guidebook-markdown"
+              dangerouslySetInnerHTML={{ __html: htmlContent }}
+            />
+          </div>
         </div>
       )}
 
@@ -151,36 +183,38 @@ export default function GuidebookView({ guidebook, onReset }: GuidebookViewProps
         </div>
       )}
 
-      {activeTab === "steps" && (
-        <div className="glass-card" style={{ padding: "32px", display: "flex", flexDirection: "column", gap: "16px" }}>
-          <h3 style={{ fontSize: "1.2rem", fontWeight: "600", color: "#f8fafc" }}>
-            Extracted Workflow Actions & Shortcuts
-          </h3>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: "16px" }}>
-            <div className="glass-card" style={{ padding: "20px", background: "rgba(30, 41, 59, 0.4)" }}>
-              <div style={{ fontSize: "1.5rem", marginBottom: "8px" }}>⌨️</div>
-              <h4 style={{ color: "#a5b4fc", fontSize: "1rem" }}>Global Command Palette</h4>
-              <p style={{ fontSize: "0.85rem", color: "var(--text-muted)", marginTop: "4px" }}>
-                Trigger quick actions instantly using <kbd>Cmd</kbd> + <kbd>K</kbd>.
-              </p>
-            </div>
-            <div className="glass-card" style={{ padding: "20px", background: "rgba(30, 41, 59, 0.4)" }}>
-              <div style={{ fontSize: "1.5rem", marginBottom: "8px" }}>➕</div>
-              <h4 style={{ color: "#a5b4fc", fontSize: "1rem" }}>Fast Issue Creation</h4>
-              <p style={{ fontSize: "0.85rem", color: "var(--text-muted)", marginTop: "4px" }}>
-                Hit <kbd>C</kbd> anywhere on screen to spawn the issue composer.
-              </p>
-            </div>
-            <div className="glass-card" style={{ padding: "20px", background: "rgba(30, 41, 59, 0.4)" }}>
-              <div style={{ fontSize: "1.5rem", marginBottom: "8px" }}>🔀</div>
-              <h4 style={{ color: "#a5b4fc", fontSize: "1rem" }}>Automated Git Linking</h4>
-              <p style={{ fontSize: "0.85rem", color: "var(--text-muted)", marginTop: "4px" }}>
-                Branch naming convention automatically transitions issue states.
-              </p>
+      {activeTab === "steps" && (() => {
+        const headings = (htmlContent.match(/<h[23][^>]*>(.*?)<\/h[23]>/gi) ?? []).map((h, idx) => ({
+          idx,
+          level: parseInt(h[2], 10),
+          title: h.replace(/<[^>]+>/g, "").trim(),
+        }));
+        return (
+          <div className="glass-card" style={{ padding: "32px", display: "flex", flexDirection: "column", gap: "16px" }}>
+            <h3 style={{ fontSize: "1.2rem", fontWeight: "600", color: "#f8fafc" }}>
+              Guidebook Sections at a Glance
+            </h3>
+            <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+              {headings.map((section) => (
+                <div key={section.idx} className="glass-card" style={{ padding: "14px 20px", background: "rgba(30, 41, 59, 0.4)", display: "flex", alignItems: "center", gap: "12px" }}>
+                  <span style={{ fontSize: "0.78rem", fontWeight: "700", color: "#6366f1", minWidth: "28px" }}>§{section.idx + 1}</span>
+                  <div style={{ flex: 1 }}>
+                    <div style={{
+                      fontSize: section.level === 2 ? "0.9rem" : "0.82rem",
+                      fontWeight: section.level === 2 ? 600 : 400,
+                      color: section.level === 2 ? "#e2e8f0" : "#94a3b8",
+                      paddingLeft: section.level === 3 ? "12px" : "0",
+                    }}>{section.title}</div>
+                  </div>
+                </div>
+              ))}
+              {headings.length === 0 && (
+                <div style={{ fontSize: "0.85rem", color: "#64748b" }}>No sections found in this guidebook.</div>
+              )}
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
     </div>
   );
 }

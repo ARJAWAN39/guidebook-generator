@@ -44,42 +44,41 @@ async function settlePage(page: Page) {
 
   if (isElementor) {
     try {
-      // 1. Wait for Elementor loading overlay to be hidden or removed (up to 30s)
-      await page.waitForSelector("#elementor-loading", { state: "hidden", timeout: 30_000 }).catch(() => undefined);
+      // 1. Wait for Elementor loading overlay to be hidden or removed (up to 6s)
+      await page.waitForSelector("#elementor-loading", { state: "hidden", timeout: 6_000 }).catch(() => undefined);
 
-      // 2. Wait for Elementor panel and widgets or inspector controls to hydrate
+      // 2. Wait for Elementor panel and widgets or inspector controls to hydrate (up to 5s)
       await page.waitForFunction(() => {
         const loader = document.querySelector("#elementor-loading");
-        const loaderHidden = !loader || window.getComputedStyle(loader).display === "none";
+        const loaderHidden = !loader || window.getComputedStyle(loader).display === "none" || window.getComputedStyle(loader).opacity === "0";
         const hasContent =
-          document.querySelectorAll(".elementor-element-wrapper").length > 0 ||
-          document.querySelectorAll(".elementor-tab-control, #elementor-controls, #elementor-panel-page-editor").length > 0;
+          document.querySelectorAll("#elementor-panel, .elementor-panel, .elementor-element, #elementor-preview-iframe, #elementor-controls, .elementor-tab-control, #elementor-panel-page-editor, .elementor-element-wrapper").length > 0;
         return loaderHidden && hasContent;
-      }, { timeout: 25_000 }).catch(() => undefined);
+      }, { timeout: 5_000 }).catch(() => undefined);
 
       // 3. Dismiss any template/library modal or welcome popup if present
-      await page.locator(".elementor-templates-modal__header__close-button, .dialog-close-button, [aria-label*='close' i]").first().click({ timeout: 2000 }).catch(() => undefined);
+      await page.locator(".elementor-templates-modal__header__close-button, .dialog-close-button, [aria-label*='close' i]").first().click({ timeout: 1000 }).catch(() => undefined);
 
       // 4. Wait for preview iframe to finish loading its DOM
       const iframeElement = await page.$("#elementor-preview-iframe");
       if (iframeElement) {
         const frame = await iframeElement.contentFrame();
         if (frame) {
-          await frame.waitForLoadState("domcontentloaded", { timeout: 15_000 }).catch(() => undefined);
-          await frame.waitForSelector("body.elementor-page, .elementor-element", { state: "attached", timeout: 15_000 }).catch(() => undefined);
+          await frame.waitForLoadState("domcontentloaded", { timeout: 4_000 }).catch(() => undefined);
+          await frame.waitForSelector("body.elementor-page, .elementor-element", { state: "attached", timeout: 4_000 }).catch(() => undefined);
         }
       }
 
-      // 5. Give CSS animations and widget icons time to fully settle
-      await page.waitForTimeout(1500);
+      // 5. Short pause for CSS settling
+      await page.waitForTimeout(300);
       return;
     } catch {
       // Non-fatal, continue with standard wait
     }
   }
 
-  await page.waitForLoadState("domcontentloaded", { timeout: 15_000 }).catch(() => undefined);
-  await page.waitForTimeout(600);
+  await page.waitForLoadState("domcontentloaded", { timeout: 5_000 }).catch(() => undefined);
+  await page.waitForTimeout(150);
 }
 
 function expectedPostType(urlPath: string): string | undefined {
@@ -109,10 +108,12 @@ async function pageHasInvalidEvidence(page: Page): Promise<string | undefined> {
     // If on Elementor, verify the editor is fully loaded and widgets or inspector controls are populated
     if (window.location.href.includes("action=elementor")) {
       const loader = document.querySelector("#elementor-loading");
-      const isStillLoading = loader && window.getComputedStyle(loader).display !== "none";
+      const isStillLoading = loader &&
+        window.getComputedStyle(loader).display !== "none" &&
+        window.getComputedStyle(loader).opacity !== "0" &&
+        window.getComputedStyle(loader).visibility !== "hidden";
       const hasContent =
-        document.querySelectorAll(".elementor-element-wrapper").length > 0 ||
-        document.querySelectorAll(".elementor-tab-control, #elementor-controls, #elementor-panel-page-editor").length > 0;
+        document.querySelectorAll("#elementor-panel, .elementor-panel, .elementor-element, #elementor-preview-iframe, #elementor-controls, .elementor-tab-control, #elementor-panel-page-editor, .elementor-element-wrapper").length > 0;
       if (isStillLoading || !hasContent) {
         return "Elementor visual builder is still loading or widgets/controls have not rendered.";
       }
@@ -420,12 +421,13 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
 
     await updateScan(scanId, { stage: "capturing_evidence" });
 
-    for (let stepIdx = 0; stepIdx < planSteps.length; stepIdx++) {
-      await checkControl();
-      const planStep = planSteps[stepIdx];
-      const stepNum = stepIdx + 1;
+    async function executeSingleStep(
+      targetPage: Page,
+      planStep: (typeof planSteps)[0],
+      stepNum: number,
+      tabName: "core" | "visual"
+    ): Promise<ExecutedStep | null> {
       const stepId = `step-${stepNum}`;
-
       try {
         let targetNavUrl: string;
         if (planStep.urlPath.includes("action=elementor") && discoveredElementorUrl) {
@@ -440,27 +442,33 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
 
         await assertPublicHttpUrl(targetNavUrl);
 
-        try {
-          await page.goto(targetNavUrl, { waitUntil: "domcontentloaded", timeout: 25_000 });
-        } catch {
-          await page.goto(targetNavUrl, { waitUntil: "commit", timeout: 20_000 }).catch(() => undefined);
+        const currentUrl = targetPage.url();
+        const isAlreadyOnSameUrl = currentUrl === targetNavUrl ||
+          (currentUrl.includes("action=elementor") && targetNavUrl.includes("action=elementor"));
+
+        if (!isAlreadyOnSameUrl) {
+          try {
+            await targetPage.goto(targetNavUrl, { waitUntil: "domcontentloaded", timeout: 18_000 });
+          } catch {
+            await targetPage.goto(targetNavUrl, { waitUntil: "commit", timeout: 12_000 }).catch(() => undefined);
+          }
+          await settlePage(targetPage);
         }
-        await settlePage(page);
 
         if (planStep.action === "hover" && planStep.targetSelector) {
           try {
-            const targetCount = await page.locator(planStep.targetSelector).count().catch(() => 0);
+            const targetCount = await targetPage.locator(planStep.targetSelector).count().catch(() => 0);
             if (targetCount === 0) {
               await recordFinding({
                 scanId,
                 severity: "warning",
                 kind: "hover_target_missing",
-                url: redactUrl(page.url()),
+                url: redactUrl(targetPage.url()),
                 message: `${planStep.title}: hover target "${planStep.targetSelector}" not found in DOM; screenshot will lack the hover state.`,
               });
             }
-            await page.locator(planStep.targetSelector).first().hover({ timeout: 5000 }).catch(() => undefined);
-            const submenuState = await page.evaluate((selector) => {
+            await targetPage.locator(planStep.targetSelector).first().hover({ timeout: 5000 }).catch(() => undefined);
+            const submenuState = await targetPage.evaluate((selector) => {
               const el = document.querySelector(selector);
               if (!el) return "target-missing";
               el.classList.add("hover");
@@ -478,20 +486,20 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
                 scanId,
                 severity: "warning",
                 kind: "hover_no_submenu",
-                url: redactUrl(page.url()),
+                url: redactUrl(targetPage.url()),
                 message: `${planStep.title}: hover state "${submenuState}" for "${planStep.targetSelector}"; dropdown may not be visible in screenshot.`,
               });
             }
-            await page.waitForTimeout(500);
+            await targetPage.waitForTimeout(500);
           } catch {
             // non-fatal
           }
         } else if ((planStep.action === "expand_tab" || planStep.action === "click") && planStep.targetSelector) {
           try {
-            const loc = page.locator(planStep.targetSelector).first();
+            const loc = targetPage.locator(planStep.targetSelector).first();
             if (await loc.isVisible({ timeout: 5000 }).catch(() => false)) {
               await loc.click({ timeout: 5000 }).catch(() => undefined);
-              await settlePage(page);
+              await settlePage(targetPage);
             }
           } catch {
             // non-fatal
@@ -499,38 +507,38 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
         }
 
         // Elementor in-page interactive state preparation
-        const isElementorStep = planStep.urlPath.includes("action=elementor") || page.url().includes("action=elementor");
+        const isElementorStep = planStep.urlPath.includes("action=elementor") || targetPage.url().includes("action=elementor");
         if (isElementorStep) {
           try {
             if (/widget.*library|search.*widget|elements search/i.test(planStep.title)) {
-              await page.locator("#elementor-panel-elements-search-input").first().focus().catch(() => undefined);
+              await targetPage.locator("#elementor-panel-elements-search-input").first().focus().catch(() => undefined);
             } else if (/page settings|document settings|document controls|inspector|content.*style/i.test(planStep.title)) {
-              const settingsBtn = page.locator('button[aria-label*="Page Settings" i], button[aria-label*="Settings" i], #elementor-panel-footer-settings').first();
+              const settingsBtn = targetPage.locator('button[aria-label*="Page Settings" i], button[aria-label*="Settings" i], #elementor-panel-footer-settings').first();
               if (await settingsBtn.isVisible().catch(() => false)) {
                 await settingsBtn.click({ timeout: 4000 }).catch(() => undefined);
-                await page.waitForTimeout(600);
+                await targetPage.waitForTimeout(400);
               }
             } else if (/structure|navigator/i.test(planStep.title)) {
-              const navEl = page.locator("#elementor-navigator");
+              const navEl = targetPage.locator("#elementor-navigator");
               const isNavVisible = await navEl.isVisible().catch(() => false);
               if (!isNavVisible) {
-                await page.locator('button[aria-label*="Structure" i], [class*="navigator-toggle"], #elementor-panel-footer-navigator, [aria-label*="navigator" i]').first().click({ timeout: 4000 }).catch(() => undefined);
-                await page.waitForTimeout(600);
+                await targetPage.locator('button[aria-label*="Structure" i], [class*="navigator-toggle"], #elementor-panel-footer-navigator, [aria-label*="navigator" i]').first().click({ timeout: 4000 }).catch(() => undefined);
+                await targetPage.waitForTimeout(400);
               }
             } else if (/responsive mode|mobile/i.test(planStep.title)) {
-              await page.locator('header button[aria-label*="Mobile" i], header button[aria-label*="Responsive" i], #elementor-panel-footer-responsive, .elementor-responsive-switcher').first().click({ timeout: 4000 }).catch(() => undefined);
-              await page.waitForTimeout(500);
+              await targetPage.locator('header button[aria-label*="Mobile" i], header button[aria-label*="Responsive" i], #elementor-panel-footer-responsive, .elementor-responsive-switcher').first().click({ timeout: 4000 }).catch(() => undefined);
+              await targetPage.waitForTimeout(300);
             }
           } catch {
             // non-fatal interactive enhancement
           }
         }
 
-        const analysis = await analyzeScreen(page, origin);
-        const pageState = await extractWordPressPageState(page);
+        const analysis = await analyzeScreen(targetPage, origin);
+        const pageState = await extractWordPressPageState(targetPage);
         analysis.components.forEach((item) => components.add(item));
 
-        const invalidReason = await pageHasInvalidEvidence(page);
+        const invalidReason = await pageHasInvalidEvidence(targetPage);
         const mismatchReason = screenMatchesPlan(planStep, analysis);
         const isExemptFromDeduplication =
           isElementorStep ||
@@ -548,14 +556,16 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
             scanId,
             severity: "info",
             kind: "screenshot_excluded",
-            url: redactUrl(page.url()),
+            url: redactUrl(targetPage.url()),
             message: `${planStep.title}: ${exclusionReason}`,
           });
-          executedSteps.push({
+          process.stdout.write(`[${tabName.toUpperCase()} Step ${stepNum}/${planSteps.length}] ${planStep.title} -> Skipped screenshot: ${exclusionReason}\n`);
+          await restoreAdminPageAfterScreenshot(targetPage).catch(() => undefined);
+          return {
             step: planStep,
             success: false,
-            pageTitle: await page.title(),
-            currentUrl: page.url(),
+            pageTitle: await targetPage.title().catch(() => ""),
+            currentUrl: targetPage.url(),
             evidenceQuality: "excluded",
             exclusionReason,
             evidence: {
@@ -574,17 +584,32 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
                 ...pageState.tableRows,
               ].slice(0, 30),
             },
-          });
-          process.stdout.write(`[Step ${stepNum}/${planSteps.length}] ${planStep.title} -> Skipped screenshot: ${exclusionReason}\n`);
-          await restoreAdminPageAfterScreenshot(page).catch(() => undefined);
-          await updateScan(scanId, {
-            progress,
-            detectedComponents: [...components],
-          });
-          continue;
+          };
         }
-        // Ask Groq AI to analyze live page controls dynamically
-        const aiScreenResult = isElementorStep ? null : await analyzeLiveScreenWithAi(pageState, siteContext, planStep.title);
+
+        // Fast-path: Check if planStep selectors already exist and are visible in DOM (bypasses redundant LLM calls)
+        let aiScreenResult = null;
+        if (!isElementorStep) {
+          const hasExistingValidSelectors = await targetPage.evaluate((selectors) => {
+            if (!selectors || selectors.length === 0) return false;
+            return selectors.some((sel) => {
+              try {
+                const el = document.querySelector(sel);
+                if (!el) return false;
+                const r = el.getBoundingClientRect();
+                const s = window.getComputedStyle(el);
+                return r.width > 0 && r.height > 0 && s.display !== "none" && s.visibility !== "hidden";
+              } catch {
+                return false;
+              }
+            });
+          }, planStep.highlightSelectors || []);
+
+          if (!hasExistingValidSelectors) {
+            aiScreenResult = await analyzeLiveScreenWithAi(pageState, siteContext, planStep.title);
+          }
+        }
+
         const aiCandidateSelectors = isElementorStep
           ? planStep.highlightSelectors
           : (aiScreenResult?.controls && aiScreenResult.controls.length > 0)
@@ -605,7 +630,7 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
         }
 
         // Validate and filter visible highlight selectors from DOM
-        const activeItems = await page.evaluate((items) => {
+        const activeItems = await targetPage.evaluate((items) => {
           const valid: Array<{ selector: string; label: string }> = [];
           for (const item of items) {
             try {
@@ -663,7 +688,7 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
         const highlightLabels = activeItems.map((it) => it.label);
 
         // Apply visual red outline boxes and numbered callouts (1, 2, 3)
-        const annotationResult = await injectVisualAnnotations(page, {
+        const annotationResult = await injectVisualAnnotations(targetPage, {
           stepNumber: stepNum,
           highlightSelectors: highlightSelectors.length > 0 ? highlightSelectors : ["#elementor-panel, .page-title-action, #the-list, #wpbody-content"],
           calloutText: planStep.title,
@@ -675,7 +700,7 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
           planStep.labels = annotationResult.labels;
         }
 
-        const piiMask = page.locator([
+        const piiMask = targetPage.locator([
           'input[type="password"]',
           'input[type="email"]',
           ".column-email",
@@ -690,7 +715,7 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
         ].join(","));
 
         if (planStep.action === "hover" && planStep.targetSelector) {
-          await page.evaluate((selector) => {
+          await targetPage.evaluate((selector) => {
             const el = document.querySelector(selector);
             if (el) {
               el.classList.add("hover");
@@ -704,15 +729,30 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
           }, planStep.targetSelector).catch(() => undefined);
         }
 
-        const viewport = await page.screenshot({
-          type: "png",
-          fullPage: false,
-          animations: "disabled",
-          mask: [piiMask],
-          maskColor: "#64748b",
-        });
+        await targetPage.addStyleTag({
+          content: "* { font-display: swap !important; }",
+        }).catch(() => undefined);
 
-        await updateScan(scanId, { stage: "visual_review", progress });
+        let viewport: Buffer;
+        try {
+          viewport = await targetPage.screenshot({
+            type: "png",
+            fullPage: false,
+            animations: "disabled",
+            mask: [piiMask],
+            maskColor: "#64748b",
+            timeout: 3000,
+          });
+        } catch {
+          // If screenshot times out (e.g. external font stall), capture with short fallback timeout
+          viewport = await targetPage.screenshot({
+            type: "png",
+            fullPage: false,
+            animations: "disabled",
+            timeout: 2500,
+          });
+        }
+
         const visualReview = await reviewEvidenceScreenshot({
           planStep,
           analysis,
@@ -727,15 +767,18 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
             scanId,
             severity: "info",
             kind: "visual_evidence_rejected",
-            url: redactUrl(page.url()),
+            url: redactUrl(targetPage.url()),
             message: `${planStep.title}: ${visualReview.blockerReasons.join(" ")}`,
             metadata: { visualReview },
           });
-          executedSteps.push({
+          process.stdout.write(`[${tabName.toUpperCase()} Step ${stepNum}/${planSteps.length}] ${planStep.title} -> Rejected visual evidence: ${visualReview.blockerReasons.join(" ")}\n`);
+          await clearVisualAnnotations(targetPage);
+          await restoreAdminPageAfterScreenshot(targetPage).catch(() => undefined);
+          return {
             step: planStep,
             success: false,
-            pageTitle: await page.title(),
-            currentUrl: page.url(),
+            pageTitle: await targetPage.title().catch(() => ""),
+            currentUrl: targetPage.url(),
             evidenceQuality: "excluded",
             exclusionReason: visualReview.blockerReasons.join(" "),
             visualReview,
@@ -755,16 +798,7 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
                 ...pageState.tableRows,
               ].slice(0, 30),
             },
-          });
-          process.stdout.write(`[Step ${stepNum}/${planSteps.length}] ${planStep.title} -> Rejected visual evidence: ${visualReview.blockerReasons.join(" ")}\n`);
-          await clearVisualAnnotations(page);
-          await restoreAdminPageAfterScreenshot(page).catch(() => undefined);
-          await updateScan(scanId, {
-            stage: "capturing_evidence",
-            progress,
-            detectedComponents: [...components],
-          });
-          continue;
+          };
         }
 
         const distinctSignature = isExemptFromDeduplication
@@ -804,14 +838,14 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
         progress.processedUrls += 1;
         progress.artifactBytes += viewport.byteLength;
 
-        process.stdout.write(`[Step ${stepNum}/${planSteps.length}] ${planStep.title} -> Captured screenshot (${viewport.byteLength} bytes)\n`);
+        process.stdout.write(`[${tabName.toUpperCase()} Step ${stepNum}/${planSteps.length}] ${planStep.title} -> Captured screenshot (${viewport.byteLength} bytes)\n`);
 
-        executedSteps.push({
+        const executedStep: ExecutedStep = {
           step: planStep,
           screenshotUrl: signedUrl,
           success: true,
-          pageTitle: await page.title(),
-          currentUrl: page.url(),
+          pageTitle: await targetPage.title().catch(() => ""),
+          currentUrl: targetPage.url(),
           evidenceQuality: "usable",
           visualReview,
           evidence: {
@@ -832,21 +866,83 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
             aiControls: aiScreenResult?.controls,
             annotatedLabels: (annotationResult.labels && annotationResult.labels.length > 0) ? annotationResult.labels : highlightLabels,
           },
-        });
+        };
 
-        await clearVisualAnnotations(page);
-        await restoreAdminPageAfterScreenshot(page);
+        await clearVisualAnnotations(targetPage);
+        await restoreAdminPageAfterScreenshot(targetPage);
+        return executedStep;
       } catch (stepErr) {
-        await restoreAdminPageAfterScreenshot(page).catch(() => undefined);
-        console.warn(`Step ${stepNum} failed during execution:`, stepErr);
+        await restoreAdminPageAfterScreenshot(targetPage).catch(() => undefined);
+        console.warn(`[${tabName.toUpperCase()}] Step ${stepNum} failed during execution:`, stepErr);
+        return null;
       }
-
-      await updateScan(scanId, {
-        stage: "capturing_evidence",
-        progress,
-        detectedComponents: [...components],
-      });
     }
+
+    const isVisualStep = (step: (typeof planSteps)[0]) =>
+      step.urlPath.includes("action=elementor") ||
+      /elementor|visual builder|page builder|widget/i.test(step.title);
+
+    const indexedSteps = planSteps.map((step, idx) => ({ step, stepNum: idx + 1 }));
+    const visualQueue = indexedSteps.filter((s) => isVisualStep(s.step));
+    const coreQueue = indexedSteps.filter((s) => !isVisualStep(s.step));
+
+    async function executeBatch(
+      targetPage: Page,
+      queue: typeof indexedSteps,
+      tabName: "core" | "visual"
+    ): Promise<ExecutedStep[]> {
+      const results: ExecutedStep[] = [];
+      for (const item of queue) {
+        await checkControl();
+        const res = await executeSingleStep(targetPage, item.step, item.stepNum, tabName);
+        if (res) results.push(res);
+        await updateScan(scanId, {
+          stage: "capturing_evidence",
+          progress,
+          detectedComponents: [...components],
+        });
+      }
+      return results;
+    }
+
+    let allExecutedSteps: ExecutedStep[] = [];
+    if (visualQueue.length > 0) {
+      const pageVisual = await context.newPage();
+      pageVisual.setDefaultTimeout(25_000);
+      pageVisual.setDefaultNavigationTimeout(25_000);
+      pageVisual.on("console", (message) => {
+        if (message.type() === "error") {
+          void recordFinding({
+            scanId,
+            severity: "warning",
+            kind: "console_error",
+            url: redactUrl(pageVisual.url()),
+            message: redactSensitiveText(message.text()).slice(0, 2_000),
+          });
+        }
+      });
+
+      try {
+        const [coreResults, visualResults] = await Promise.all([
+          executeBatch(page, coreQueue, "core"),
+          executeBatch(pageVisual, visualQueue, "visual"),
+        ]);
+        allExecutedSteps = [...coreResults, ...visualResults];
+      } finally {
+        await pageVisual.close().catch(() => undefined);
+      }
+    } else {
+      allExecutedSteps = await executeBatch(page, coreQueue, "core");
+    }
+
+    // Sort steps back into deterministic plan order
+    const stepOrderMap = new Map(planSteps.map((s, idx) => [s.title, idx]));
+    allExecutedSteps.sort((a, b) => {
+      const idxA = stepOrderMap.get(a.step.title) ?? 0;
+      const idxB = stepOrderMap.get(b.step.title) ?? 0;
+      return idxA - idxB;
+    });
+    executedSteps.push(...allExecutedSteps);
 
     // 5. Extract structured evidence before the AI builds its site model.
     const collectedInventory: InventoryEvidence[] = [];

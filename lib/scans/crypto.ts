@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 import { encryptionKeySource } from "./config";
 
 function getEncryptionKey(): Buffer {
@@ -46,6 +46,49 @@ export function verifyAccessToken(token: string, expectedHash: string): boolean 
   return actual.length === expected.length && timingSafeEqual(actual, expected);
 }
 
+export async function hashPassword(password: string): Promise<string> {
+  const salt = randomBytes(16);
+  const N = 16384;
+  const r = 8;
+  const p = 1;
+  const keyLen = 64;
+  return new Promise((resolve, reject) => {
+    scrypt(password, salt, keyLen, { N, r, p }, (err, derivedKey) => {
+      if (err) reject(err);
+      else resolve(`scrypt$${N}$${r}$${p}$${salt.toString("hex")}$${derivedKey.toString("hex")}`);
+    });
+  });
+}
+
+export async function verifyPassword(password: string, storedHash: string): Promise<boolean> {
+  if (storedHash.startsWith("scrypt$")) {
+    const parts = storedHash.split("$");
+    if (parts.length === 6) {
+      const N = parseInt(parts[1], 10);
+      const r = parseInt(parts[2], 10);
+      const p = parseInt(parts[3], 10);
+      const salt = Buffer.from(parts[4], "hex");
+      const expectedKey = Buffer.from(parts[5], "hex");
+      return new Promise((resolve, reject) => {
+        scrypt(password, salt, expectedKey.length, { N, r, p }, (err, derivedKey) => {
+          if (err) return reject(err);
+          resolve(derivedKey.length === expectedKey.length && timingSafeEqual(derivedKey, expectedKey));
+        });
+      });
+    }
+  }
+  const [salt, key] = storedHash.split(":");
+  if (!salt || !key) return false;
+  return new Promise((resolve, reject) => {
+    scrypt(password, salt, 64, (err, derivedKey) => {
+      if (err) return reject(err);
+      const keyBuffer = Buffer.from(key, "hex");
+      resolve(derivedKey.length === keyBuffer.length && timingSafeEqual(derivedKey, keyBuffer));
+    });
+  });
+}
+
 export function shortHash(value: string): string {
   return createHash("sha256").update(value).digest("hex").slice(0, 24);
 }
+

@@ -55,14 +55,15 @@ export interface NewScanRecord {
   limits: ScanLimits;
   secretRef: string;
   expiresAt: Date;
+  userId?: string;
 }
 
 export async function createScanRecord(scan: NewScanRecord): Promise<void> {
   await ensureSchema();
   await getPool().query(
     `INSERT INTO scans
-      (id, access_token_hash, site_url, site_origin, prompt, status, stage, progress, limits, secret_ref, coverage, expires_at)
-     VALUES ($1, $2, $3, $4, $5, 'queued', 'queued', $6, $7, $8, $9, $10)`,
+      (id, access_token_hash, site_url, site_origin, prompt, status, stage, progress, limits, secret_ref, coverage, expires_at, user_id)
+     VALUES ($1, $2, $3, $4, $5, 'queued', 'queued', $6, $7, $8, $9, $10, $11)`,
     [
       scan.id,
       scan.accessTokenHash,
@@ -74,6 +75,7 @@ export async function createScanRecord(scan: NewScanRecord): Promise<void> {
       scan.secretRef,
       JSON.stringify({ adapters: [], unsupportedAreas: [], partialReasons: [], expectedWorkflows: 0, capturedWorkflows: 0 }),
       scan.expiresAt,
+      scan.userId || null,
     ],
   );
 }
@@ -551,3 +553,108 @@ export async function cloneScanScreens(fromScanId: string, toScanId: string): Pr
   );
   return result.rowCount || 0;
 }
+
+export interface DashboardUser {
+  id: string;
+  username: string;
+}
+
+export interface UserScanSummary {
+  id: string;
+  siteUrl: string;
+  title?: string;
+  status: ScanStatus;
+  stage: ScanStage;
+  createdAt: string;
+  completedAt?: string;
+  screensCount: number;
+}
+
+export async function countUsers(): Promise<number> {
+  await ensureSchema();
+  const result = await getPool().query("SELECT COUNT(*)::int AS count FROM users");
+  return result.rows[0]?.count || 0;
+}
+
+export async function createUser(username: string, passwordHash: string): Promise<DashboardUser> {
+  await ensureSchema();
+  const result = await getPool().query(
+    "INSERT INTO users (username, password_hash) VALUES ($1, $2) RETURNING id, username",
+    [username.trim().toLowerCase(), passwordHash],
+  );
+  return result.rows[0];
+}
+
+export async function getUserByUsername(username: string): Promise<{ id: string; username: string; passwordHash: string } | undefined> {
+  await ensureSchema();
+  const result = await getPool().query(
+    `SELECT id, username, password_hash AS "passwordHash" FROM users WHERE LOWER(username) = LOWER($1)`,
+    [username.trim()],
+  );
+  return result.rows[0];
+}
+
+export async function createSession(tokenHash: string, userId: string, ttlSeconds = 30 * 24 * 60 * 60): Promise<void> {
+  await ensureSchema();
+  const expiresAt = new Date(Date.now() + ttlSeconds * 1000);
+  await getPool().query(
+    `INSERT INTO user_sessions (token_hash, user_id, expires_at)
+     VALUES ($1, $2, $3)
+     ON CONFLICT (token_hash) DO UPDATE SET expires_at = $3`,
+    [tokenHash, userId, expiresAt],
+  );
+}
+
+export async function getSessionUser(tokenHash: string): Promise<DashboardUser | undefined> {
+  await ensureSchema();
+  const result = await getPool().query(
+    `SELECT u.id, u.username
+     FROM user_sessions s
+     JOIN users u ON u.id = s.user_id
+     WHERE s.token_hash = $1 AND s.expires_at > now()`,
+    [tokenHash],
+  );
+  return result.rows[0];
+}
+
+export async function deleteSession(tokenHash: string): Promise<void> {
+  await ensureSchema();
+  await getPool().query("DELETE FROM user_sessions WHERE token_hash = $1", [tokenHash]);
+}
+
+export async function getScanOwnerId(scanId: string): Promise<string | undefined> {
+  await ensureSchema();
+  const result = await getPool().query("SELECT user_id FROM scans WHERE id = $1", [scanId]);
+  return result.rows[0]?.user_id || undefined;
+}
+
+export async function getUserScans(userId?: string): Promise<UserScanSummary[]> {
+  await ensureSchema();
+  const query = userId
+    ? `SELECT s.id, s.site_url, s.title, s.status, s.stage, s.created_at, s.completed_at,
+              COALESCE(COUNT(ss.id), 0)::int AS screens_count
+       FROM scans s
+       LEFT JOIN scan_screens ss ON ss.scan_id = s.id
+       WHERE s.user_id = $1
+       GROUP BY s.id, s.site_url, s.title, s.status, s.stage, s.created_at, s.completed_at
+       ORDER BY s.created_at DESC LIMIT 50`
+    : `SELECT s.id, s.site_url, s.title, s.status, s.stage, s.created_at, s.completed_at,
+              COALESCE(COUNT(ss.id), 0)::int AS screens_count
+       FROM scans s
+       LEFT JOIN scan_screens ss ON ss.scan_id = s.id
+       GROUP BY s.id, s.site_url, s.title, s.status, s.stage, s.created_at, s.completed_at
+       ORDER BY s.created_at DESC LIMIT 50`;
+  const params = userId ? [userId] : [];
+  const result = await getPool().query(query, params);
+  return result.rows.map((row) => ({
+    id: row.id,
+    siteUrl: row.site_url,
+    title: row.title || undefined,
+    status: row.status,
+    stage: row.stage,
+    createdAt: row.created_at ? new Date(row.created_at).toISOString() : "",
+    completedAt: row.completed_at ? new Date(row.completed_at).toISOString() : undefined,
+    screensCount: Number(row.screens_count) || 0,
+  }));
+}
+

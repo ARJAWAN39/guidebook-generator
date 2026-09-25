@@ -39,32 +39,37 @@ function sectionRange(markdown: string, from: string, to: string): string {
   return markdown.slice(start, end);
 }
 
-describe("Section 6 frontend screenshots", () => {
-  it("embeds figures in 6.1/6.2/6.3 even when the LLM renames the frontend steps", () => {
+describe("Section 3 entry-path screenshots", () => {
+  it("embeds figures for Visit Site, arrival, shortcut, and All Pages even when the LLM renames the frontend steps", () => {
     const plan = generateDeterministicPlan("Elementor guide", context);
     const planSteps = plan.sections.flatMap((s) => s.steps);
     const executed = executedFor(planSteps, {
       "step-1": { title: "Go to the live website from the dashboard" },
-      "step-2": { title: "Open the page builder from the frontend toolbar" },
+      "step-3": { title: "Open the page builder from the frontend toolbar" },
     });
 
     const guidebook = synthesizeWithTemplate(plan, executed, context);
 
-    const s61 = sectionRange(guidebook.markdown, "### 6.1", "### 6.2");
-    const s62 = sectionRange(guidebook.markdown, "### 6.2", "### 6.3");
-    const s63 = sectionRange(guidebook.markdown, "### 6.3", "### 6.4");
-    expect(s61).toContain("![Figure");
-    expect(s62).toContain("![Figure");
-    expect(s63).toContain("![Figure");
-    expect(s61 + s62 + s63).not.toContain("Screenshot missing");
+    const s31 = sectionRange(guidebook.markdown, "### 3.1", "### 3.2");
+    const s32 = sectionRange(guidebook.markdown, "### 3.2", "### 3.3");
+    const s33 = sectionRange(guidebook.markdown, "### 3.3", "### 3.4");
+    const s34 = sectionRange(guidebook.markdown, "### 3.4", "## 4.");
+    expect(s31).toContain("![Figure");
+    expect(s32).toContain("![Figure");
+    expect(s33).toContain("![Figure");
+    expect(s34).toContain("![Figure");
+    expect(s31 + s32 + s33 + s34).not.toContain("Screenshot missing");
   });
 
-  it("warns explicitly for 6.1 and 6.2 when frontend evidence is missing", () => {
+  it("warns explicitly for 3.1/3.2/3.3 when frontend evidence is missing", () => {
     const plan = generateDeterministicPlan("Elementor guide", context);
     const planSteps = plan.sections.flatMap((s) => s.steps);
-    // Drop the two frontend hover steps entirely (capture failed/skipped).
+    // Drop the frontend steps entirely (capture failed/skipped).
     const remaining = planSteps.filter(
-      (st) => st.targetSelector !== "#wp-admin-bar-site-name" && !(st.targetSelector || "").includes("wp-admin-bar-elementor"),
+      (st) =>
+        st.targetSelector !== "#wp-admin-bar-site-name" &&
+        !(st.targetSelector || "").includes("wp-admin-bar-elementor") &&
+        st.title !== "Live Public Website Homepage Arrival",
     );
     // Keep only admin steps: no genuine frontend screenshot exists for fallbacks.
     const adminOnly = remaining.filter((st) => !st.urlPath.startsWith("http"));
@@ -72,12 +77,14 @@ describe("Section 6 frontend screenshots", () => {
 
     const guidebook = synthesizeWithTemplate(plan, executed, context);
 
-    const s61 = sectionRange(guidebook.markdown, "### 6.1", "### 6.2");
-    const s62 = sectionRange(guidebook.markdown, "### 6.2", "### 6.3");
-    // No misleading reuse: an explicit warning instead of a wrong figure.
-    expect(s61).toContain("Screenshot missing");
-    expect(s61).not.toContain("![Figure");
-    expect(s62).toContain("Screenshot missing");
+    const s31 = sectionRange(guidebook.markdown, "### 3.1", "### 3.2");
+    const s32 = sectionRange(guidebook.markdown, "### 3.2", "### 3.3");
+    const s33 = sectionRange(guidebook.markdown, "### 3.3", "### 3.4");
+    // No misleading reuse: explicit warnings instead of wrong figures.
+    expect(s31).toContain("Screenshot missing");
+    expect(s31).not.toContain("![Figure");
+    expect(s32).toContain("Screenshot missing");
+    expect(s33).toContain("Screenshot missing");
   });
 
   it("accepts fullPageScreenshotUrl when the viewport screenshot is absent", () => {
@@ -93,8 +100,64 @@ describe("Section 6 frontend screenshots", () => {
 
     const guidebook = synthesizeWithTemplate(plan, executed, context);
 
-    const s61 = sectionRange(guidebook.markdown, "### 6.1", "### 6.2");
-    expect(s61).toContain("![Figure");
-    expect(s61).toContain(`step-1-full.png`);
+    const s31 = sectionRange(guidebook.markdown, "### 3.1", "### 3.2");
+    expect(s31).toContain("![Figure");
+    expect(s31).toContain(`step-1-full.png`);
+  });
+
+  it("embeds every leftover capture in the appendix in click order", () => {
+    const plan = generateDeterministicPlan("Elementor guide", context);
+    const planSteps = plan.sections.flatMap((s) => s.steps);
+    const extraSteps: ExecutedStep["step"][] = [
+      {
+        id: "step-extra-widgets",
+        stepNumber: 900,
+        sectionTitle: "Appearance",
+        title: "Appearance Widgets Panel",
+        instruction: "Drag widgets into sidebars.",
+        urlPath: "widgets.php",
+        action: "navigate",
+        highlightSelectors: ["#widgets-right"],
+        labels: ["Sidebar Panel"],
+        figureCaption: "Figure — Appearance Widgets Panel",
+      },
+      {
+        id: "step-extra-settings",
+        stepNumber: 901,
+        sectionTitle: "Settings",
+        title: "General Site Settings",
+        instruction: "Edit the site title and tagline.",
+        urlPath: "options-general.php",
+        action: "navigate",
+        highlightSelectors: ["#blogname"],
+        labels: ["Site Title Field"],
+        figureCaption: "Figure — General Site Settings",
+      },
+    ];
+    const executed: ExecutedStep[] = [
+      ...executedFor(planSteps),
+      ...extraSteps.map((st, i) => ({
+        step: st,
+        screenshotUrl: `https://storage.example.test/scans/abc/screens/extra-${i}.png`,
+        success: true as const,
+        pageTitle: st.title,
+        currentUrl: `https://example.test/wp-admin/${st.urlPath}`,
+      })),
+    ];
+
+    const guidebook = synthesizeWithTemplate(plan, executed, context);
+
+    expect(guidebook.markdown).toContain("## Appendix — Additional Step-by-Step Captures");
+    const appendix = guidebook.markdown.slice(guidebook.markdown.indexOf("## Appendix"));
+    expect(appendix).toContain("extra-0.png");
+    expect(appendix).toContain("extra-1.png");
+    expect(appendix).toContain("Appearance Widgets Panel");
+    expect(appendix).toContain("General Site Settings");
+    // Click order preserved: widgets captured before settings.
+    expect(appendix.indexOf("extra-0.png")).toBeLessThan(appendix.indexOf("extra-1.png"));
+    // No silent drops: every usable evidence URL is embedded somewhere.
+    for (const step of executed) {
+      if (step.screenshotUrl) expect(guidebook.markdown).toContain(step.screenshotUrl);
+    }
   });
 });

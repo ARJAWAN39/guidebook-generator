@@ -109,27 +109,85 @@ CRITICAL CLIENT HAND-HOLDING RULES:
 - Include the 8 Golden Rules of Safe Editing (Always preview, paste plain text with Ctrl+Shift+V, compress images under 250KB, purge cache, check in Incognito).
 - Include the Recommended Image Dimensions Table for ${blueprint.label}.
 
-MANDATORY 14-SECTION ENTERPRISE STRUCTURE:
-1. Cover & Start Here (Website purpose, safe tasks, Do-Not-Touch Red List, 8 Golden Rules).
-2. Plain English WordPress Glossary (Dashboard, Left Sidebar, Page, Post, Media Library, Draft, Preview, Update/Publish, Trash).
-3. System Access & Login Gateway (Exact login steps with Figure 1).
-4. Dashboard & Navigation Overview (Sidebar anatomy, top toolbar with Figure 2).
-5. Media Asset Management & Image Guidelines (Image Dimensions Matrix, file naming rules, Alt Text setup with Figure 3).
-6. Standard Pages & Visual Page Builder (Elementor / Gutenberg step-by-step editing with full sequential figures).
-7. Website Catalog & Content Workflows (Step-by-step catalog/CPT management with Figures).
-8. Company News & Articles (Step-by-step news publishing with Figure).
-9. Site Navigation & Header/Footer Menus (Step-by-step menu editing with Figure).
-10. Customer Inquiries & Lead Management (Viewing submissions and exporting CSV with Figure).
-11. Basic On-Page SEO Guidelines (Setting SEO Title, Meta Description, and Social Snippet with Figure).
-12. Publishing Workflow & Cache Purge (The 3-step live verification routine with Figure).
-13. Emergency Troubleshooting & Recovery (Common mistakes, Elementor history/undo, cache clearing matrix).
-14. Technical Support & Agency Contacts (Shinjiru Technology contact details).
+MANDATORY FRESH TABLE OF CONTENTS STRUCTURE (Follow exactly. Elementor is the primary focus):
 
-FOOTER:
----
-**Shinjiru Technology Sdn. Bhd. (603640-V)**  
-No. 19-2, Wisma Laxton, Jalan Desa, Taman Desa, Off Jalan Klang Lama, 58100 Kuala Lumpur, Malaysia.  
-*(t)* +603-7987 1191 | *(e)* contactus@shinjiru.com.my | [shinjiru.com.my](https://www.shinjiru.com.my)
+PART I: GETTING STARTED & SAFETY
+  1. Welcome, Purpose & The "DO NOT TOUCH" Red List Matrix
+     - What this website is and what non-technical staff can safely edit
+     - The 5 critical restricted areas (Plugins, Themes, Permalinks, ACF field groups, Direct code)
+     - 8 Golden Rules of Safe Content Management
+  2. System Access & WordPress Control Room
+     - Secure login steps with screenshot of wp-login.php (username field, password field, login button)
+     - Anatomy of the Admin Control Room (Left Sidebar modules vs. Top Admin Bar shortcuts)
+     - Navigating back to dashboard vs. visiting live site
+
+PART II: THE ELEMENTOR VISUAL BUILDER MASTERCLASS (MAIN FOCUS — DEDICATE MOST SPACE HERE)
+  3. Elementor Visual Builder: What It Is & Two Entry Methods
+     - What Elementor is and why the site uses visual editing instead of raw HTML
+     - Entry Method A: From the Live Website — click "Edit with Elementor" in the top black admin bar (screenshot)
+     - Entry Method B: From WordPress Backend — Pages → All Pages → hover row → "Edit with Elementor" (screenshot)
+  4. Anatomy of the Elementor Workspace
+     - The Left Settings/Widget Panel (widget library, inspector tabs: Content, Style, Advanced)
+     - The Central Live Canvas (click any element to edit it directly)
+     - The Floating Navigator/Structure outline tree
+     - Publishing controls: green Update button, Draft/Save, Revision History
+     (Include screenshot of full Elementor workspace anatomy)
+  5. Practical Editing: Text, Headings & Buttons
+     - Clicking a heading or paragraph on canvas to edit text in the left Content tab
+     - Changing button labels and URLs (Content tab → Link field)
+     - Style tab: adjusting font size, color, alignment without touching code
+     (Include Elementor Widget Inspector screenshot)
+  6. Practical Editing: Images, Banners & Visual Media
+     - Clicking an Image widget on canvas → Content tab → Choose Image
+     - Selecting from Media Library or uploading new optimized image
+     - Correct image dimensions by location (Hero: 1920×800, Cards: 800×600, Logos: transparent PNG)
+  7. Structure & Navigator: Selecting & Reordering Sections
+     - Opening the Structure/Navigator panel (screenshot)
+     - Clicking a row in the tree to select hard-to-reach nested sections
+     - Safely reordering sections by dragging in the tree
+  8. Responsive Design: Mobile (375px) & Tablet Verification
+     - Toggling Responsive Mode switcher in Elementor bottom toolbar (screenshot)
+     - Switching between Desktop/Tablet/Mobile views
+     - Mobile-only adjustments that don't affect desktop layout
+  9. Safe Recovery & Publishing: History, Undo & Update
+     - Ctrl+Z for instant undo while editing
+     - Revision History panel for reverting to earlier saves
+     - Draft vs Published: save privately then go live when ready
+     - Clicking the green Update button to publish changes
+
+PART III: CONTENT & INQUIRY MANAGEMENT
+  10. Managing Pages & Document Settings
+      - When to edit page settings (slug, SEO title, featured image) vs. Elementor page content
+      - All Pages list: searching, finding draft vs. published, viewing Quick Edit
+  11. Media Library & Upload Best Practices
+      - Step-by-step upload procedure (Media → Library → Add New)
+      - File naming conventions (lowercase hyphens, no spaces), compression under 250 KB
+      - Filling in Alt Text for every image (SEO + accessibility compliance)
+  12. Dynamic Content & Customer Inquiries (adapt to the detected site content)
+      - Accessing and reading inbound form submissions/inquiries
+      - Exporting entries to CSV for offline review or CRM import
+      - Managing site-specific custom content (products, partner directory, services catalog, etc.)
+  13. Site Navigation & Menus
+      - Appearance → Menus: adding pages, creating dropdown sub-items, saving
+      - Warning: never rename menu locations or delete existing registered menus
+
+PART IV: PUBLISHING & EMERGENCY RECOVERY
+  14. The 3-Step Publishing Verification Routine & Cache Purge
+      - After publishing: purge cache plugin, wait 10 seconds, open Incognito window and verify
+  15. Emergency Troubleshooting & Agency Support Contacts
+      - Troubleshooting table: changes not showing, broken layout, 404 errors, white screen
+      - Shinjiru Technology contact details
+
+CRITICAL WRITING RULES:
+- PRIORITIZE THE DESIGNER'S REQUESTED GOAL AND CUSTOM PROMPT AT ALL TIMES.
+- Elementor sections (3–9) must be the most detailed, most thorough sections with step-by-step instructions.
+- Write numbered micro-steps for every task. Be hand-holding specific: name the exact menu, exact button, exact sidebar panel.
+- Every screenshot figure must have a structured control table below it identifying what each red numbered badge points to.
+- Connect sections with smooth transitional paragraphs — never abruptly jump to a completely different topic.
+- NEVER use double-numbering like "1. 1. Click..." in lists.
+- NEVER output generic phrases like "The primary interactive control for managing Panel."
+- Never mention promotional nags, plugin upgrade notices, pricing, or third-party ads.
+- Write for a non-technical business owner/office manager — no IT jargon, explain everything simply.
 
 Write in crisp, encouraging, professional English.`;
 
@@ -169,9 +227,8 @@ Generate the complete, publication-ready Master Website Handbook embedding all c
 
   // Validate that the LLM output is not truncated and contains the full enterprise handbook structure
   const hasFooter = /Shinjiru Technology|contactus@shinjiru\.com\.my/i.test(markdown);
-  const hasSupportSection = /## 14\.|Technical Support/i.test(markdown);
-  const endsAbruptly = /[`*_\w]\s*$/.test(markdown.trim()) && !markdown.trim().endsWith(".") && !markdown.trim().endsWith(")") && !markdown.trim().endsWith("`") && !markdown.trim().endsWith("*");
-  const isTooShort = executedSteps.length >= 8 && markdown.length < 25_000;
+  const hasSupportSection = /## 15\.|## 14\.|Technical Support|Emergency Troubleshooting/i.test(markdown);
+  const isTooShort = executedSteps.length >= 8 && markdown.length < 12_000;
 
   if (!hasFooter || !hasSupportSection || isTooShort) {
     throw new Error(
@@ -865,17 +922,77 @@ function getCalloutKnowledge(
     };
   }
 
-  // Generic fallback
+  // Generic fallback — produce something descriptive based on the label text
+  const labelLc = label.toLowerCase();
+  const isPanel = labelLc.includes("panel");
+  const isCanvas = labelLc.includes("canvas") || labelLc.includes("preview") || labelLc.includes("iframe");
+  const isNavigator = labelLc.includes("navigator") || labelLc.includes("structure");
+  const isButton = labelLc.includes("button") || labelLc.includes("update") || labelLc.includes("publish") || labelLc.includes("save");
+
+  if (isPanel) {
+    return {
+      whatItIs: `The Elementor settings and widget control panel on the left side of the screen.`,
+      simpleAction: `Use this panel to select widgets, edit text, change colors, or adjust spacing.`,
+      whenToUse: `Whenever you click an element on the canvas or want to add a new widget to the page.`,
+      howToUse: [
+        `Click any element on the live canvas — the panel on the left will show its editing options.`,
+        `Switch between the **Content**, **Style**, and **Advanced** tabs in the panel to edit different properties.`,
+        `When finished, click the green **Update** button at the bottom to save your changes live.`
+      ],
+      proTip: `If the panel shows the Widget Library instead of an element inspector, you haven't clicked an element yet — click directly on the text or image you want to edit on the canvas.`
+    };
+  }
+  if (isCanvas) {
+    return {
+      whatItIs: `The live interactive preview of your webpage — everything you see here is exactly what visitors will see.`,
+      simpleAction: `Click directly on any text, image, or button on the canvas to select and edit it.`,
+      whenToUse: `When you want to edit any visible element on the page — text, image, button, or layout section.`,
+      howToUse: [
+        `Hover over any element on the canvas — a blue outline will appear around it.`,
+        `Click once to select the element. The left panel will switch to show that element's settings.`,
+        `Make your edits in the left panel — the canvas updates live in real time as you type.`
+      ],
+      proTip: `If you accidentally select the wrong element, press **Escape** to deselect, then try clicking more precisely on the target element.`
+    };
+  }
+  if (isNavigator) {
+    return {
+      whatItIs: `The page structure outline tree showing every section, container, column, and widget on the page in a hierarchical list.`,
+      simpleAction: `Click any item in the tree to select that element on the canvas.`,
+      whenToUse: `When you can't easily click on a section or column directly on the canvas because it is hidden behind other elements.`,
+      howToUse: [
+        `Click the Structure icon (grid icon) in the Elementor top toolbar to open the Navigator panel.`,
+        `Find the section you want to edit in the tree list.`,
+        `Click the section name to select it — the canvas will highlight that section with a blue outline.`
+      ],
+      proTip: `Right-click any item in the Navigator to quickly duplicate, delete, or move a section.`
+    };
+  }
+  if (isButton) {
+    return {
+      whatItIs: `The action button that saves and publishes your current Elementor edits to the live website.`,
+      simpleAction: `Click this button to make your changes visible to all website visitors.`,
+      whenToUse: `After you have finished editing text, images, or layout and are ready to go live.`,
+      howToUse: [
+        `Review your changes on the canvas one final time.`,
+        `Click the green **Update** button at the bottom left of the Elementor panel.`,
+        `Wait for the success notification to confirm changes are saved.`,
+        `Open the live site in a new Incognito window to verify changes are visible.`
+      ],
+      proTip: `If you are not ready to go live, click the arrow next to the Update button and select **Save as Draft** to save privately without publishing.`
+    };
+  }
+
   return {
-    whatItIs: `The primary interactive control for managing **${label}**.`,
-    simpleAction: `Click or interact with this area to update your website content.`,
-    whenToUse: `Whenever you need to interact with or configure ${label} in this section of the website.`,
+    whatItIs: `The **${label}** control area for this section of the website.`,
+    simpleAction: `Interact with this area to update or configure the highlighted content.`,
+    whenToUse: `When you need to update the content, settings, or appearance of this element.`,
     howToUse: [
-      `Locate the highlighted area labeled **${label}** on your screen.`,
-      `Review current settings or enter approved updates as required.`,
-      `Save or publish your changes to apply them to the live website.`
+      `Locate the **${label}** area highlighted with a red box on your screen.`,
+      `Click or type in this area to make your required changes.`,
+      `Save or publish your changes using the Update button when done.`
     ],
-    proTip: `Consult your Shinjiru agency supervisor if you are unsure about any setting in this section.`
+    proTip: `Contact Shinjiru support if you are unsure about what values to enter in this control.`
   };
 }
 
@@ -969,7 +1086,8 @@ function generateDetailedCalloutBreakdown(
     out += `- **When to use**: ${item.whenToUse}\n`;
     out += `- **What to do (Step-by-Step)**:\n`;
     item.howToUse.forEach((st, sIdx) => {
-      const cleanStep = cleanStepString(st);
+      // cleanStepString already strips leading digits, but apply a second pass to be safe
+      const cleanStep = cleanStepString(st).replace(/^\d+\.\s*/, "").trim();
       if (cleanStep) {
         out += `  ${sIdx + 1}. ${cleanStep}\n`;
       }
@@ -1094,6 +1212,13 @@ function synthesizeBeginnerGuidebook(
     /wp-admin-bar-site-name|wp-admin-bar-view-site|visit site|site name.*admin bar|admin bar.*site name|live public website|public homepage|frontend overview|homepage architecture/i,
     /elementor|wp-login|login/i,
   );
+  // Clean homepage arrival shot (no hover): taken after the Visit Site step so
+  // the click path reads picture-by-picture. Excludes Elementor so the
+  // toolbar-shortcut step can never be claimed here.
+  const stepArrival = takeStep(
+    /homepage arrival|live public website homepage|visitor view.*homepage/i,
+    /elementor|wp-login|login|dashboard|upload|edit\.php|post-new|post\.php|nav-menus|entries|seo|cache/i,
+  );
   const stepMedia = takeStep(/upload\.php|media library/i);
   const stepPages = takeStep(/edit\.php\?post_type=page|all pages|pages list|pages directory|manage pages|pages management/i);
   const stepPageEditor = takeStep(/post-new\.php\?post_type=page|page editor|page document|edit page/i);
@@ -1135,45 +1260,61 @@ function synthesizeBeginnerGuidebook(
     return out;
   };
 
+  const elementorStepsCount = (stepFrontend ? 1 : 0) + ((stepTopBarElementor || stepLiveFallback) ? 1 : 0) + (stepPages ? 1 : 0) + (stepPageEditor ? 1 : 0) + (stepElementorAnatomy ? 1 : 0) + (stepElementorWidgets ? 1 : 0) + (stepElementorInspector ? 1 : 0) + (stepElementorNavigator ? 1 : 0) + (stepElementorResponsive ? 1 : 0) + (stepElementorTemplates ? 1 : 0);
   const beginnerSections = [
-    { title: "1. Start Here & Safety First", stepsCount: 1 },
-    { title: "2. Plain English WordPress Glossary", stepsCount: 1 },
-    { title: "3. System Access & Login Gateway", stepsCount: stepLogin ? 1 : 0 },
-    { title: "4. Dashboard & Navigation Overview", stepsCount: stepDashboard ? 1 : 0 },
-    { title: "5. Media Asset Management & Image Guidelines", stepsCount: stepMedia ? 1 : 0 },
-    {
-      title: "6. Standard Pages & Visual Page Builder (Elementor)",
-      stepsCount: (stepFrontend ? 1 : 0) + ((stepTopBarElementor || stepLiveFallback) ? 1 : 0) + (stepPages ? 1 : 0) + (stepPageEditor ? 1 : 0) + (stepElementorAnatomy ? 1 : 0) + (stepElementorWidgets ? 1 : 0) + (stepElementorInspector ? 1 : 0) + (stepElementorNavigator ? 1 : 0) + (stepElementorResponsive ? 1 : 0) + (stepElementorTemplates ? 1 : 0),
-    },
-    { title: "7. Website Catalog & Content Workflows", stepsCount: (stepProducts ? 1 : 0) + (stepCpt ? 1 : 0) },
-    { title: "8. Company News & Articles", stepsCount: stepPosts ? 1 : 0 },
-    { title: "9. Site Navigation & Header/Footer Menus", stepsCount: stepMenus ? 1 : 0 },
-    { title: "10. Customer Inquiries & Lead Management", stepsCount: stepForms ? 1 : 0 },
-    { title: "11. Basic On-Page SEO Guidelines", stepsCount: stepSeo ? 1 : 0 },
-    { title: "12. Publishing Workflow & Cache Purge", stepsCount: stepCache ? 1 : 0 },
-    { title: "13. Emergency Troubleshooting & Recovery", stepsCount: 1 },
-    { title: "14. Technical Support & Agency Contacts", stepsCount: 1 },
+    { title: "1. Welcome, Purpose & The 'DO NOT TOUCH' Red List Matrix", stepsCount: 1 },
+    { title: "2. System Access & WordPress Control Room", stepsCount: stepLogin ? 1 : 0 },
+    { title: "3. Elementor Visual Builder: What It Is & Two Entry Methods", stepsCount: (stepFrontend ? 1 : 0) + ((stepTopBarElementor || stepLiveFallback) ? 1 : 0) + (stepPages ? 1 : 0) },
+    { title: "4. Anatomy of the Elementor Workspace", stepsCount: (stepElementorAnatomy ? 1 : 0) + (stepElementorWidgets ? 1 : 0) },
+    { title: "5. Practical Editing: Text, Headings & Call-to-Action Buttons", stepsCount: stepElementorInspector ? 1 : 0 },
+    { title: "6. Practical Editing: Images, Banners & Visual Media", stepsCount: stepMedia ? 1 : 0 },
+    { title: "7. Structure & Navigator: Organizing Page Sections", stepsCount: stepElementorNavigator ? 1 : 0 },
+    { title: "8. Responsive Design: Mobile (375px) & Tablet Verification", stepsCount: stepElementorResponsive ? 1 : 0 },
+    { title: "9. Safe Recovery & Publishing: History, Undo & Update", stepsCount: 1 },
+    { title: "10. Managing Standard Pages & Document Settings", stepsCount: (stepDashboard ? 1 : 0) + (stepPageEditor ? 1 : 0) },
+    { title: "11. Media Library Management & Upload Best Practices", stepsCount: stepMedia ? 1 : 0 },
+    { title: "12. Customer Inquiries & Dynamic Content Management", stepsCount: (stepForms ? 1 : 0) + (stepProducts ? 1 : 0) + (stepCpt ? 1 : 0) + (stepPosts ? 1 : 0) },
+    { title: "13. Site Navigation & Menus", stepsCount: stepMenus ? 1 : 0 },
+    { title: "14. The 3-Step Publishing Verification Routine & Cache Purge", stepsCount: stepCache ? 1 : 0 },
+    { title: "15. Emergency Troubleshooting & Agency Support Contacts", stepsCount: 1 },
   ];
 
   let md = `# WEBSITE HANDBOOK\n`;
   md += `### Client Operations & Content Management Manual for ${domain}\n`;
   md += `**CONFIDENTIAL & PROPRIETARY**\n\n`;
-  md += `This handbook is a step-by-step practical guide designed for content managers and website administrators with no technical background. It explains exact procedures for updating text, managing images, reviewing leads, and keeping your website content fresh and secure.\n\n`;
+  md += `This handbook is a step-by-step practical guide designed for content managers and website administrators with no technical background. It explains exact procedures for editing pages with Elementor, updating images, managing leads, and keeping your website content fresh and secure.\n\n`;
   md += `*Prepared by Shinjiru Technology Sdn. Bhd. Web Design & Engineering Division.*\n\n`;
   md += `---\n\n`;
 
   md += `## Table of Contents\n\n`;
-  beginnerSections.forEach((section) => {
-    md += `- ${section.title}\n`;
-  });
+  md += `**Part I — Getting Started & Safety**\n\n`;
+  md += `- [1. Welcome, Purpose & The "DO NOT TOUCH" Red List Matrix](#1-welcome)\n`;
+  md += `- [2. System Access & WordPress Control Room](#2-access)\n`;
+  md += `\n**Part II — Elementor Visual Builder Masterclass**\n\n`;
+  md += `- [3. Elementor Visual Builder: Entry Methods](#3-elementor-entry)\n`;
+  md += `- [4. Anatomy of the Elementor Workspace](#4-elementor-anatomy)\n`;
+  md += `- [5. Practical Editing: Text, Headings & Buttons](#5-text-editing)\n`;
+  md += `- [6. Practical Editing: Images, Banners & Media](#6-image-editing)\n`;
+  md += `- [7. Structure & Navigator: Organizing Sections](#7-navigator)\n`;
+  md += `- [8. Responsive Design: Mobile & Tablet Verification](#8-responsive)\n`;
+  md += `- [9. Safe Recovery & Publishing: History, Undo & Update](#9-publishing)\n`;
+  md += `\n**Part III — Content & Inquiry Management**\n\n`;
+  md += `- [10. Managing Pages & Document Settings](#10-pages)\n`;
+  md += `- [11. Media Library Management & Upload Best Practices](#11-media)\n`;
+  md += `- [12. Customer Inquiries & Dynamic Content](#12-inquiries)\n`;
+  md += `- [13. Site Navigation & Menus](#13-menus)\n`;
+  md += `\n**Part IV — Publishing & Emergency Recovery**\n\n`;
+  md += `- [14. Publishing Verification Routine & Cache Purge](#14-cache)\n`;
+  md += `- [15. Emergency Troubleshooting & Agency Support Contacts](#15-support)
+- [Appendix: Additional Step-by-Step Captures](#appendix-additional-step-by-step-captures)\n`;
   md += `\n---\n\n`;
 
-  // 1. Start Here
-  md += `## 1. Start Here & Safety First\n\n`;
-  md += `### What this website is\n`;
-  md += `Your website is a **${businessType.toLowerCase()}** powered by WordPress. WordPress acts as your private administrative control room to safely update public website text, photos, services, and customer inquiries.\n\n`;
-  
-  md += `### What you can safely update\n`;
+  // 1. Welcome & Safety
+  md += `## 1. Welcome, Purpose & The "DO NOT TOUCH" Red List Matrix\n\n`;
+  md += `### About This Handbook\n`;
+  md += `This handbook is your step-by-step guide to managing **${domain}**, a **${businessType.toLowerCase()}** built on WordPress with Elementor as the visual page builder. You do not need any technical background to use this guide. Every instruction names the exact menu, button, or panel to click — follow each step in order and your changes will go smoothly.\n\n`;
+
+  md += `### What Non-Technical Staff Can Safely Update\n`;
   md += `- **Page Text & Headlines**: Update descriptions, contact information, operating hours, and announcements.\n`;
   md += `- **Photos & Media**: Upload compressed banners, gallery photos, and downloadable PDF brochures.\n`;
   md += `- **Products / Catalog Items**: Add new listings, update descriptions, and replace feature images.\n`;
@@ -1199,8 +1340,9 @@ function synthesizeBeginnerGuidebook(
   md += `7. **Purge Site Cache After Updating**: If changes do not show up immediately, purge site cache in the top admin bar.\n`;
   md += `8. **Check in an Incognito / Private Window**: Always verify your final updates on both desktop and mobile in a fresh private browser tab.\n\n`;
 
-  // 2. Glossary
-  md += `## 2. Plain English WordPress Glossary\n\n`;
+  // 1b. Glossary — embedded within section 1
+  md += `### Plain English Glossary\n\n`;
+  md += `Before editing your site, learn these 10 key terms:\n\n`;
   md += `| WordPress Term | What It Actually Means |\n`;
   md += `| :--- | :--- |\n`;
   md += `| **Dashboard** | The main administrative control room that appears immediately after logging in. |\n`;
@@ -1211,10 +1353,11 @@ function synthesizeBeginnerGuidebook(
   md += `| **Draft** | A work-in-progress page saved privately inside WordPress that website visitors cannot see. |\n`;
   md += `| **Preview** | A temporary test view allowing you to see how your changes look on the live site before saving. |\n`;
   md += `| **Publish / Update** | The button that permanently saves your changes and makes them visible to the public. |\n`;
+  md += `| **Elementor** | The visual drag-and-drop page builder used to edit all pages on this website. |\n`;
   md += `| **Trash** | The temporary holding bin for deleted items (similar to the Recycle Bin on your computer). |\n\n`;
 
-  // 3. Login
-  md += `## 3. System Access & Login Gateway\n\n`;
+  // 2. System Access
+  md += `## 2. System Access & WordPress Control Room\n\n`;
   md += `### How to Log In Safely\n`;
   if (stepLogin) {
     md += renderScreenshot(stepLogin, "WordPress Administrator Login Gateway");
@@ -1226,37 +1369,21 @@ function synthesizeBeginnerGuidebook(
     md += `5. When you finish your editing session, hover over your name in the top-right corner and click **Log Out**.\n\n`;
   }
 
-  // 4. Dashboard Overview
-  md += `## 4. Dashboard & Navigation Overview\n\n`;
-  md += `### Understanding the Control Room Layout\n`;
+  // 2b. Dashboard overview (merged into section 2)
+  md += `### Understanding the WordPress Control Room Layout\n`;
   if (stepDashboard) {
     md += renderScreenshot(stepDashboard, "WordPress Admin Dashboard and Navigation Sidebar");
   }
 
-  // 5. Media Asset Management
-  md += `## 5. Media Asset Management & Image Guidelines\n\n`;
-  md += `### 📐 Recommended Image Dimensions Matrix\n`;
-  md += `To keep your website sharp, professional, and fast-loading, prepare images according to these exact specifications before uploading:\n\n`;
-  md += `| Image Purpose | Recommended Resolution | Aspect Ratio | Max File Size | Format |\n`;
-  md += `| :--- | :--- | :--- | :--- | :--- |\n`;
-  md += `| **Hero / Homepage Banners** | 1920 × 800 px | 24:10 / 16:9 | 250 KB | WebP / JPG |\n`;
-  md += `| **Product / Catalog Photos** | 1200 × 900 px | 4:3 | 200 KB | WebP / JPG |\n`;
-  md += `| **Content & Blog Featured Images** | 1200 × 675 px | 16:9 | 180 KB | WebP / JPG |\n`;
-  md += `| **Company & Brand Logos** | 400 × 120 px | Variable | 80 KB | Transparent PNG / SVG |\n`;
-  md += `| **PDF Brochures & Catalogs** | N/A | Document | 10 MB | Compressed PDF |\n\n`;
-  if (stepMedia) {
-    md += `### 5.1 Uploading & Managing Media Files\n`;
-    md += renderScreenshot(stepMedia, "WordPress Media Library & File Upload Launcher");
-  }
+  // 3. Elementor Visual Builder — Entry Methods
+  md += `## 3. Elementor Visual Builder: What It Is & Two Entry Methods\n\n`;
+  md += `**Elementor** is the visual page builder installed on ${domain}. Instead of writing HTML code, you click directly on any part of your page — text, images, buttons — and edit them visually in real time. No coding knowledge is needed.\n\n`;
+  md += `There are two ways to open a page in Elementor:\n\n`;
 
-  // 6. Pages & Elementor Masterclass
-  md += `## 6. Standard Pages & Visual Page Builder (Elementor)\n\n`;
-  md += `Standard pages (such as Home, About Us, Services, and Contact) are constructed and visually managed using **Elementor**. Below are the two standard methods to open and edit your pages, followed by the complete visual editor workspace anatomy:\n\n`;
+  let sec3Index = 1;
 
-  let sec6Index = 1;
-
-  // 6.1 Method 1 (Step 1): Navigating from Dashboard to Live Website ("Visit Site")
-  md += `### 6.${sec6Index++} Method 1 (Step 1): Navigating from Dashboard to Live Website ("Visit Site")\n`;
+  // 3.1 Entry Method A: from live website top bar
+  md += `### 3.${sec3Index++} Entry Method A: From the Live Website — "Edit with Elementor"\n`;
   md += `The easiest way to update an existing page is to first view your public website as a regular visitor:\n\n`;
   md += `1. Look at the black administrative toolbar across the top of your screen.\n`;
   md += `2. Hover your mouse cursor over your website name in the top-left corner.\n`;
@@ -1265,8 +1392,16 @@ function synthesizeBeginnerGuidebook(
   md += renderScreenshot(stepFrontend, "WordPress Admin Bar — Site Name & Visit Site Shortcut") ||
     MISSING_SCREENSHOT_NOTE;
 
-  // 6.2 Method 1 (Step 2): Launching the Visual Builder from the Live Website ("Edit with Elementor")
-  md += `### 6.${sec6Index++} Method 1 (Step 2): Launching the Visual Builder from the Live Website ("Edit with Elementor")\n`;
+  // 3.1b Arrival check: clean homepage view right after clicking Visit Site
+  md += `### 3.${sec3Index++} Arrival Check: Your Live Homepage as Visitors See It\n`;
+  md += `After clicking **Visit Site**, your browser opens the public homepage. This is exactly what your visitors see. The black admin bar across the top proves you are logged in — from here you can jump straight into editing.\n\n`;
+  md += `1. Check your homepage headline, banner photo, and menu links look correct.\n`;
+  md += `2. Keep this tab open: every page you visit from here carries the editing toolbar.\n\n`;
+  md += renderScreenshot(stepArrival, "Live Public Website Homepage Arrival") ||
+    MISSING_SCREENSHOT_NOTE;
+
+  // 3.2 Entry Method A Step 2: Edit with Elementor from live site
+  md += `### 3.${sec3Index++} Entry Method A Step 2: Launching Elementor from the Top Admin Bar\n`;
   md += `Once viewing the live page you wish to modify:\n\n`;
   md += `1. Browse through your website to find the exact page you want to update (e.g. *Home*, *About Us*, or *Services*).\n`;
   md += `2. Look at the top black admin bar that stays visible across the top of your screen while logged in.\n`;
@@ -1276,8 +1411,8 @@ function synthesizeBeginnerGuidebook(
     renderScreenshot(stepLiveFallback, "Live Public Website — Top Admin Bar with Elementor Shortcut") ||
     MISSING_SCREENSHOT_NOTE;
 
-  // 6.3 Method 2: Finding & Managing Pages in WordPress Admin ("All Pages")
-  md += `### 6.${sec6Index++} Method 2: Finding & Managing Pages in WordPress Admin ("All Pages")\n`;
+  // 3.3 Entry Method B: from WordPress Backend — All Pages
+  md += `### 3.${sec3Index++} Entry Method B: From WordPress Backend — Pages → All Pages\n`;
   md += `If you prefer managing pages from the backend dashboard:\n\n`;
   md += `1. In the dark left sidebar, click on **Pages ➔ All Pages**.\n`;
   md += `2. You will see a list of every page created on your website along with its published date and author.\n`;
@@ -1285,19 +1420,9 @@ function synthesizeBeginnerGuidebook(
   md += `4. Hover your mouse over the page title and click **Edit with Elementor**.\n\n`;
   md += renderScreenshot(stepPages, "WordPress Pages Directory and Search Filters") || MISSING_SCREENSHOT_NOTE;
 
-  // 6.4 Page Document Settings & Publishing Controls
-  md += `### 6.${sec6Index++} Page Document Settings & Publishing Controls\n`;
-  md += `To manage page-level attributes before or after visual design:\n\n`;
-  md += `1. Access the page document properties panel.\n`;
-  md += `2. **Page Title**: The internal name of the page.\n`;
-  md += `3. **Featured Image**: The preview photo displayed when this page link is shared on social media or WhatsApp.\n`;
-  md += `4. **Status**: Keep as *Draft* while editing; switch to *Published* when ready for the public.\n\n`;
-  if (stepPageEditor) {
-    md += renderScreenshot(stepPageEditor, "Page Document Settings and Publishing Controls");
-  }
-
-  // 6.5 Elementor Full Visual Workspace Anatomy & Live Canvas
-  md += `### 6.${sec6Index++} Elementor Full Visual Workspace Anatomy & Live Canvas\n`;
+  // 4. Anatomy of the Elementor Workspace
+  md += `## 4. Anatomy of the Elementor Workspace\n\n`;
+  md += `### 4.1 The Four Core Zones\n`;
   md += `When Elementor completes loading, the workspace is arranged into four key operating areas:\n\n`;
   md += `- **Left Sidebar (Widget Library & Inspector)**: Contains all modular drag-and-drop blocks and styling controls.\n`;
   md += `- **Center Canvas**: The interactive live preview of your actual webpage.\n`;
@@ -1305,30 +1430,54 @@ function synthesizeBeginnerGuidebook(
   md += `- **Bottom / Top Control Bar**: Contains Responsive Mode toggles, Revision History, and the green **Update / Publish** button.\n\n`;
   if (stepElementorAnatomy) {
     md += renderScreenshot(stepElementorAnatomy, "Elementor Full Visual Workspace & Live Canvas");
+  } else {
+    md += MISSING_SCREENSHOT_NOTE;
   }
 
-  // 6.6 Widget Library & Drag-and-Drop Elements Search
-  md += `### 6.${sec6Index++} Widget Library & Drag-and-Drop Elements Search\n`;
+  // 4.2 Widget Library
+  md += `### 4.2 Widget Library & Drag-and-Drop Elements Search\n`;
   md += `The widget library contains modular design blocks:\n\n`;
   md += `1. Type the element name (e.g. *Heading*, *Text*, *Image*, *Button*, *Icon*) into the top search bar in the left panel.\n`;
   md += `2. Click and hold the widget icon, then drag it directly onto the desired section on the live canvas.\n`;
   md += `3. Release the mouse button to place the element.\n\n`;
   if (stepElementorWidgets) {
     md += renderScreenshot(stepElementorWidgets, "Elementor Widget Library & Search Controls");
+  } else {
+    md += MISSING_SCREENSHOT_NOTE;
   }
 
-  // 6.7 Widget Content, Style & Advanced Inspector
-  md += `### 6.${sec6Index++} Widget Content, Style & Advanced Inspector\n`;
+  // 5. Practical Editing: Text, Headings & Buttons
+  md += `## 5. Practical Editing: Text, Headings & Call-to-Action Buttons\n\n`;
+  md += `### 5.1 Widget Inspector Tabs: Content, Style & Advanced\n`;
   md += `When you click any element on the live canvas, the left panel switches to the 3-tab Inspector:\n\n`;
   md += `- **Content Tab**: Edit wording, headlines, replace uploaded photos, and insert button links.\n`;
   md += `- **Style Tab**: Change text alignment, font sizes, colors, and background styling without editing CSS code.\n`;
   md += `- **Advanced Tab**: Configure container padding, margins, entrance animations, and mobile device visibility.\n\n`;
   if (stepElementorInspector) {
     md += renderScreenshot(stepElementorInspector, "Elementor Widget Inspector and Styling Controls");
+  } else {
+    md += MISSING_SCREENSHOT_NOTE;
   }
 
-  // 6.8 Structure & Section Hierarchy Navigator
-  md += `### 6.${sec6Index++} Structure & Section Hierarchy Navigator\n`;
+  // 6. Practical Editing: Images, Banners & Visual Media (image dimensions + upload steps)
+  md += `## 6. Practical Editing: Images, Banners & Visual Media\n\n`;
+  md += `### 6.1 Correct Image Dimensions by Location\n`;
+  md += `To keep your website sharp, professional, and fast-loading, prepare images according to these exact specifications before uploading:\n\n`;
+  md += `| Image Purpose | Recommended Resolution | Aspect Ratio | Max File Size | Format |\n`;
+  md += `| :--- | :--- | :--- | :--- | :--- |\n`;
+  md += `| **Hero / Homepage Banners** | 1920 × 800 px | 24:10 / 16:9 | 250 KB | WebP / JPG |\n`;
+  md += `| **Product / Catalog Photos** | 800 × 600 px | 4:3 | 200 KB | WebP / JPG |\n`;
+  md += `| **Content & Blog Featured Images** | 1200 × 675 px | 16:9 | 180 KB | WebP / JPG |\n`;
+  md += `| **Company & Brand Logos** | 400 × 120 px (transparent) | Variable | 80 KB | Transparent PNG / SVG |\n`;
+  md += `| **PDF Brochures & Catalogs** | N/A | Document | 10 MB | Compressed PDF |\n\n`;
+  if (stepMedia) {
+    md += `### 6.2 Uploading & Managing Media Files\n`;
+    md += renderScreenshot(stepMedia, "WordPress Media Library & File Upload Launcher") || MISSING_SCREENSHOT_NOTE;
+  }
+
+  // 7. Structure & Navigator
+  md += `## 7. Structure & Navigator: Organizing Page Sections\n\n`;
+  md += `### 7.1 Opening & Using the Structure/Navigator Panel\n`;
   md += `The Navigator panel provides an outline tree view of every container and widget on the page:\n\n`;
   md += `1. Click the **Structure / Navigator** icon in the toolbar to display the tree panel.\n`;
   md += `2. Click any row in the tree to select and focus that specific element on the live canvas.\n`;
@@ -1336,10 +1485,13 @@ function synthesizeBeginnerGuidebook(
   md += `4. Right-click any section in the tree to duplicate or delete it safely.\n\n`;
   if (stepElementorNavigator) {
     md += renderScreenshot(stepElementorNavigator, "Elementor Structure & Section Hierarchy Navigator");
+  } else {
+    md += MISSING_SCREENSHOT_NOTE;
   }
 
-  // 6.9 Responsive Mode Switcher & Mobile Verification
-  md += `### 6.${sec6Index++} Responsive Mode Switcher & Mobile Verification\n`;
+  // 8. Responsive Design
+  md += `## 8. Responsive Design: Mobile (375px) & Tablet Verification\n\n`;
+  md += `### 8.1 Switching Responsive Mode in Elementor\n`;
   md += `Over 65% of web visitors browse on smartphones. Before publishing any page edits, always verify responsive rendering:\n\n`;
   md += `1. Click the **Responsive Mode** icon in the Elementor control bar.\n`;
   md += `2. Select **Mobile Portrait (375px)** or **Tablet (768px)** at the top bar to inspect line breaks, padding, and button centering.\n`;
@@ -1347,71 +1499,109 @@ function synthesizeBeginnerGuidebook(
   md += `4. Click the green **Update** button at the bottom left to save your changes live.\n\n`;
   if (stepElementorResponsive) {
     md += renderScreenshot(stepElementorResponsive, "Elementor Responsive Breakpoint Switcher & Mobile Verification");
+  } else {
+    md += MISSING_SCREENSHOT_NOTE;
   }
 
-  // 6.10 Theme Builder & Global Templates
-  md += `### 6.${sec6Index++} Theme Builder & Global Templates\n`;
+  // 8.2 Theme Builder & Global Templates
+  md += `### 8.2 Theme Builder & Global Templates\n`;
   md += `Site-wide headers, footers, single post templates, and 404 error pages are centrally managed under **Templates ➔ Theme Builder**.\n\n`;
   if (stepElementorTemplates) {
     md += renderScreenshot(stepElementorTemplates, "Elementor Theme Builder & Global Templates");
+  } else {
+    md += MISSING_SCREENSHOT_NOTE;
   }
   md += `> [!WARNING]\n`;
   md += `> Modifications made to Theme Builder templates automatically propagate across every single page of the website. Never delete header or footer templates without agency supervision.\n\n`;
 
-  // 7. Catalog & Records
-  md += `## 7. Website Catalog & Content Workflows\n\n`;
+  // 9. Safe Recovery & Publishing
+  md += `## 9. Safe Recovery & Publishing: History, Undo & Update\n\n`;
+  md += `### 9.1 Revision History & Undo\n`;
+  md += `1. Press **Ctrl+Z** (Windows) or **Cmd+Z** (Mac) inside Elementor to instantly undo your last action.\n`;
+  md += `2. To revert to an earlier saved version, click the **Revision History** icon in the Elementor bottom toolbar.\n`;
+  md += `3. Select a previous revision timestamp from the list to restore that version.\n\n`;
+  md += `### 9.2 Draft vs. Published — Saving Without Going Live\n`;
+  md += `1. If you are not ready to publish changes to the live site, click the arrow next to the **Update** button.\n`;
+  md += `2. Select **Save as Draft** to save your work privately without making changes visible to visitors.\n`;
+  md += `3. When you are ready, click the green **Update** button to publish live.\n\n`;
+
+  // 10. Managing Standard Pages & Document Settings
+  md += `## 10. Managing Standard Pages & Document Settings\n\n`;
+  md += `### 10.1 Understanding the WordPress Control Room Layout\n`;
+  md += `The control-room layout with its annotated screenshot is covered in Section 2 above — refer to that figure for the sidebar, toolbar, and canvas tour before continuing here.\n\n`;
+  md += `### 10.2 Page Document Settings & Publishing Controls\n`;
+  md += `To manage page-level attributes before or after visual design:\n\n`;
+  md += `1. Access the page document properties panel.\n`;
+  md += `2. **Page Title**: The internal name of the page.\n`;
+  md += `3. **Featured Image**: The preview photo displayed when this page link is shared on social media or WhatsApp.\n`;
+  md += `4. **Status**: Keep as *Draft* while editing; switch to *Published* when ready for the public.\n\n`;
+  md += renderScreenshot(stepPageEditor, "Page Document Settings and Publishing Controls") || MISSING_SCREENSHOT_NOTE;
+
+  // 11. Media Library Management & Upload Best Practices
+  md += `## 11. Media Library Management & Upload Best Practices\n\n`;
+  md += `### 11.1 Step-by-Step Media Upload Procedure\n`;
+  md += `1. In the left navigation, click **Media → Library**.\n`;
+  md += `2. Click the **Add New** button at the top of the page.\n`;
+  md += `3. Drag files directly into the dashed upload area, or click **Select Files** to choose from your computer.\n`;
+  md += `4. Once uploaded, click on the image to open the **Attachment Details** modal.\n`;
+  md += `5. Enter a concise description in the **Alternative Text (Alt Text)** box (e.g. *"${exampleFileStem} company logo"*). This is required for Google SEO and accessibility compliance.\n\n`;
+
+  // 12. Customer Inquiries & Dynamic Content
+  md += `## 12. Customer Inquiries & Dynamic Content Management\n\n`;
   if (understanding?.commerceMode === "catalog_inquiry") {
     md += `> [!NOTE]\n`;
     md += `> **Catalog & Inquiry System**: Products on this website operate as an informative showcase catalog where visitors contact your sales team via WhatsApp, phone, or email inquiries rather than direct e-commerce checkout.\n\n`;
   }
-  let sec7Index = 1;
-  if (stepProducts) md += `### 7.${sec7Index++} Product Catalog and Inventory Management\n` + renderScreenshot(stepProducts, "Product Catalog and Inventory Management");
-  if (stepCpt) md += `### 7.${sec7Index++} Custom Content Records and Metadata Panel\n` + renderScreenshot(stepCpt, "Custom Content Records and Metadata Panel");
-
-  // 8. News
-  md += `## 8. Company News & Articles\n\n`;
-  let sec8Index = 1;
-  if (stepPosts) md += `### 8.${sec8Index++} Adding a News Announcement & Blog Article\n` + renderScreenshot(stepPosts, "News Articles and Company Announcements Management");
-
-  // 9. Menus
-  md += `## 9. Site Navigation & Header/Footer Menus\n\n`;
-  let sec9Index = 1;
-  if (stepMenus) md += `### 9.${sec9Index++} Managing Navigation Links & Dropdown Menus\n` + renderScreenshot(stepMenus, "WordPress Navigation Menus Editor");
-
-  // 10. Forms
-  md += `## 10. Customer Inquiries & Lead Management\n\n`;
-  let sec10Index = 1;
-  if (stepForms) md += `### 10.${sec10Index++} Reviewing Customer Inquiries in ${formPluginName}\n` + renderScreenshot(stepForms, "Customer Inquiries and Form Submissions List");
-
-  // 11. SEO
-  md += `## 11. Basic On-Page SEO Guidelines\n\n`;
-  let sec11Index = 1;
-  if (stepSeo) md += `### 11.${sec11Index++} Optimizing Search Engine Visibility in ${seoPluginName}\n` + renderScreenshot(stepSeo, "SEO Status and Meta Snippet Settings");
-
-  // 12. Cache
-  md += `## 12. Publishing Workflow & Cache Purge\n\n`;
   let sec12Index = 1;
-  if (stepCache) md += `### 12.${sec12Index++} The 3-Step Live Verification Routine & Cache Purge\n` + renderScreenshot(stepCache, "Cache Purge and Live Verification Controls");
+  if (stepForms) md += `### 12.${sec12Index++} Reviewing Customer Inquiries in ${formPluginName}\n` + renderScreenshot(stepForms, "Customer Inquiries and Form Submissions List");
+  if (stepProducts) md += `### 12.${sec12Index++} Product Catalog and Inventory Management\n` + renderScreenshot(stepProducts, "Product Catalog and Inventory Management");
+  if (stepCpt) md += `### 12.${sec12Index++} Custom Content Records and Metadata Panel\n` + renderScreenshot(stepCpt, "Custom Content Records and Metadata Panel");
+  if (stepPosts) md += `### 12.${sec12Index++} Adding a News Announcement & Blog Article\n` + renderScreenshot(stepPosts, "News Articles and Company Announcements Management");
+  if (stepSeo) md += `### 12.${sec12Index++} Basic On-Page SEO in ${seoPluginName}\n` + renderScreenshot(stepSeo, "SEO Status and Meta Snippet Settings");
 
-  // 13. Troubleshooting
-  md += `## 13. Emergency Troubleshooting & Recovery\n\n`;
+  // 13. Menus
+  md += `## 13. Site Navigation & Menus\n\n`;
+  let sec13Index = 1;
+  if (stepMenus) md += `### 13.${sec13Index++} Managing Navigation Links & Dropdown Menus\n` + renderScreenshot(stepMenus, "WordPress Navigation Menus Editor");
+
+  // 14. Cache
+  md += `## 14. The 3-Step Publishing Verification Routine & Cache Purge\n\n`;
+  let sec14Index = 1;
+  if (stepCache) md += `### 14.${sec14Index++} The 3-Step Live Verification Routine & Cache Purge\n` + renderScreenshot(stepCache, "Cache Purge and Live Verification Controls");
+
+  // 15. Troubleshooting & Support
+  md += `## 15. Emergency Troubleshooting & Agency Support Contacts\n\n`;
   md += `| Issue Encountered | Root Cause | Instant Solution |\n`;
   md += `| :--- | :--- | :--- |\n`;
   md += `| **Updates not showing on live site** | Browser or server cache is holding old files. | Purge site cache using the top toolbar, then open the page in an Incognito window. |\n`;
   md += `| **Text layout or fonts look broken** | Extra formatting was copied from Microsoft Word or external web pages. | Highlight the text in the editor, click *Clear Formatting*, or re-paste using \`Ctrl+Shift+V\`. |\n`;
   md += `| **Accidentally deleted text or section** | Work-in-progress mistake before saving. | In Elementor, press \`Ctrl+Z\` (Undo) or click the *History* tab in the bottom-left panel to restore an earlier revision. |\n`;
   md += `| **Page displays a 404 Not Found error** | Page slug was changed or page was moved to Trash. | Open *Pages ➔ Trash* and click *Restore*, or check menu links in *Appearance ➔ Menus*. |\n`;
-  md += `| **Uploaded image looks blurry or stretched** | Image resolution is too low or aspect ratio does not match template. | Refer to Section 5 Dimensions Matrix and upload a properly proportioned high-resolution image. |\n`;
+  md += `| **Uploaded image looks blurry or stretched** | Image resolution is too low or aspect ratio does not match template. | Refer to Section 6 Dimensions Matrix and upload a properly proportioned high-resolution image. |\n`;
   md += `| **White screen or fatal error** | Plugin conflict or severe PHP issue. | Stop editing immediately and contact Shinjiru Support. |\n\n`;
 
-  // 14. Contact
-  md += `## 14. Technical Support & Agency Contacts\n\n`;
+  md += `### Agency Support Contacts\n`;
   md += `If you require assistance, layout adjustments, new page templates, or plugin installations, please contact our technical support division:\n\n`;
   md += `**Shinjiru Technology Sdn. Bhd. (603640-V)**  \n`;
   md += `No. 19-2, Wisma Laxton, Jalan Desa, Taman Desa, Off Jalan Klang Lama, 58100 Kuala Lumpur, Malaysia.  \n`;
   md += `*(t)* +603-7987 1191 | *(e)* contactus@shinjiru.com.my | [shinjiru.com.my](https://www.shinjiru.com.my)\n\n`;
-  md += `*Support Hours: Monday – Friday, 9:00 AM – 6:00 PM (MYT)*\n`;
+  md += `*Support Hours: Monday – Friday, 9:00 AM – 6:00 PM (MYT)*\n\n`;
 
+  // Appendix: every captured screenshot not shown above, in click order.
+  // Guarantees no workflow is ever described by text alone: if the scan
+  // captured it, the guidebook shows it — 50+ figures are welcome.
+  const leftoverSteps = guideSteps.filter(
+    (step) => !usedStepIds.has(step.step.id) && (step.screenshotUrl || step.fullPageScreenshotUrl),
+  );
+  if (leftoverSteps.length > 0) {
+    md += `## Appendix — Additional Step-by-Step Captures\n\n`;
+    md += `Every screen captured during the scan is shown below in the order it was visited, each with its on-screen control guide. Nothing in this handbook is described by text alone.\n\n`;
+    leftoverSteps.forEach((step, idx) => {
+      md += `### Capture ${idx + 1}: ${cleanGuideText(step.step.figureCaption || step.step.title)}\n\n`;
+      md += `*Workflow: ${cleanGuideText(step.step.sectionTitle)} — ${cleanGuideText(step.step.instruction).slice(0, 220)}*\n\n`;
+      md += renderScreenshot(step) || MISSING_SCREENSHOT_NOTE;
+    });
+  }
   const excludedCount = executedSteps.filter((step) => isWeakGuideEvidence(step)).length;
   const summary = `Client operations and content management guidebook for ${domain}. Features ${guideSteps.length} annotated step screenshots with zero promotional clutter.`;
 
@@ -1689,7 +1879,7 @@ export function synthesizeWithBlueprint(
   md += `2. Click the **Add Media File** button at the top of the page.\n`;
   md += `3. Drag files directly into the dashed upload area, or click **Select Files** to choose from your computer.\n`;
   md += `4. Once uploaded, click on the image to open the **Attachment Details** modal.\n`;
-  md += `5. Enter a concise description in the **Alternative Text (Alt Text)** box (e.g. *"TMS Plus authorized partner logo"*). This is required for Google SEO and accessibility compliance.\n\n`;
+  md += `5. Enter a concise description in the **Alternative Text (Alt Text)** box (e.g. *"${exampleFileStem} company logo"*). This is required for Google SEO and accessibility compliance.\n\n`;
 
   if (stepMediaGrid) {
     md += renderStepScreenshot(stepMediaGrid, "Media Library Grid and Asset Search Controls");

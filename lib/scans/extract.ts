@@ -40,7 +40,7 @@ export async function analyzeScreen(page: Page, siteOrigin: string): Promise<Scr
   const title = await page.title();
   const facts = await page.evaluate(() => {
     const body = document.body;
-    const bodyClasses = [...body.classList];
+    const bodyClasses = body ? [...body.classList] : [];
     const menuLabels = [...document.querySelectorAll("#adminmenu a")]
       .map((node) => (node.textContent || "").replace(/\s+/g, " ").trim())
       .filter(Boolean);
@@ -64,7 +64,7 @@ export async function analyzeScreen(page: Page, siteOrigin: string): Promise<Scr
         document.querySelectorAll("main").length,
         document.querySelectorAll("section").length,
         document.querySelectorAll("form").length,
-        [...document.body.children].map((node) => node.tagName).join("-"),
+        body ? [...body.children].map((node) => node.tagName).join("-") : "",
       ].join(":"),
     };
   });

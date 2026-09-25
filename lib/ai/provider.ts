@@ -28,7 +28,7 @@ export function detectLlmConfig(options: { vision?: boolean } = {}): LlmConfig |
     return {
       apiKey: process.env.GROQ_API_KEY || process.env.LLM_API_KEY,
       baseUrl: process.env.GROQ_BASE_URL || process.env.LLM_BASE_URL || "https://api.groq.com/openai/v1",
-      model: process.env.GROQ_MODEL || process.env.LLM_MODEL || (options.vision ? "llama-3.2-11b-vision-preview" : "openai/gpt-oss-120b"),
+      model: process.env.GROQ_MODEL || process.env.LLM_MODEL || (options.vision ? "qwen/qwen3.8-27b" : "openai/gpt-oss-120b"),
       provider: "groq",
     };
   }

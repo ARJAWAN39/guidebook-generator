@@ -71,5 +71,5 @@ export async function signedArtifactUrl(key: string): Promise<string> {
       credentials: { accessKeyId: config.accessKeyId, secretAccessKey: config.secretAccessKey },
     });
   }
-  return getSignedUrl(publicSigningClient, new GetObjectCommand({ Bucket: target.bucket, Key: key }), { expiresIn: 3_600 });
+  return getSignedUrl(publicSigningClient, new GetObjectCommand({ Bucket: target.bucket, Key: key }), { expiresIn: 604_800 });
 }

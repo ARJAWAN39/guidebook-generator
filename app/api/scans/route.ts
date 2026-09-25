@@ -7,6 +7,7 @@ import {
   deleteScanRecord,
   findLatestCompletedScan,
   getScanSnapshot,
+  getUserScans,
   updateScan,
 } from "@/lib/scans/db";
 import { deleteArtifact, putCredentials, signedArtifactUrl } from "@/lib/scans/object-store";
@@ -16,9 +17,21 @@ import { createScanSchema, DEFAULT_SCAN_LIMITS } from "@/lib/scans/types";
 import { synthesizeGuidebook, synthesizeWithBlueprint, type ExecutedStep, type GuidebookOutput } from "@/lib/ai/synthesizer";
 import { detectWebsiteArchetype, ARCHETYPE_BLUEPRINTS } from "@/lib/ai/archetypes";
 import type { AutomationPlan, SiteDiscoveryContext } from "@/lib/ai/planner";
+import { getRequestUser } from "@/lib/scans/session";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+export async function GET(request: Request) {
+  try {
+    const authUser = await getRequestUser(request);
+    const scans = await getUserScans(authUser?.id);
+    return NextResponse.json({ scans });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Unable to list scans";
+    return NextResponse.json({ error: message }, { status: 500 });
+  }
+}
 
 export async function POST(request: Request) {
   const contentType = request.headers.get("content-type") || "";
@@ -31,6 +44,7 @@ export async function POST(request: Request) {
   }
 
   try {
+    const authUser = await getRequestUser(request);
     const parsed = createScanSchema.safeParse(await request.json());
     if (!parsed.success) {
       return NextResponse.json(
@@ -63,6 +77,7 @@ export async function POST(request: Request) {
               limits,
               secretRef,
               expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1_000),
+              userId: authUser?.id,
             });
 
             await updateScan(scanId, {
@@ -184,6 +199,7 @@ export async function POST(request: Request) {
         limits,
         secretRef,
         expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1_000),
+        userId: authUser?.id,
       });
       await enqueueScan(scanId);
     } catch (error) {
