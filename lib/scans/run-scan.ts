@@ -702,13 +702,32 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
           }, planStep.targetSelector).catch(() => undefined);
         }
 
-        const viewport = await page.screenshot({
-          type: "png",
+        // Warm up webfont loading (bounded) so the capture below rarely has
+        // to wait on a hanging font host. Screenshot capture blocks on
+        // document.fonts.ready with no opt-out; a stuck font CDN would
+        // otherwise burn the full timeout on every shot.
+        await page.evaluate(() => Promise.race([
+          (document as Document).fonts ? (document as Document).fonts.ready : Promise.resolve(),
+          new Promise((resolve) => setTimeout(resolve, 3000)),
+        ])).catch(() => undefined);
+
+        const shotOptions = {
+          type: "png" as const,
           fullPage: false,
-          animations: "disabled",
+          animations: "disabled" as const,
           mask: [piiMask],
           maskColor: "#64748b",
-        });
+          timeout: 15000,
+        };
+        let viewport: Buffer;
+        try {
+          viewport = await page.screenshot(shotOptions);
+        } catch {
+          // Transient capture stalls (fonts, compositing) often clear on a
+          // settle + single retry before giving up on the step.
+          await page.waitForTimeout(1500);
+          viewport = await page.screenshot({ ...shotOptions, timeout: 20000 });
+        }
 
         await updateScan(scanId, { stage: "visual_review", progress });
         const visualReview = await reviewEvidenceScreenshot({
