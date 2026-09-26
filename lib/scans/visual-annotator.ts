@@ -203,6 +203,13 @@ export async function injectVisualAnnotations(
       // Render fixed overlays with collision avoidance
       const maxToRender = Math.min(validEntries.length, 4);
       const placedBadges: Array<{ top: number; bottom: number; left: number; right: number }> = [];
+      // Boxes of everything about to be highlighted, so badges can steer
+      // clear of sibling controls as well as each other.
+      const boxRects: Array<{ left: number; top: number; right: number; bottom: number }> = [];
+      for (let bi = 0; bi < validEntries.length; bi++) {
+        const br = validEntries[bi].el.getBoundingClientRect();
+        boxRects.push({ left: br.left, top: br.top, right: br.right, bottom: br.bottom });
+      }
 
       for (let renderIdx = 0; renderIdx < maxToRender; renderIdx++) {
         const entry = validEntries[renderIdx];
@@ -271,45 +278,78 @@ export async function injectVisualAnnotations(
         box.style.zIndex = "999999";
         document.body.appendChild(box);
 
-        // 2. Number-only badge at the top-left corner of the highlighted
-        // box: large enough to read at a glance (30px), no text pill.
+        // 2. Number-only badge placed OUTSIDE every highlighted box on the
+        // roomiest side (left, right, above, below), sliding along the edge
+        // until clear, so it never covers any control's own text. Falls back
+        // to the clamped corner only when fully boxed in.
+        // (Inline logic only here — named helpers inside evaluate callbacks
+        // get __name-wrapped and throw in the browser.)
         const badgeSize = 30;
-        const badgeBox = 34;
-        let badgeTop = Math.round(rect.top - 12);
-        let badgeLeft = Math.round(rect.left - 12);
-
-        // Clamp to screen bounds
-        if (badgeTop < 6) {
-          badgeTop = Math.round(rect.top + 6);
-        }
-        if (badgeLeft < 6) {
-          badgeLeft = Math.round(rect.left + 6);
-        }
-        if (badgeTop + badgeBox > window.innerHeight - 8) {
-          badgeTop = window.innerHeight - badgeBox - 8;
-        }
-        if (badgeLeft + badgeBox > window.innerWidth - 8) {
-          badgeLeft = window.innerWidth - badgeBox - 8;
-        }
-
-        // Collision detection with previously placed badges
-        for (const pb of placedBadges) {
-          const overlapsX = badgeLeft < pb.right && badgeLeft + badgeBox > pb.left;
-          const overlapsY = badgeTop < pb.bottom && badgeTop + badgeBox > pb.top;
-          if (overlapsX && overlapsY) {
-            badgeLeft = pb.right + 4;
-            if (badgeLeft + badgeBox > window.innerWidth - 10) {
-              badgeLeft = Math.max(6, pb.left - badgeBox - 4);
-              badgeTop = pb.bottom + 4;
+        const gap = 10;
+        const margin = 6;
+        const pad = 3;
+        const vw = window.innerWidth;
+        const vh = window.innerHeight;
+        let badgeLeft = -1;
+        let badgeTop = -1;
+        const bases: Array<[number, number, number]> = [
+          [Math.round(rect.left - badgeSize - gap), Math.round(rect.top), 0],
+          [Math.round(rect.left + rect.width + gap), Math.round(rect.top), 0],
+          [Math.round(rect.left), Math.round(rect.top - badgeSize - gap), 1],
+          [Math.round(rect.left), Math.round(rect.top + rect.height + gap), 1],
+        ];
+        for (let bi2 = 0; bi2 < bases.length && badgeLeft < 0; bi2++) {
+          const slideHorizontal = bases[bi2][2] === 1;
+          for (let step = 0; step < 6 && badgeLeft < 0; step++) {
+            const candLeft = slideHorizontal ? bases[bi2][0] + step * 40 : bases[bi2][0];
+            const candTop = slideHorizontal ? bases[bi2][1] : bases[bi2][1] + step * 40;
+            if (
+              candLeft < margin ||
+              candTop < margin ||
+              candLeft + badgeSize > vw - margin ||
+              candTop + badgeSize > vh - margin
+            ) {
+              continue;
+            }
+            let blocked = false;
+            for (let qi = 0; qi < boxRects.length && !blocked; qi++) {
+              const b = boxRects[qi];
+              if (
+                candLeft < b.right + pad &&
+                candLeft + badgeSize > b.left - pad &&
+                candTop < b.bottom + pad &&
+                candTop + badgeSize > b.top - pad
+              ) {
+                blocked = true;
+              }
+            }
+            for (let pi = 0; pi < placedBadges.length && !blocked; pi++) {
+              const pb = placedBadges[pi];
+              if (
+                candLeft < pb.right &&
+                candLeft + badgeSize > pb.left &&
+                candTop < pb.bottom &&
+                candTop + badgeSize > pb.top
+              ) {
+                blocked = true;
+              }
+            }
+            if (!blocked) {
+              badgeLeft = candLeft;
+              badgeTop = candTop;
             }
           }
+        }
+        if (badgeLeft < 0) {
+          badgeLeft = Math.max(margin, Math.round(rect.left - 12));
+          badgeTop = Math.max(margin, Math.round(rect.top - 12));
         }
 
         placedBadges.push({
           top: badgeTop,
-          bottom: badgeTop + badgeBox,
+          bottom: badgeTop + badgeSize,
           left: badgeLeft,
-          right: badgeLeft + badgeBox,
+          right: badgeLeft + badgeSize,
         });
 
         // 3. Bold circular number badge, white ring for contrast on any background
