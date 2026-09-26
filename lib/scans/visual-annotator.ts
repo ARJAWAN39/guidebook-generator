@@ -271,13 +271,12 @@ export async function injectVisualAnnotations(
         box.style.zIndex = "999999";
         document.body.appendChild(box);
 
-        // 2. Compact numbered label pill at the top-left corner of the
-        // highlighted box: small red number chip plus the control name in a
-        // dark pill — readable at a glance without covering the screen.
-        const badgeSize = 24;
-        const pillHeight = 30;
-        let badgeTop = Math.round(rect.top - 10);
-        let badgeLeft = Math.round(rect.left - 10);
+        // 2. Number-only badge at the top-left corner of the highlighted
+        // box: large enough to read at a glance (30px), no text pill.
+        const badgeSize = 30;
+        const badgeBox = 34;
+        let badgeTop = Math.round(rect.top - 12);
+        let badgeLeft = Math.round(rect.left - 12);
 
         // Clamp to screen bounds
         if (badgeTop < 6) {
@@ -286,23 +285,21 @@ export async function injectVisualAnnotations(
         if (badgeLeft < 6) {
           badgeLeft = Math.round(rect.left + 6);
         }
-        // Estimated pill width for collision checks (chip + text + padding).
-        const estPillWidth = Math.min(260, 52 + labelText.length * 7);
-        if (badgeTop + pillHeight > window.innerHeight - 8) {
-          badgeTop = window.innerHeight - pillHeight - 8;
+        if (badgeTop + badgeBox > window.innerHeight - 8) {
+          badgeTop = window.innerHeight - badgeBox - 8;
         }
-        if (badgeLeft + estPillWidth > window.innerWidth - 8) {
-          badgeLeft = window.innerWidth - estPillWidth - 8;
+        if (badgeLeft + badgeBox > window.innerWidth - 8) {
+          badgeLeft = window.innerWidth - badgeBox - 8;
         }
 
         // Collision detection with previously placed badges
         for (const pb of placedBadges) {
-          const overlapsX = badgeLeft < pb.right && badgeLeft + estPillWidth > pb.left;
-          const overlapsY = badgeTop < pb.bottom && badgeTop + pillHeight > pb.top;
+          const overlapsX = badgeLeft < pb.right && badgeLeft + badgeBox > pb.left;
+          const overlapsY = badgeTop < pb.bottom && badgeTop + badgeBox > pb.top;
           if (overlapsX && overlapsY) {
             badgeLeft = pb.right + 4;
-            if (badgeLeft + estPillWidth > window.innerWidth - 10) {
-              badgeLeft = Math.max(6, pb.left - estPillWidth - 4);
+            if (badgeLeft + badgeBox > window.innerWidth - 10) {
+              badgeLeft = Math.max(6, pb.left - badgeBox - 4);
               badgeTop = pb.bottom + 4;
             }
           }
@@ -310,12 +307,12 @@ export async function injectVisualAnnotations(
 
         placedBadges.push({
           top: badgeTop,
-          bottom: badgeTop + pillHeight,
+          bottom: badgeTop + badgeBox,
           left: badgeLeft,
-          right: badgeLeft + estPillWidth,
+          right: badgeLeft + badgeBox,
         });
 
-        // 3. Number chip + control-name pill (textContent only: no HTML to escape)
+        // 3. Bold circular number badge, white ring for contrast on any background
         const pill = document.createElement("div");
         pill.className = "guidebook-annotation-badge";
         pill.style.position = "fixed";
@@ -323,7 +320,7 @@ export async function injectVisualAnnotations(
         pill.style.left = `${badgeLeft}px`;
         pill.style.display = "flex";
         pill.style.alignItems = "center";
-        pill.style.gap = "6px";
+        pill.style.justifyContent = "center";
         pill.style.pointerEvents = "none";
         pill.style.zIndex = "1000000";
         const num = document.createElement("div");
@@ -333,30 +330,15 @@ export async function injectVisualAnnotations(
         num.style.backgroundColor = "#e11d48";
         num.style.color = "#ffffff";
         num.style.fontFamily = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif";
-        num.style.fontSize = "13px";
+        num.style.fontSize = "15px";
         num.style.fontWeight = "800";
         num.style.display = "flex";
         num.style.alignItems = "center";
         num.style.justifyContent = "center";
         num.style.flexShrink = "0";
-        num.style.boxShadow = "0 0 0 2px #ffffff, 0 3px 10px rgba(0, 0, 0, 0.45)";
+        num.style.boxShadow = "0 0 0 3px #ffffff, 0 4px 12px rgba(0, 0, 0, 0.5)";
         num.textContent = `${renderIdx + 1}`;
-        const tag = document.createElement("div");
-        tag.style.backgroundColor = "rgba(15, 23, 42, 0.92)";
-        tag.style.color = "#ffffff";
-        tag.style.fontFamily = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif";
-        tag.style.fontSize = "12px";
-        tag.style.fontWeight = "600";
-        tag.style.padding = "4px 10px";
-        tag.style.borderRadius = "999px";
-        tag.style.whiteSpace = "nowrap";
-        tag.style.maxWidth = "220px";
-        tag.style.overflow = "hidden";
-        tag.style.textOverflow = "ellipsis";
-        tag.style.boxShadow = "0 0 0 1.5px #ffffff, 0 3px 10px rgba(0, 0, 0, 0.45)";
-        tag.textContent = labelText;
         pill.appendChild(num);
-        pill.appendChild(tag);
 
         document.body.appendChild(pill);
         highlightedCount++;
