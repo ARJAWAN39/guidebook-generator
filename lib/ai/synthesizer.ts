@@ -844,7 +844,7 @@ function getCalloutKnowledge(
       whenToUse: "When publishing or optimizing any main page, blog post, or catalog product.",
       howToUse: [
         "Scroll down to the SEO box below the editor.",
-        "In the **Focus Keyphrase** box, enter the main search phrase your customers type into Google (e.g. *honda dealer kuala lumpur*).",
+        "In the **Focus Keyphrase** box, enter the main search phrase your customers type into Google (e.g. *industrial equipment supplier malaysia*).",
         "In the **SEO Title** box, write an engaging headline under 60 characters.",
         "In the **Meta Description** box, write a concise 140–155 character summary describing what visitors will find on this page.",
         "Click **Update** to save your SEO settings."
@@ -1886,7 +1886,7 @@ export function synthesizeWithBlueprint(
   md += `2. Click the **Add Media File** button at the top of the page.\n`;
   md += `3. Drag files directly into the dashed upload area, or click **Select Files** to choose from your computer.\n`;
   md += `4. Once uploaded, click on the image to open the **Attachment Details** modal.\n`;
-  md += `5. Enter a concise description in the **Alternative Text (Alt Text)** box (e.g. *"TMS Plus authorized partner logo"*). This is required for Google SEO and accessibility compliance.\n\n`;
+  md += `5. Enter a concise description in the **Alternative Text (Alt Text)** box (e.g. *"company team photo at headquarters"*). This is required for Google SEO and accessibility compliance.\n\n`;
 
   if (stepMediaGrid) {
     md += renderStepScreenshot(stepMediaGrid, "Media Library Grid and Asset Search Controls");
@@ -1909,7 +1909,7 @@ export function synthesizeWithBlueprint(
     });
   } else {
     md += `### 6.1 Managing Directory & Catalog Records\n\n`;
-    md += `1. **Accessing Records**: Click on the custom post type in the left menu (e.g. **TMS Products** or **Partners**).\n`;
+    md += `1. **Accessing Records**: Click on the custom post type in the left menu (e.g. **Products** or **Partners**).\n`;
     md += `2. **Adding a New Record**: Click **Add New** at the top.\n`;
     md += `3. **Title & Summary**: Enter the official title and a concise summary paragraph.\n`;
     md += `4. **Custom Fields (ACF)**: Complete all structured fields such as model specifications, PDF brochure uploads, and external partner links.\n`;

@@ -255,3 +255,20 @@ describe("Sidebar-ordered chapters", () => {
     expect(guidebook.markdown).toContain("Your menus, top to bottom: Menus, Media, Pages.");
   });
 });
+
+describe("No hardcoded client brands", () => {
+  it("keeps deterministic plan steps brand-neutral", () => {
+    const plan = generateDeterministicPlan("Elementor guide", context);
+    const text = JSON.stringify(plan.sections.flatMap((s) => s.steps));
+    expect(text).not.toMatch(/tms plus/i);
+    expect(text).not.toMatch(/honda/i);
+  });
+
+  it("keeps synthesized guidebooks brand-neutral", () => {
+    const plan = generateDeterministicPlan("Elementor guide", context);
+    const executed = executedFor(plan.sections.flatMap((s) => s.steps));
+    const guidebook = synthesizeWithTemplate(plan, executed, context);
+    expect(guidebook.markdown).not.toMatch(/tms plus/i);
+    expect(guidebook.markdown).not.toMatch(/honda/i);
+  });
+});
