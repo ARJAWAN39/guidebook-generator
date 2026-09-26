@@ -469,8 +469,10 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
           } catch {
             await page.goto(targetNavUrl, { waitUntil: "commit", timeout: 12_000 }).catch(() => undefined);
           }
-          await settlePage(page);
         }
+        // Always settle: a skipped reload still needs readiness confirmed,
+        // otherwise the evidence check below rejects mid-hydration screens.
+        await settlePage(page);
 
         if (planStep.action === "hover" && planStep.targetSelector) {
           try {

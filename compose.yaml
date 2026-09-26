@@ -13,6 +13,9 @@ services:
       # silently re-enable dead LLM paths or downgrade the model.
       GUIDEBOOK_LLM_SYNTHESIS: "0"
       GEMINI_MODEL: gemini-3.8-flash
+      # Per-step AI control analysis off: quotas cannot serve it, so it only
+      # adds timeout latency. Curated plan highlights carry those steps.
+      SCAN_LLM_ANALYSIS: "off"
     ports:
       - "3000:3000"
     depends_on:
@@ -39,6 +42,9 @@ services:
       S3_PUBLIC_ENDPOINT: https://guidebook.six.my
       GUIDEBOOK_LLM_SYNTHESIS: "0"
       GEMINI_MODEL: gemini-3.8-flash
+      # Per-step AI control analysis off: quotas cannot serve it, so it only
+      # adds timeout latency. Curated plan highlights carry those steps.
+      SCAN_LLM_ANALYSIS: "off"
     depends_on:
       postgres:
         condition: service_healthy
