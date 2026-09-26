@@ -71,5 +71,7 @@ export async function signedArtifactUrl(key: string): Promise<string> {
       credentials: { accessKeyId: config.accessKeyId, secretAccessKey: config.secretAccessKey },
     });
   }
-  return getSignedUrl(publicSigningClient, new GetObjectCommand({ Bucket: target.bucket, Key: key }), { expiresIn: 3_600 });
+  // 7-day TTL (adopted): keeps downloaded .md exports working for a week;
+  // the snapshot API still refreshes URLs on every view regardless.
+  return getSignedUrl(publicSigningClient, new GetObjectCommand({ Bucket: target.bucket, Key: key }), { expiresIn: 604_800 });
 }

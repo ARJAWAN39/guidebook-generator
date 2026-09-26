@@ -56,6 +56,15 @@ const SITE_PRESETS = [
     prompt:
       "Generate a complete client operations manual for Grease Expert (gx.six.my), a services website on WordPress + Elementor + Astra. Walk through every workflow picture by picture, in click order: (1) log in at wp-admin and tour the dashboard, (2) hover the site name and click Visit Site to reach the live homepage, (3) click Edit with Elementor in the top toolbar and tour the full editor — widget library search, Content/Style/Advanced inspector, Structure navigator, responsive mobile check, and Update publishing, (4) manage Pages via All Pages and page document settings, (5) upload and organize Media with correct dimensions and alt text, (6) publish news and announcement posts, (7) edit header/footer navigation menus, (8) review customer form inquiries and export entries, (9) set SEO titles and meta descriptions, (10) purge LiteSpeed cache and verify changes in an incognito window, (11) recover from common mistakes with revision history and undo. Every step needs its annotated screenshot — no text-only steps.",
   },
+  {
+    name: "Earthen Chem",
+    url: "https://earthenchem.six.my/",
+    username: "admin@earthenchem",
+    password: "Q1YqTkNm$Oyoj",
+    icon: "🌿",
+    prompt:
+      "Generate a complete client operations manual for Earthen Chem (earthenchem.six.my), a product catalog website on WordPress + Elementor. Walk through every workflow picture by picture, in click order: (1) log in at wp-admin and tour the dashboard, (2) hover the site name and click Visit Site to reach the live homepage, (3) click Edit with Elementor in the top toolbar and tour the full editor — widget library search, Content/Style/Advanced inspector, Structure navigator, responsive mobile check, and Update publishing, (4) manage Pages via All Pages and page document settings, (5) upload and organize Media with correct dimensions and alt text, (6) manage product catalog records including specifications, images, and categories, (7) publish news posts, (8) edit header/footer navigation menus, (9) review customer form inquiries and export entries, (10) set SEO titles and meta descriptions, (11) purge cache and verify changes in an incognito window, (12) recover from common mistakes with revision history and undo. Every step needs its annotated screenshot — no text-only steps.",
+  },
 ];
 
 const ACTIVE_SCAN_KEY = "guidebook-active-scan";
