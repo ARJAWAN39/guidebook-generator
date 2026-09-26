@@ -9,6 +9,10 @@ services:
       REDIS_URL: redis://redis:6379
       S3_ENDPOINT: http://minio:9000
       S3_PUBLIC_ENDPOINT: https://guidebook.six.my
+      # Pinned here (not only in .env) so hand-edits of .env can never
+      # silently re-enable dead LLM paths or downgrade the model.
+      GUIDEBOOK_LLM_SYNTHESIS: "0"
+      GEMINI_MODEL: gemini-3.8-flash
     ports:
       - "3000:3000"
     depends_on:
@@ -33,6 +37,8 @@ services:
       REDIS_URL: redis://redis:6379
       S3_ENDPOINT: http://minio:9000
       S3_PUBLIC_ENDPOINT: https://guidebook.six.my
+      GUIDEBOOK_LLM_SYNTHESIS: "0"
+      GEMINI_MODEL: gemini-3.8-flash
     depends_on:
       postgres:
         condition: service_healthy

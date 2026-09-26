@@ -44,8 +44,8 @@ async function settlePage(page: Page) {
 
   if (isElementor) {
     try {
-      // 1. Wait for Elementor loading overlay to be hidden or removed (up to 12s)
-      await page.waitForSelector("#elementor-loading", { state: "hidden", timeout: 12_000 }).catch(() => undefined);
+      // 1. Wait for Elementor loading overlay to be hidden or removed (up to 18s)
+      await page.waitForSelector("#elementor-loading", { state: "hidden", timeout: 18_000 }).catch(() => undefined);
 
       // 2. Wait for Elementor panel and widgets or inspector controls to hydrate
       await page.waitForFunction(() => {
@@ -55,7 +55,7 @@ async function settlePage(page: Page) {
           document.querySelectorAll(".elementor-element-wrapper").length > 0 ||
           document.querySelectorAll(".elementor-tab-control, #elementor-controls, #elementor-panel-page-editor").length > 0;
         return loaderHidden && hasContent;
-      }, { timeout: 10_000 }).catch(() => undefined);
+      }, { timeout: 14_000 }).catch(() => undefined);
 
       // 3. Dismiss any template/library modal or welcome popup if present
       await page.locator(".elementor-templates-modal__header__close-button, .dialog-close-button, [aria-label*='close' i]").first().click({ timeout: 1500 }).catch(() => undefined);
@@ -65,8 +65,8 @@ async function settlePage(page: Page) {
       if (iframeElement) {
         const frame = await iframeElement.contentFrame();
         if (frame) {
-          await frame.waitForLoadState("domcontentloaded", { timeout: 8_000 }).catch(() => undefined);
-          await frame.waitForSelector("body.elementor-page, .elementor-element", { state: "attached", timeout: 8_000 }).catch(() => undefined);
+          await frame.waitForLoadState("domcontentloaded", { timeout: 10_000 }).catch(() => undefined);
+          await frame.waitForSelector("body.elementor-page, .elementor-element", { state: "attached", timeout: 10_000 }).catch(() => undefined);
         }
       }
 
