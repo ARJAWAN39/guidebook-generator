@@ -474,6 +474,39 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
         // otherwise the evidence check below rejects mid-hydration screens.
         await settlePage(page);
 
+        // Verify the navigation actually landed. A failed goto leaves the
+        // previous page showing, which then gets mis-excluded as a duplicate
+        // instead of reporting the real problem. Login steps are exempt
+        // (WordPress may legitimately bounce authenticated sessions), as are
+        // Elementor steps (single-page editor URL stays constant).
+        const landedPath = (() => { try { return new URL(page.url()).pathname.toLowerCase(); } catch { return ""; } })();
+        const targetPath = (() => { try { return new URL(targetNavUrl).pathname.toLowerCase(); } catch { return ""; } })();
+        const samePage = (a: string, b: string) =>
+          a === b || a.replace(/\/index\.php$/, "/") === b.replace(/\/index\.php$/, "/");
+        const isLoginStep = planStep.urlPath.includes("wp-login.php");
+        const isElementorUrl = targetNavUrl.includes("action=elementor") || page.url().includes("action=elementor");
+        if (landedPath && targetPath && !samePage(landedPath, targetPath) && !isLoginStep && !isElementorUrl) {
+          try {
+            await page.goto(targetNavUrl, { waitUntil: "domcontentloaded", timeout: 30_000 });
+          } catch {
+            await restoreAdminPageAfterScreenshot(page).catch(() => undefined);
+          }
+          await settlePage(page);
+          const relandedPath = (() => { try { return new URL(page.url()).pathname.toLowerCase(); } catch { return ""; } })();
+          if (!samePage(relandedPath, targetPath)) {
+            progress.skippedActions += 1;
+            await recordFinding({
+              scanId,
+              severity: "warning",
+              kind: "navigation_mismatch",
+              url: redactUrl(page.url()),
+              message: `${planStep.title}: browser never reached ${redactUrl(targetNavUrl)} (stuck at current page); step skipped instead of capturing the wrong screen.`,
+            });
+            await updateScan(scanId, { progress, detectedComponents: [...components] });
+            continue;
+          }
+        }
+
         if (planStep.action === "hover" && planStep.targetSelector) {
           try {
             const targetCount = await page.locator(planStep.targetSelector).count().catch(() => 0);
@@ -551,6 +584,11 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
           } catch {
             // non-fatal interactive enhancement
           }
+          // The prep clicks above can leave the editor mid-transition; let it
+          // settle again before evidence checks, or this step is wrongly
+          // excluded as "still loading" right after a good capture.
+          await page.waitForSelector("#elementor-loading", { state: "hidden", timeout: 8_000 }).catch(() => undefined);
+          await page.waitForTimeout(800);
         }
 
         const analysis = await analyzeScreen(page, origin);
