@@ -279,9 +279,9 @@ export async function injectVisualAnnotations(
         document.body.appendChild(box);
 
         // 2. Number-only badge placed OUTSIDE every highlighted box on the
-        // roomiest side (left, right, above, below), sliding along the edge
-        // until clear, so it never covers any control's own text. Falls back
-        // to the clamped corner only when fully boxed in.
+        // roomiest side (left, right, above, below), sliding both directions
+        // along the edge until clear, so it never covers any control's own
+        // text. Falls back to the clamped corner only when fully boxed in.
         // (Inline logic only here — named helpers inside evaluate callbacks
         // get __name-wrapped and throw in the browser.)
         const badgeSize = 30;
@@ -298,11 +298,12 @@ export async function injectVisualAnnotations(
           [Math.round(rect.left), Math.round(rect.top - badgeSize - gap), 1],
           [Math.round(rect.left), Math.round(rect.top + rect.height + gap), 1],
         ];
+        const slideOffsets: number[] = [0, 30, -30, 60, -60, 90, -90, 120, -120, 150, -150, 180, -180, 220, -220, 260];
         for (let bi2 = 0; bi2 < bases.length && badgeLeft < 0; bi2++) {
           const slideHorizontal = bases[bi2][2] === 1;
-          for (let step = 0; step < 6 && badgeLeft < 0; step++) {
-            const candLeft = slideHorizontal ? bases[bi2][0] + step * 40 : bases[bi2][0];
-            const candTop = slideHorizontal ? bases[bi2][1] : bases[bi2][1] + step * 40;
+          for (let si = 0; si < slideOffsets.length && badgeLeft < 0; si++) {
+            const candLeft = slideHorizontal ? bases[bi2][0] + slideOffsets[si] : bases[bi2][0];
+            const candTop = slideHorizontal ? bases[bi2][1] : bases[bi2][1] + slideOffsets[si];
             if (
               candLeft < margin ||
               candTop < margin ||
