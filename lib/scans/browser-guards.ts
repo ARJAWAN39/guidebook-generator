@@ -60,9 +60,31 @@ export async function installBrowserGuards(
     }
 
     const resourceType = request.resourceType();
-    // Fast-path static assets like fonts and media so they don't block navigation
-    if (resourceType === "font" || resourceType === "media") {
-      await route.continue();
+    // Fulfill web fonts and font CDNs with empty responses so document.fonts.ready resolves immediately (0ms) without stalling network timeouts
+    if (
+      resourceType === "font" ||
+      url.includes("fonts.gstatic.com") ||
+      url.includes("use.fontawesome.com")
+    ) {
+      await route.fulfill({
+        status: 200,
+        contentType: "font/woff2",
+        body: Buffer.from(""),
+      });
+      return;
+    }
+
+    if (url.includes("fonts.googleapis.com")) {
+      await route.fulfill({
+        status: 200,
+        contentType: "text/css",
+        body: "",
+      });
+      return;
+    }
+
+    if (resourceType === "media") {
+      await route.abort("blockedbyclient");
       return;
     }
 

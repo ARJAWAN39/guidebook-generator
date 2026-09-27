@@ -29,7 +29,7 @@ import { generateAutomationPlan, type AutomationPlan, type SiteDiscoveryContext 
 import { synthesizeGuidebook, synthesizeWithBlueprint, type ExecutedStep, type GuidebookOutput } from "../ai/synthesizer";
 import { detectWebsiteArchetype, ARCHETYPE_BLUEPRINTS } from "../ai/archetypes";
 import { clearVisualAnnotations, injectVisualAnnotations, restoreAdminPageAfterScreenshot } from "./visual-annotator";
-import { extractWordPressPageState, analyzeLiveScreenWithAi, type AiScreenControl } from "../ai/browser-agent";
+import { extractWordPressPageState, analyzeLiveScreenWithAi, type AiScreenControl, type PageInteractiveState } from "../ai/browser-agent";
 import { generateSystemUnderstanding, type InventoryEvidence, type PublicPageSignal, type SiteSystemUnderstanding } from "../ai/system-understanding";
 import { reviewEvidenceScreenshot } from "../ai/visual-review";
 import { reviewGuidebookQuality, type GuideQualityReport } from "../ai/quality-review";
@@ -114,7 +114,7 @@ async function pageHasInvalidEvidence(page: Page): Promise<string | undefined> {
         window.getComputedStyle(loader).visibility !== "hidden";
       const hasContent =
         document.querySelectorAll("#elementor-panel, .elementor-panel, .elementor-element, #elementor-preview-iframe, #elementor-controls, .elementor-tab-control, #elementor-panel-page-editor, .elementor-element-wrapper").length > 0;
-      if (isStillLoading || !hasContent) {
+      if (isStillLoading && !hasContent) {
         return "Elementor visual builder is still loading or widgets/controls have not rendered.";
       }
       return undefined;
@@ -277,7 +277,14 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
     // Launch Playwright Browser for DOM discovery & step execution
     const browser = await chromium.launch({
       headless: true,
-      args: [`--host-resolver-rules=${chromiumHostResolverRule(target.hostname, pinnedAddress)}`],
+      args: [
+        `--host-resolver-rules=${chromiumHostResolverRule(target.hostname, pinnedAddress)}`,
+        "--disable-remote-fonts",
+        "--disable-dev-shm-usage",
+        "--no-sandbox",
+        "--disable-setuid-sandbox",
+        "--disable-gpu",
+      ],
     });
 
     const context = await browser.newContext({
@@ -287,6 +294,27 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
       colorScheme: "light",
       locale: "en-US",
+    });
+
+    await context.addInitScript(() => {
+      try {
+        if (typeof window !== "undefined") {
+          Object.defineProperty(document, "fonts", {
+            value: {
+              ready: Promise.resolve(),
+              status: "loaded",
+              check: () => true,
+              load: () => Promise.resolve([]),
+              forEach: () => {},
+              addEventListener: () => {},
+              removeEventListener: () => {},
+            },
+            configurable: true,
+          });
+        }
+      } catch {
+        // ignore
+      }
     });
 
     await installBrowserGuards(context, {
@@ -349,25 +377,26 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
 
     let discoveredElementorUrl: string | undefined;
     try {
-      // 1. Check if public homepage has "Edit with Elementor" in top admin bar
-      await page.goto(record.site_url, { waitUntil: "domcontentloaded", timeout: 20_000 }).catch(() => null);
-      const gatePassInput = page.locator("input[name='hwsp_motech'], input[name='password_protected_pwd']").first();
-      if (await gatePassInput.isVisible({ timeout: 2000 }).catch(() => false)) {
-        await gatePassInput.fill("tms6");
-        await Promise.all([
-          page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 15_000 }),
-          page.locator("button[type='submit'], input[type='submit']").first().click(),
-        ]).catch(() => undefined);
+      // 1. Fast-path: Check WordPress REST API pages first (takes ~150ms)
+      if (apiDiscovery.postTypes) {
+        try {
+          const apiPagesUrl = new URL("wp-json/wp/v2/pages?per_page=10", auth.siteBaseUrl);
+          const pagesRes = await fetch(apiPagesUrl.toString(), { signal: AbortSignal.timeout(3000) });
+          if (pagesRes.ok) {
+            const pagesJson = (await pagesRes.json()) as Array<{ id: number; slug?: string }>;
+            const targetPage = pagesJson.find((p) => p.slug !== "sample-page" && p.slug !== "privacy-policy") || pagesJson[0];
+            if (targetPage?.id) {
+              discoveredElementorUrl = new URL(`post.php?post=${targetPage.id}&action=elementor`, auth.adminUrl).toString();
+            }
+          }
+        } catch {
+          // non-fatal
+        }
       }
-      discoveredElementorUrl = await page.evaluate(() => {
-        const topBarEl = document.querySelector("#wp-admin-bar-elementor_edit a") as HTMLAnchorElement | null;
-        if (topBarEl?.href && topBarEl.href.includes("action=elementor")) return topBarEl.href;
-        return undefined;
-      });
 
-      // 2. If not found on homepage, check edit.php?post_type=page strictly within table #the-list
+      // 2. If not found via REST API, check edit.php?post_type=page within table #the-list
       if (!discoveredElementorUrl) {
-        await page.goto(new URL("edit.php?post_type=page", auth.adminUrl).toString(), { waitUntil: "domcontentloaded", timeout: 20_000 }).catch(() => null);
+        await page.goto(new URL("edit.php?post_type=page", auth.adminUrl).toString(), { waitUntil: "domcontentloaded", timeout: 12_000 }).catch(() => null);
         discoveredElementorUrl = await page.evaluate(() => {
           const rows = document.querySelectorAll("#the-list tr");
           for (const row of Array.from(rows)) {
@@ -378,21 +407,14 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
         }).catch(() => undefined);
       }
 
-      // 3. If still not found, check WordPress REST API pages
-      if (!discoveredElementorUrl && apiDiscovery.postTypes) {
-        try {
-          const apiPagesUrl = new URL("wp-json/wp/v2/pages?per_page=10", auth.siteBaseUrl);
-          const pagesRes = await fetch(apiPagesUrl.toString(), { signal: AbortSignal.timeout(5000) });
-          if (pagesRes.ok) {
-            const pagesJson = (await pagesRes.json()) as Array<{ id: number; slug?: string }>;
-            const targetPage = pagesJson.find((p) => p.slug !== "sample-page") || pagesJson[0];
-            if (targetPage?.id) {
-              discoveredElementorUrl = new URL(`post.php?post=${targetPage.id}&action=elementor`, auth.adminUrl).toString();
-            }
-          }
-        } catch {
-          // non-fatal
-        }
+      // 3. Fallback: check public homepage admin bar
+      if (!discoveredElementorUrl) {
+        await page.goto(record.site_url, { waitUntil: "domcontentloaded", timeout: 12_000 }).catch(() => null);
+        discoveredElementorUrl = await page.evaluate(() => {
+          const topBarEl = document.querySelector("#wp-admin-bar-elementor_edit a") as HTMLAnchorElement | null;
+          if (topBarEl?.href && topBarEl.href.includes("action=elementor")) return topBarEl.href;
+          return undefined;
+        });
       }
     } catch {
       // non-fatal
@@ -534,8 +556,16 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
           }
         }
 
-        const analysis = await analyzeScreen(targetPage, origin);
-        const pageState = await extractWordPressPageState(targetPage);
+        let analysis: ScreenAnalysis;
+        let pageState: PageInteractiveState;
+        try {
+          analysis = await analyzeScreen(targetPage, origin);
+          pageState = await extractWordPressPageState(targetPage);
+        } catch {
+          await settlePage(targetPage);
+          analysis = await analyzeScreen(targetPage, origin);
+          pageState = await extractWordPressPageState(targetPage);
+        }
         analysis.components.forEach((item) => components.add(item));
 
         const invalidReason = await pageHasInvalidEvidence(targetPage);
@@ -729,11 +759,26 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
           }, planStep.targetSelector).catch(() => undefined);
         }
 
-        await targetPage.addStyleTag({
-          content: "* { font-display: swap !important; }",
+        await targetPage.evaluate(() => {
+          try {
+            if (document.fonts && document.fonts.status !== "loaded") {
+              Object.defineProperty(document, "fonts", {
+                value: {
+                  ready: Promise.resolve(),
+                  status: "loaded",
+                  check: () => true,
+                  load: () => Promise.resolve([]),
+                  forEach: () => {},
+                  addEventListener: () => {},
+                  removeEventListener: () => {},
+                },
+                configurable: true,
+              });
+            }
+          } catch {}
         }).catch(() => undefined);
 
-        let viewport: Buffer;
+        let viewport: Buffer | null = null;
         try {
           viewport = await targetPage.screenshot({
             type: "png",
@@ -741,16 +786,56 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
             animations: "disabled",
             mask: [piiMask],
             maskColor: "#64748b",
-            timeout: 3000,
+            timeout: 8000,
           });
         } catch {
-          // If screenshot times out (e.g. external font stall), capture with short fallback timeout
-          viewport = await targetPage.screenshot({
-            type: "png",
-            fullPage: false,
-            animations: "disabled",
-            timeout: 2500,
+          try {
+            viewport = await targetPage.screenshot({
+              type: "png",
+              fullPage: false,
+              animations: "disabled",
+              timeout: 6000,
+            });
+          } catch {
+            viewport = null;
+          }
+        }
+
+        if (!viewport) {
+          progress.skippedActions += 1;
+          await recordFinding({
+            scanId,
+            severity: "info",
+            kind: "screenshot_timeout",
+            url: redactUrl(targetPage.url()),
+            message: `${planStep.title}: Screenshot timed out due to page rendering delay.`,
           });
+          process.stdout.write(`[${tabName.toUpperCase()} Step ${stepNum}/${planSteps.length}] ${planStep.title} -> Screenshot timed out\n`);
+          await restoreAdminPageAfterScreenshot(targetPage).catch(() => undefined);
+          return {
+            step: planStep,
+            success: false,
+            pageTitle: await targetPage.title().catch(() => ""),
+            currentUrl: targetPage.url(),
+            evidenceQuality: "excluded",
+            exclusionReason: "Screenshot capture timed out",
+            evidence: {
+              buttons: pageState.buttons.map((button) => button.text),
+              headings: pageState.headings,
+              tableRows: pageState.tableRows,
+              tabs: pageState.tabs.map((tab) => tab.text),
+              screenType: analysis.screenType,
+              adapter: analysis.adapter,
+              customPostType: typeof analysis.metadata.customPostType === "string" ? analysis.metadata.customPostType : undefined,
+              productType: typeof analysis.metadata.productType === "string" ? analysis.metadata.productType : undefined,
+              visibleTextHints: [
+                ...(((analysis.metadata.fieldLabels as string[]) || [])),
+                ...pageState.buttons.map((button) => button.text),
+                ...pageState.headings,
+                ...pageState.tableRows,
+              ],
+            },
+          };
         }
 
         const visualReview = await reviewEvidenceScreenshot({
@@ -923,6 +1008,16 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
       });
 
       try {
+        // Pre-warm Elementor editor once so all visual steps execute on an already loaded DOM
+        if (discoveredElementorUrl) {
+          try {
+            await pageVisual.goto(discoveredElementorUrl, { waitUntil: "domcontentloaded", timeout: 18_000 });
+            await settlePage(pageVisual);
+          } catch {
+            // non-fatal
+          }
+        }
+
         const [coreResults, visualResults] = await Promise.all([
           executeBatch(page, coreQueue, "core"),
           executeBatch(pageVisual, visualQueue, "visual"),
@@ -977,8 +1072,9 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
       // Non-critical. Screenshot evidence is still usable.
     }
 
-    for (const item of collectedInventory.filter(isProductInventoryItem).slice(0, 3)) {
-      const signal = await inspectPublicPageSignal(page, item.publicUrl!);
+    const productTarget = collectedInventory.find(isProductInventoryItem);
+    if (productTarget?.publicUrl) {
+      const signal = await inspectPublicPageSignal(page, productTarget.publicUrl);
       if (signal) collectedPublicSignals.push(signal);
     }
 

@@ -2,6 +2,7 @@ services:
   web:
     build: .
     command: npm start
+    shm_size: '2gb'
     env_file: .env
     environment:
       DATABASE_URL: postgres://guidebook:guidebook@postgres:5432/guidebook
@@ -22,6 +23,7 @@ services:
   worker:
     build: .
     command: npm run worker
+    shm_size: '2gb'
     volumes:
       - .:/app
       - /app/node_modules
