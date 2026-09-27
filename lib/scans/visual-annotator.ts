@@ -279,10 +279,9 @@ export async function injectVisualAnnotations(
         document.body.appendChild(box);
 
         // 2. Number-only badge placed OUTSIDE every highlighted box on the
-        // roomiest side (left, right, above, below), sliding both directions
-        // along the edge until clear, so it never covers any control's own
-        // text and never leaves the viewport. Falls back to the clamped
-        // corner only when fully boxed in.
+        // roomiest side or corner, sliding until clear, so it never covers
+        // readable text and never leaves the viewport. Falls back to the
+        // clamped corner only when fully boxed in.
         // (Inline logic only here — named helpers inside evaluate callbacks
         // get __name-wrapped and throw in the browser.)
         const badgeSize = 30;
@@ -293,18 +292,26 @@ export async function injectVisualAnnotations(
         const vh = window.innerHeight;
         let badgeLeft = -1;
         let badgeTop = -1;
+        // [baseLeft, baseTop, slideMode]: 0 = slide vertically, 1 = slide
+        // horizontally, 2 = slide diagonally. Sides first (nearest the box),
+        // then corners, so the badge stays glued to its box when possible.
         const bases: Array<[number, number, number]> = [
           [Math.round(rect.left - badgeSize - gap), Math.round(rect.top), 0],
           [Math.round(rect.left + rect.width + gap), Math.round(rect.top), 0],
           [Math.round(rect.left), Math.round(rect.top - badgeSize - gap), 1],
           [Math.round(rect.left), Math.round(rect.top + rect.height + gap), 1],
+          [Math.round(rect.left - badgeSize - gap), Math.round(rect.top - badgeSize - gap), 2],
+          [Math.round(rect.left + rect.width + gap), Math.round(rect.top - badgeSize - gap), 2],
+          [Math.round(rect.left - badgeSize - gap), Math.round(rect.top + rect.height + gap), 2],
+          [Math.round(rect.left + rect.width + gap), Math.round(rect.top + rect.height + gap), 2],
         ];
-        const slideOffsets: number[] = [0, 30, -30, 60, -60, 90, -90, 120, -120, 150, -150, 180, -180, 220, -220, 260];
+        const slideOffsets: number[] = [0, 30, -30, 60, -60, 90, -90, 120, -120, 150, -150, 180, -180, 220, -220, 260, -260, 320, -320, 380];
         for (let bi2 = 0; bi2 < bases.length && badgeLeft < 0; bi2++) {
-          const slideHorizontal = bases[bi2][2] === 1;
+          const slideMode = bases[bi2][2];
           for (let si = 0; si < slideOffsets.length && badgeLeft < 0; si++) {
-            const candLeft = slideHorizontal ? bases[bi2][0] + slideOffsets[si] : bases[bi2][0];
-            const candTop = slideHorizontal ? bases[bi2][1] : bases[bi2][1] + slideOffsets[si];
+            const off = slideOffsets[si];
+            const candLeft = slideMode === 0 ? bases[bi2][0] : bases[bi2][0] + off;
+            const candTop = slideMode === 1 ? bases[bi2][1] : bases[bi2][1] + off;
             if (
               candLeft < margin ||
               candTop < margin ||
@@ -334,6 +341,38 @@ export async function injectVisualAnnotations(
                 candTop + badgeSize > pb.top
               ) {
                 blocked = true;
+              }
+            }
+            // Text awareness: never sit on readable text (headings, menu
+            // items, button labels). Five sample points across the badge must
+            // all land on text-free elements — center-only checks let the rim
+            // clip glyph edges. Our overlays are pointer-events:none so they
+            // never match.
+            if (!blocked) {
+              const spots: Array<[number, number]> = [
+                [candLeft + badgeSize / 2, candTop + badgeSize / 2],
+                [candLeft + 4, candTop + 4],
+                [candLeft + badgeSize - 4, candTop + 4],
+                [candLeft + 4, candTop + badgeSize - 4],
+                [candLeft + badgeSize - 4, candTop + badgeSize - 4],
+              ];
+              for (let ei = 0; ei < spots.length && !blocked; ei++) {
+                const hit = document.elementFromPoint(spots[ei][0], spots[ei][1]);
+                if (hit) {
+                  const tag = hit.tagName;
+                  if (/^(INPUT|TEXTAREA|SELECT|BUTTON|IMG|VIDEO|CANVAS|IFRAME)$/.test(tag)) {
+                    blocked = true;
+                  } else {
+                    const kids = hit.childNodes;
+                    for (let ni = 0; ni < kids.length; ni++) {
+                      const n = kids[ni] as Text;
+                      if (n.nodeType === 3 && n.textContent && n.textContent.replace(/\s+/g, "")) {
+                        blocked = true;
+                        break;
+                      }
+                    }
+                  }
+                }
               }
             }
             if (!blocked) {
