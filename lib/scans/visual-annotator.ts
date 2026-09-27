@@ -141,32 +141,46 @@ export async function injectVisualAnnotations(
 
       for (let selIdx = 0; selIdx < selectors.length; selIdx++) {
         const selector = selectors[selIdx];
+        // Dashboard essentials always resolve: WP markup varies by version,
+        // so try known aliases before giving up on sidebar/toolbar.
+        const selLow = selector.toLowerCase();
+        let trySelectors: string[] = [selector];
+        if (selLow.indexOf("adminmenu") !== -1) {
+          trySelectors = [selector, "#adminmenu", "#adminmenuwrap", "#adminmenumain"];
+        } else if (selLow.indexOf("wpadminbar") !== -1 || selLow.indexOf("wp-toolbar") !== -1 || selLow.indexOf("admin-toolbar") !== -1 || selLow.indexOf("top admin") !== -1) {
+          trySelectors = [selector, "#wpadminbar", "#wp-toolbar"];
+        }
         try {
-          const elements = document.querySelectorAll(selector);
-          for (let eIdx = 0; eIdx < elements.length; eIdx++) {
-            const htmlEl = elements[eIdx] as HTMLElement;
-            if (!htmlEl || disallowedTags.indexOf(htmlEl.tagName) !== -1 || disallowedIds.indexOf(htmlEl.id) !== -1) {
-              continue;
-            }
+          let matched = false;
+          for (let t = 0; t < trySelectors.length && !matched; t++) {
+            const elements = document.querySelectorAll(trySelectors[t]);
+            for (let eIdx = 0; eIdx < elements.length; eIdx++) {
+              const htmlEl = elements[eIdx] as HTMLElement;
+              if (!htmlEl || disallowedTags.indexOf(htmlEl.tagName) !== -1 || disallowedIds.indexOf(htmlEl.id) !== -1) {
+                continue;
+              }
 
-            const style = window.getComputedStyle(htmlEl);
-            if (style.display === "none" || style.visibility === "hidden" || style.opacity === "0") {
-              continue;
-            }
+              const style = window.getComputedStyle(htmlEl);
+              if (style.display === "none" || style.visibility === "hidden" || style.opacity === "0") {
+                continue;
+              }
 
-            const rect = htmlEl.getBoundingClientRect();
-            if (rect.width === 0 || rect.height === 0) {
-              continue;
-            }
+              const rect = htmlEl.getBoundingClientRect();
+              if (rect.width === 0 || rect.height === 0) {
+                continue;
+              }
 
-            // Exclude huge full-page wrappers unless specifically targeted (like elementor panel or canvas)
-            const isTargetedPanel = selector.indexOf("elementor") !== -1 || selector.indexOf("panel") !== -1 || selector.indexOf("iframe") !== -1;
-            if (!isTargetedPanel && rect.width > window.innerWidth * 0.75 && rect.height > window.innerHeight * 0.55) {
-              continue;
-            }
+              // Exclude huge full-page wrappers unless specifically targeted (like elementor panel or canvas).
+              // Dashboard sidebar + top toolbar are always intentional targets, never wrappers.
+              const isTargetedPanel = selector.indexOf("elementor") !== -1 || selector.indexOf("panel") !== -1 || selector.indexOf("iframe") !== -1 || selLow.indexOf("adminmenu") !== -1 || selLow.indexOf("wpadminbar") !== -1 || selLow.indexOf("wp-toolbar") !== -1 || selLow.indexOf("adminmenuwrap") !== -1;
+              if (!isTargetedPanel && rect.width > window.innerWidth * 0.75 && rect.height > window.innerHeight * 0.55) {
+                continue;
+              }
 
-            validEntries.push({ el: htmlEl, selectorIndex: selIdx });
-            break; // Keep first visible match per selector
+              validEntries.push({ el: htmlEl, selectorIndex: selIdx });
+              matched = true;
+              break; // Keep first visible match per selector
+            }
           }
         } catch {
           // Ignore invalid selector
