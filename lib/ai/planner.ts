@@ -60,7 +60,7 @@ async function generatePlanWithLlm(
   context: SiteDiscoveryContext
 ): Promise<AutomationPlan> {
   const compStr = (context.detectedComponents || []).join(" ").toLowerCase();
-  const isElementor = compStr.includes("elementor") || /elementor|visual builder|builder|tms/i.test(prompt);
+  const isElementor = compStr.includes("elementor") || /elementor|visual builder|builder/i.test(prompt);
   const elementorPath = context.elementorUrl || "post.php?post=133&action=elementor";
 
   const systemPrompt = `You are an expert WordPress Technical Writer and Playwright Automation Architect.
@@ -310,7 +310,7 @@ export function generateDeterministicPlan(
   const menuStr = (context.adminMenus || []).map((m) => `${m.title} ${m.url}`).join(" ").toLowerCase();
 
   const isWoo = compStr.includes("woocommerce") || ptList.includes("product") || menuStr.includes("product") || /product|shop|cart|store/i.test(prompt);
-  const isElementor = compStr.includes("elementor") || menuStr.includes("elementor") || /elementor|visual builder|builder|tms/i.test(prompt);
+  const isElementor = compStr.includes("elementor") || menuStr.includes("elementor") || /elementor|visual builder|builder/i.test(prompt);
 
   const ignoredPt = new Set([
     "post", "page", "attachment", "wp_block", "wp_template", "wp_template_part", "wp_navigation",

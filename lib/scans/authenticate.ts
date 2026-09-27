@@ -14,6 +14,11 @@ export interface AuthenticationResult {
   title: string;
 }
 
+// Last-resort password for the frontend protection gate (Hide My Site /
+// Password Protected) on the shared staging network, tried only when the
+// configured gate password cannot be extracted and the scan credentials fail.
+const STAGING_GATE_FALLBACK = "tms6";
+
 async function isAuthenticatedAdmin(page: Page) {
   const title = (await page.title().catch(() => "")) || "";
   if (/503 service unavailable|502 bad gateway|504 gateway timeout|error establishing a database connection/i.test(title)) {
@@ -38,7 +43,14 @@ export async function authenticateWordPress(
 ): Promise<AuthenticationResult> {
   const browser = await chromium.launch({
     headless: true,
-    args: [`--host-resolver-rules=${chromiumHostResolverRule(target.hostname, pinnedAddress)}`],
+    args: [
+      `--host-resolver-rules=${chromiumHostResolverRule(target.hostname, pinnedAddress)}`,
+      "--disable-remote-fonts",
+      "--disable-dev-shm-usage",
+      "--no-sandbox",
+      "--disable-setuid-sandbox",
+      "--disable-gpu",
+    ],
   });
   const base = wordpressBaseUrl(target);
   const adminUrl = new URL("wp-admin/", base).toString();
@@ -136,13 +148,10 @@ export async function authenticateWordPress(
           // non-fatal
         }
 
-        // Attempt 2: Fallback to site-specific gate key or credentials password
+        // Attempt 2: Fallback to the scan credentials password, then the
+        // shared staging gate key used across the six.my test network.
         if (!gatePassword) {
-          if (authenticatedBase.hostname.includes("tmsplus") || authenticatedBase.hostname.includes("six.my")) {
-            gatePassword = "tms6";
-          } else {
-            gatePassword = credentials.password || "tms6";
-          }
+          gatePassword = credentials.password || "";
         }
 
         if (gatePassword) {
@@ -152,10 +161,11 @@ export async function authenticateWordPress(
             page.locator("button[type='submit'], input[type='submit']").first().click(),
           ]).catch(() => undefined);
 
-          // Retry fallback with tms6 if still gated
+          // Retry with the shared staging gate key if still gated and the
+          // credentials password did not open it.
           const stillGated = await page.locator("input[name='hwsp_motech']").first().isVisible({ timeout: 2000 }).catch(() => false);
-          if (stillGated && gatePassword !== "tms6") {
-            await page.locator("input[name='hwsp_motech']").first().fill("tms6");
+          if (stillGated && gatePassword !== STAGING_GATE_FALLBACK) {
+            await page.locator("input[name='hwsp_motech']").first().fill(STAGING_GATE_FALLBACK);
             await Promise.all([
               page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 15_000 }),
               page.locator("button[type='submit'], input[type='submit']").first().click(),
