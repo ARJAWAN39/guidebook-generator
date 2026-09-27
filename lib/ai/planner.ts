@@ -13,6 +13,13 @@ export interface PlanStep {
   labels?: string[]; // E.g. ["Add New", "Search & Filter", "Records Table"]
   figureCaption: string;
   calloutNote?: string;
+  /**
+   * When true, the runner uses this step's own highlightSelectors/labels
+   * instead of AI-guessed controls — for screens where the curated targets
+   * (e.g. dashboard sidebar + toolbar) matter more than whatever the AI
+   * happens to notice.
+   */
+  preferPlanHighlights?: boolean;
 }
 
 export interface AutomationPlan {
@@ -530,6 +537,7 @@ export function generateDeterministicPlan(
         labels: ["Navigation Sidebar", "Top Admin Toolbar"],
         figureCaption: `Figure ${stepIndex - 1} — WordPress Admin Dashboard and Left Navigation`,
         calloutNote: "Ignore update badges and promotional notices during routine updates.",
+        preferPlanHighlights: true,
       },
     ],
   });

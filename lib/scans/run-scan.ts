@@ -575,7 +575,7 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
           planStep.action === "hover" ||
           planStep.action === "click" ||
           planStep.action === "expand_tab" ||
-          /elementor|admin bar|tms plus|toolbar|edit with/i.test(planStep.title);
+          /elementor|admin bar|site name|toolbar|edit with/i.test(planStep.title);
         const duplicateReason = !isExemptFromDeduplication && capturedScreenSignatures.has(analysis.signature)
           ? "This screen already has a captured representative screenshot."
           : undefined;
@@ -617,9 +617,11 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
           };
         }
 
-        // Fast-path: Check if planStep selectors already exist and are visible in DOM (bypasses redundant LLM calls)
+        // Fast-path: Check if planStep selectors already exist and are visible in DOM (bypasses redundant LLM calls).
+        // Steps with preferPlanHighlights (e.g. dashboard) always keep their
+        // curated targets and never defer to AI-guessed controls.
         let aiScreenResult = null;
-        if (!isElementorStep) {
+        if (!isElementorStep && !planStep.preferPlanHighlights) {
           const hasExistingValidSelectors = await targetPage.evaluate((selectors) => {
             if (!selectors || selectors.length === 0) return false;
             return selectors.some((sel) => {
@@ -640,12 +642,12 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
           }
         }
 
-        const aiCandidateSelectors = isElementorStep
+        const aiCandidateSelectors = (isElementorStep || planStep.preferPlanHighlights)
           ? planStep.highlightSelectors
           : (aiScreenResult?.controls && aiScreenResult.controls.length > 0)
             ? aiScreenResult.controls.map((c) => c.selector)
             : planStep.highlightSelectors;
-        const aiCandidateLabels = isElementorStep
+        const aiCandidateLabels = (isElementorStep || planStep.preferPlanHighlights)
           ? planStep.labels
           : (aiScreenResult?.controls && aiScreenResult.controls.length > 0)
             ? aiScreenResult.controls.map((c) => c.label)
