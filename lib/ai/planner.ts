@@ -84,7 +84,7 @@ SAFETY RULES:
 - NEVER delete, publish, change settings, or submit live form data.
 - Use realistic admin paths relative to wp-admin (e.g. "edit.php?post_type=product", "post-new.php?post_type=product", "upload.php", "edit.php?post_type=page").
 - FRONTEND REQUIREMENT: You MUST include these two steps exactly as specified (they teach clients how to reach the visual builder from the live site and back every Section 6 of the handbook):
-  * Title "WordPress Admin Bar — Site Name & Visit Site Shortcut", instruction mentioning hovering the site title [Site Name] in the top black admin toolbar and clicking [Visit Site Shortcut], urlPath "index.php", action "hover", targetSelector "#wp-admin-bar-site-name", highlightSelectors ["#wp-admin-bar-site-name", "#wp-admin-bar-view-site", "#wpadminbar"], labels ["Site Name", "Visit Site Shortcut"].
+  * Title "WordPress Admin Bar — Site Name & Visit Site Shortcut", instruction mentioning hovering the site title [Site Name] in the top black admin toolbar and clicking [Visit Site Shortcut], urlPath "index.php", action "hover", targetSelector "#wp-admin-bar-site-name", highlightSelectors ["#wp-admin-bar-site-name", "#wp-admin-bar-view-site"], labels ["Site Name", "Visit Site Shortcut"].
   * Title "Live Public Website — Edit with Elementor Action Shortcut", instruction mentioning clicking the Edit with Elementor link [Edit with Elementor] in the top black toolbar while viewing the live public website, urlPath "${context.siteUrl}", action "hover", targetSelector "[id^=\"wp-admin-bar-elementor_edit\"]", highlightSelectors ["[id^=\"wp-admin-bar-elementor_edit\"]", "#wp-admin-bar-elementor_edit", "#wpadminbar"], labels ["Edit with Elementor", "Header & Footer Shortcuts"]. The frontend menu item id varies per page (elementor_edit_page, elementor_edit_doc_<id>), so the prefix selector is required.
 ${isElementor ? `- ELEMENTOR REQUIREMENT: When Elementor is present or requested, you MUST include visual editor steps using urlPath "${elementorPath}" with titles covering:
   * "Elementor Full Visual Workspace Anatomy" (highlight: ["#elementor-panel, .elementor-panel", "#elementor-preview-responsive-wrapper, #elementor-preview-iframe"], labels: ["Widget Library & Tool Panel", "Live Visual Canvas"])
@@ -271,7 +271,7 @@ export function ensureFrontendSteps(
       urlPath: "index.php",
       action: "hover",
       targetSelector: "#wp-admin-bar-site-name",
-      highlightSelectors: ["#wp-admin-bar-site-name", "#wp-admin-bar-view-site", "#wpadminbar"],
+      highlightSelectors: ["#wp-admin-bar-site-name", "#wp-admin-bar-view-site"],
       labels: ["Site Name", "Visit Site Shortcut"],
       figureCaption: "Figure — WordPress Admin Bar — Site Name & Visit Site Shortcut",
       calloutNote: "Hover over the site title in the top admin bar to open the quick shortcut to your live public website.",
@@ -355,7 +355,7 @@ export function generateDeterministicPlan(
       urlPath: "index.php",
       action: "hover",
       targetSelector: "#wp-admin-bar-site-name",
-      highlightSelectors: ["#wp-admin-bar-site-name", "#wp-admin-bar-view-site", "#wpadminbar"],
+      highlightSelectors: ["#wp-admin-bar-site-name", "#wp-admin-bar-view-site"],
       labels: ["Site Name", "Visit Site Shortcut"],
       figureCaption: `Figure ${stepIndex - 1} — WordPress Admin Bar — Site Name & Visit Site Shortcut`,
       calloutNote: "Hover over the site title in the top admin bar to open the quick shortcut to your live public website.",
