@@ -161,3 +161,27 @@ describe("Section 3 entry-path screenshots", () => {
     }
   });
 });
+
+describe("Section 2 control-room screenshot", () => {
+  it("shows sidebar + top bar in one dashboard figure, never a reused capture", () => {
+    const plan = generateDeterministicPlan("Elementor guide", context);
+    const planSteps = plan.sections.flatMap((s) => s.steps);
+    const dashboard = planSteps.find((s) => s.title === "Main WordPress Dashboard Overview");
+    expect(dashboard).toBeDefined();
+    // Curated targets pinned: runner must not swap in AI-guessed controls.
+    expect(dashboard?.preferPlanHighlights).toBe(true);
+    expect(dashboard?.highlightSelectors).toContain("#adminmenu");
+    expect(dashboard?.highlightSelectors).toContain("#wpadminbar");
+    const executed = executedFor(planSteps);
+    const guidebook = synthesizeWithTemplate(plan, executed, context);
+
+    const sec2b = sectionRange(
+      guidebook.markdown,
+      "### Understanding the WordPress Control Room Layout",
+      "## 3.",
+    );
+    const dashIdx = planSteps.indexOf(dashboard!);
+    expect(sec2b).toContain("![Figure");
+    expect(sec2b).toContain(`step-${dashIdx + 1}.png`);
+  });
+});
