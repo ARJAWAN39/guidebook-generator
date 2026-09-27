@@ -185,3 +185,37 @@ describe("Section 2 control-room screenshot", () => {
     expect(sec2b).toContain(`step-${dashIdx + 1}.png`);
   });
 });
+
+describe("Dashboard pin across plan sources", () => {
+  it("pins an LLM-renamed dashboard step to sidebar + top bar only", async () => {
+    const { pinDashboardHighlights } = await import("./planner");
+    const llmStyle = {
+      id: "step-9",
+      stepNumber: 9,
+      sectionTitle: "Dashboard Overview",
+      title: "Dashboard Overview",
+      instruction: "Tour the dashboard.",
+      urlPath: "index.php",
+      action: "navigate" as const,
+      highlightSelectors: ["#save_draft", "#dashboard-widgets"],
+      labels: ["Save Draft", "Widgets"],
+      figureCaption: "Figure 9 — Dashboard Overview",
+    };
+    const visitSite = {
+      ...llmStyle,
+      id: "step-2",
+      title: "WordPress Admin Bar — Site Name & Visit Site Shortcut",
+      targetSelector: "#wp-admin-bar-site-name",
+      highlightSelectors: ["#wp-admin-bar-site-name", "#wp-admin-bar-view-site"],
+      labels: ["Site Name", "Visit Site Shortcut"],
+    };
+    const out = pinDashboardHighlights([visitSite, llmStyle]);
+    // Visit-Site hover untouched.
+    expect(out[0].highlightSelectors).toContain("#wp-admin-bar-site-name");
+    expect(out[0].preferPlanHighlights).toBeUndefined();
+    // Dashboard forced to curated targets: no Save Draft.
+    expect(out[1].highlightSelectors).toEqual(["#adminmenu", "#wpadminbar"]);
+    expect(out[1].labels).toEqual(["Navigation Sidebar", "Top Admin Toolbar"]);
+    expect(out[1].preferPlanHighlights).toBe(true);
+  });
+});

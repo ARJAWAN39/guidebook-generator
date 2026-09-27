@@ -213,13 +213,20 @@ function sanitizePlan(plan: AutomationPlan, context: SiteDiscoveryContext): Auto
         labels,
         figureCaption: st.figureCaption || `Figure ${stepIndex - 1} — ${st.title}`,
         calloutNote: st.calloutNote,
+        preferPlanHighlights: st.preferPlanHighlights,
       };
     });
+
+    // Pin the dashboard overview to its curated targets no matter what the
+    // LLM named or highlighted: sidebar + top bar only, never AI guesses
+    // like Save Draft. Skips the Visit-Site and cache hover steps that share
+    // index.php but target specific admin-bar menus.
+    const pinnedSteps = pinDashboardHighlights(steps);
 
     return {
       title: sec.title || `Section ${secIdx + 1}`,
       description: sec.description || "",
-      steps,
+      steps: pinnedSteps,
     };
   });
 
@@ -230,6 +237,32 @@ function sanitizePlan(plan: AutomationPlan, context: SiteDiscoveryContext): Auto
     targetAudience: plan.targetAudience || "Client content managers",
     sections: ensureFrontendSteps(sections, context),
   };
+}
+
+/**
+ * Pins any dashboard-overview step (whatever the LLM named it) to the
+ * curated sidebar + top-bar targets. Exported for tests. Skips the
+ * Visit-Site and cache hover steps that share index.php but target
+ * specific admin-bar menus.
+ */
+export function pinDashboardHighlights(
+  steps: PlanStep[],
+): PlanStep[] {
+  return steps.map((st) => {
+    const text = `${st.title} ${st.sectionTitle}`;
+    const isDashboardView =
+      st.urlPath === "index.php" &&
+      /dashboard/i.test(text) &&
+      !/visit site|view site|cache|purge|elementor/i.test(text) &&
+      !(st.targetSelector || "").includes("wp-admin-bar-");
+    if (!isDashboardView) return st;
+    return {
+      ...st,
+      highlightSelectors: ["#adminmenu", "#wpadminbar"],
+      labels: ["Navigation Sidebar", "Top Admin Toolbar"],
+      preferPlanHighlights: true,
+    };
+  });
 }
 
 /**
