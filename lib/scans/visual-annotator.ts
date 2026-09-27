@@ -305,19 +305,33 @@ export async function injectVisualAnnotations(
           [Math.round(rect.left - badgeSize - gap), Math.round(rect.top + rect.height + gap), 2],
           [Math.round(rect.left + rect.width + gap), Math.round(rect.top + rect.height + gap), 2],
         ];
-        const slideOffsets: number[] = [0, 30, -30, 60, -60, 90, -90, 120, -120, 150, -150, 180, -180, 220, -220, 260, -260, 320, -320, 380];
-        for (let bi2 = 0; bi2 < bases.length && badgeLeft < 0; bi2++) {
-          const slideMode = bases[bi2][2];
-          for (let si = 0; si < slideOffsets.length && badgeLeft < 0; si++) {
-            const off = slideOffsets[si];
-            const candLeft = slideMode === 0 ? bases[bi2][0] : bases[bi2][0] + off;
-            const candTop = slideMode === 1 ? bases[bi2][1] : bases[bi2][1] + off;
+        // Keep badge glued to its box (max ~36px slide, ~40px detach).
+        // Larger drifts detach the number from its red box (e.g. admin-bar
+        // badge ending up hundreds of px down the page), which is worse
+        // than a tight corner overlap. Two passes: strict 5-point text
+        // check first, then lenient center-only check. Near beats far.
+        const slideOffsets: number[] = [0, 12, -12, 24, -24, 36, -36];
+        const maxDetach = 40;
+        for (let pass = 0; pass < 2 && badgeLeft < 0; pass++) {
+          const strict = pass === 0;
+          for (let bi2 = 0; bi2 < bases.length && badgeLeft < 0; bi2++) {
+            const slideMode = bases[bi2][2];
+            for (let si = 0; si < slideOffsets.length && badgeLeft < 0; si++) {
+              const off = slideOffsets[si];
+              const candLeft = slideMode === 0 ? bases[bi2][0] : bases[bi2][0] + off;
+              const candTop = slideMode === 1 ? bases[bi2][1] : bases[bi2][1] + off;
             if (
               candLeft < margin ||
               candTop < margin ||
               candLeft + badgeSize > vw - margin ||
               candTop + badgeSize > vh - margin
             ) {
+              continue;
+            }
+            // Proximity guard: reject candidates detached from their own box.
+            const dx = Math.max(rect.left - (candLeft + badgeSize), candLeft - (rect.left + rect.width), 0);
+            const dy = Math.max(rect.top - (candTop + badgeSize), candTop - (rect.top + rect.height), 0);
+            if (dx > maxDetach || dy > maxDetach || Math.sqrt(dx * dx + dy * dy) > maxDetach) {
               continue;
             }
             let blocked = false;
@@ -343,19 +357,20 @@ export async function injectVisualAnnotations(
                 blocked = true;
               }
             }
-            // Text awareness: never sit on readable text (headings, menu
-            // items, button labels). Five sample points across the badge must
-            // all land on text-free elements — center-only checks let the rim
-            // clip glyph edges. Our overlays are pointer-events:none so they
-            // never match.
+            // Text awareness: strict pass needs all five sample points
+            // across the badge on text-free elements; lenient pass needs
+            // only the center clear (rim may touch a glyph edge). Our
+            // overlays are pointer-events:none so they never match.
             if (!blocked) {
-              const spots: Array<[number, number]> = [
-                [candLeft + badgeSize / 2, candTop + badgeSize / 2],
-                [candLeft + 4, candTop + 4],
-                [candLeft + badgeSize - 4, candTop + 4],
-                [candLeft + 4, candTop + badgeSize - 4],
-                [candLeft + badgeSize - 4, candTop + badgeSize - 4],
-              ];
+              const spots: Array<[number, number]> = strict
+                ? [
+                    [candLeft + badgeSize / 2, candTop + badgeSize / 2],
+                    [candLeft + 4, candTop + 4],
+                    [candLeft + badgeSize - 4, candTop + 4],
+                    [candLeft + 4, candTop + badgeSize - 4],
+                    [candLeft + badgeSize - 4, candTop + badgeSize - 4],
+                  ]
+                : [[candLeft + badgeSize / 2, candTop + badgeSize / 2]];
               for (let ei = 0; ei < spots.length && !blocked; ei++) {
                 const hit = document.elementFromPoint(spots[ei][0], spots[ei][1]);
                 if (hit) {
@@ -378,6 +393,7 @@ export async function injectVisualAnnotations(
             if (!blocked) {
               badgeLeft = candLeft;
               badgeTop = candTop;
+            }
             }
           }
         }
