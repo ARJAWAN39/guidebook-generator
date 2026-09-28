@@ -74,3 +74,37 @@ export const dashboardSection: SectionModule = {
     return steps.find((s) => !usedIds.has(s.step.id) && isDashboardIdentity(s.step));
   },
 };
+
+export interface ControlRoomRenderArgs {
+  cleanUrl: string;
+  stepLogin?: ExecutedStep;
+  stepDashboard?: ExecutedStep;
+  renderScreenshot: (step?: ExecutedStep, captionTitle?: string) => string;
+}
+
+/**
+ * Renders guidebook section 2 (System Access & WordPress Control Room),
+ * including Figure 2. The synthesizer calls this instead of inlining the
+ * markdown — all Figure 2 content lives in the dashboard section file.
+ */
+export function renderControlRoomSection(args: ControlRoomRenderArgs): string {
+  const { cleanUrl, stepLogin, stepDashboard, renderScreenshot } = args;
+  let md = `## 2. System Access & WordPress Control Room\n\n`;
+  md += `### How to Log In Safely\n`;
+  if (stepLogin) {
+    md += renderScreenshot(stepLogin, "WordPress Administrator Login Gateway");
+  } else {
+    md += `1. Open your web browser and navigate to: [\`${cleanUrl}/wp-admin/\`](${cleanUrl}/wp-admin/).\n`;
+    md += `2. Enter your assigned username or email address in the **Username or Email Address** field.\n`;
+    md += `3. Enter your password in the **Password** field.\n`;
+    md += `4. Click the blue **Log In** button.\n`;
+    md += `5. When you finish your editing session, hover over your name in the top-right corner and click **Log Out**.\n\n`;
+  }
+
+  // 2b. Dashboard overview (merged into section 2)
+  md += `### Understanding the WordPress Control Room Layout\n`;
+  if (stepDashboard) {
+    md += renderScreenshot(stepDashboard, "WordPress Admin Dashboard and Navigation Sidebar");
+  }
+  return md;
+}

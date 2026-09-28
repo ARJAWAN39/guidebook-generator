@@ -4,7 +4,7 @@ import { detectWebsiteArchetype, ARCHETYPE_BLUEPRINTS } from "./archetypes";
 import type { SiteSystemUnderstanding } from "./system-understanding";
 import type { VisualReview } from "./visual-review";
 import type { GuideQualityReport } from "./quality-review";
-import { dashboardSection } from "../sections/dashboard";
+import { dashboardSection, renderControlRoomSection } from "../sections/dashboard";
 import { findSectionExecuted, frontendEntryMatchers } from "../sections/frontend-entry";
 
 export interface ExecutedStep {
@@ -1387,24 +1387,8 @@ function synthesizeBeginnerGuidebook(
   md += `| **Elementor** | The visual drag-and-drop page builder used to edit all pages on this website. |\n`;
   md += `| **Trash** | The temporary holding bin for deleted items (similar to the Recycle Bin on your computer). |\n\n`;
 
-  // 2. System Access
-  md += `## 2. System Access & WordPress Control Room\n\n`;
-  md += `### How to Log In Safely\n`;
-  if (stepLogin) {
-    md += renderScreenshot(stepLogin, "WordPress Administrator Login Gateway");
-  } else {
-    md += `1. Open your web browser and navigate to: [\`${cleanUrl}/wp-admin/\`](${cleanUrl}/wp-admin/).\n`;
-    md += `2. Enter your assigned username or email address in the **Username or Email Address** field.\n`;
-    md += `3. Enter your password in the **Password** field.\n`;
-    md += `4. Click the blue **Log In** button.\n`;
-    md += `5. When you finish your editing session, hover over your name in the top-right corner and click **Log Out**.\n\n`;
-  }
-
-  // 2b. Dashboard overview (merged into section 2)
-  md += `### Understanding the WordPress Control Room Layout\n`;
-  if (stepDashboard) {
-    md += renderScreenshot(stepDashboard, "WordPress Admin Dashboard and Navigation Sidebar");
-  }
+  // 2. System Access — rendered by the dashboard section file.
+  md += renderControlRoomSection({ cleanUrl, stepLogin, stepDashboard, renderScreenshot });
 
   // 3. Elementor Visual Builder — Entry Methods
   md += `## 3. Elementor Visual Builder: What It Is & Two Entry Methods\n\n`;
