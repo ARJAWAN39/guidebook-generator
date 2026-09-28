@@ -6,6 +6,8 @@ import {
   findSectionExecuted,
 } from "./frontend-entry";
 import { SECTION_REGISTRY, sectionIdForPlanStep } from "./registry";
+import { guidebookSectionScope, generateDeterministicPlan } from "../ai/planner";
+import { synthesizeGuidebook } from "../ai/synthesizer";
 import type { PlanStep } from "../ai/planner";
 import type { ExecutedStep } from "../ai/synthesizer";
 
@@ -98,5 +100,32 @@ describe("section registry", () => {
       SECTION_REGISTRY.map((m) => m.id).sort(),
     ).toEqual(["dashboard", "frontend-entry"]);
     expect(frontendEntrySection.buildSteps({ siteUrl: "https://s", adminUrl: "https://s/wp-admin/", adminMenus: [], detectedComponents: ["elementor"], postTypes: [] }, 1).steps).toHaveLength(3);
+  });
+
+  it("welcome scope emits an empty capture plan and a Section-1-only guidebook", async () => {
+    const prev = process.env.GUIDEBOOK_SECTION_SCOPE;
+    process.env.GUIDEBOOK_SECTION_SCOPE = "welcome";
+    try {
+      expect(guidebookSectionScope()).toBe("welcome");
+      const ctx = {
+        siteUrl: "https://scope.test",
+        adminUrl: "https://scope.test/wp-admin/",
+        adminMenus: [],
+        detectedComponents: [],
+        postTypes: [],
+      };
+      const plan = generateDeterministicPlan("test", ctx);
+      expect(plan.sections).toEqual([]);
+      const book = await synthesizeGuidebook(plan, [], ctx);
+      expect(book.markdown).toContain("DO NOT TOUCH");
+      expect(book.markdown).toContain("8 Golden Rules");
+      expect(book.markdown).not.toContain("Understanding the WordPress Control Room Layout");
+      expect(book.markdown).not.toContain("## 2. System Access");
+      expect(book.markdown).not.toContain("## 3. Elementor");
+      expect(book.sections).toHaveLength(1);
+    } finally {
+      if (prev === undefined) delete process.env.GUIDEBOOK_SECTION_SCOPE;
+      else process.env.GUIDEBOOK_SECTION_SCOPE = prev;
+    }
   });
 });

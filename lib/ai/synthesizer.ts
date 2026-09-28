@@ -1,5 +1,6 @@
 import { callLlm, detectLlmConfig } from "./provider";
 import type { AutomationPlan, PlanStep, SiteDiscoveryContext } from "./planner";
+import { guidebookSectionScope } from "./planner";
 import { detectWebsiteArchetype, ARCHETYPE_BLUEPRINTS } from "./archetypes";
 import type { SiteSystemUnderstanding } from "./system-understanding";
 import type { VisualReview } from "./visual-review";
@@ -73,7 +74,8 @@ export async function synthesizeGuidebook(
   const blueprint = ARCHETYPE_BLUEPRINTS[archetypeKey];
 
   const llmConfig = detectLlmConfig();
-  if (llmConfig && llmConfig.apiKey) {
+  // Section-by-section mode renders Section 1 deterministically, never via LLM.
+  if (llmConfig && llmConfig.apiKey && guidebookSectionScope() === "all") {
     try {
       return await synthesizeWithLlm(plan, executedSteps, context, blueprint, understanding);
     } catch (err) {
@@ -1320,24 +1322,28 @@ function synthesizeBeginnerGuidebook(
   md += `## Table of Contents\n\n`;
   md += `**Part I — Getting Started & Safety**\n\n`;
   md += `- [1. Welcome, Purpose & The "DO NOT TOUCH" Red List Matrix](#1-welcome)\n`;
-  md += `- [2. System Access & WordPress Control Room](#2-access)\n`;
-  md += `\n**Part II — Elementor Visual Builder Masterclass**\n\n`;
-  md += `- [3. Elementor Visual Builder: Entry Methods](#3-elementor-entry)\n`;
-  md += `- [4. Anatomy of the Elementor Workspace](#4-elementor-anatomy)\n`;
-  md += `- [5. Practical Editing: Text, Headings & Buttons](#5-text-editing)\n`;
-  md += `- [6. Practical Editing: Images, Banners & Media](#6-image-editing)\n`;
-  md += `- [7. Structure & Navigator: Organizing Sections](#7-navigator)\n`;
-  md += `- [8. Responsive Design: Mobile & Tablet Verification](#8-responsive)\n`;
-  md += `- [9. Safe Recovery & Publishing: History, Undo & Update](#9-publishing)\n`;
-  md += `\n**Part III — Content & Inquiry Management**\n\n`;
-  md += `- [10. Managing Pages & Document Settings](#10-pages)\n`;
-  md += `- [11. Media Library Management & Upload Best Practices](#11-media)\n`;
-  md += `- [12. Customer Inquiries & Dynamic Content](#12-inquiries)\n`;
-  md += `- [13. Site Navigation & Menus](#13-menus)\n`;
-  md += `\n**Part IV — Publishing & Emergency Recovery**\n\n`;
-  md += `- [14. Publishing Verification Routine & Cache Purge](#14-cache)\n`;
-  md += `- [15. Emergency Troubleshooting & Agency Support Contacts](#15-support)
+  // Section-by-section mode: TOC lists only Section 1; the rest is
+  // commented out until each section is built and verified in turn.
+  if (guidebookSectionScope() !== "welcome") {
+    md += `- [2. System Access & WordPress Control Room](#2-access)\n`;
+    md += `\n**Part II — Elementor Visual Builder Masterclass**\n\n`;
+    md += `- [3. Elementor Visual Builder: Entry Methods](#3-elementor-entry)\n`;
+    md += `- [4. Anatomy of the Elementor Workspace](#4-elementor-anatomy)\n`;
+    md += `- [5. Practical Editing: Text, Headings & Buttons](#5-text-editing)\n`;
+    md += `- [6. Practical Editing: Images, Banners & Media](#6-image-editing)\n`;
+    md += `- [7. Structure & Navigator: Organizing Sections](#7-navigator)\n`;
+    md += `- [8. Responsive Design: Mobile & Tablet Verification](#8-responsive)\n`;
+    md += `- [9. Safe Recovery & Publishing: History, Undo & Update](#9-publishing)\n`;
+    md += `\n**Part III — Content & Inquiry Management**\n\n`;
+    md += `- [10. Managing Pages & Document Settings](#10-pages)\n`;
+    md += `- [11. Media Library Management & Upload Best Practices](#11-media)\n`;
+    md += `- [12. Customer Inquiries & Dynamic Content](#12-inquiries)\n`;
+    md += `- [13. Site Navigation & Menus](#13-menus)\n`;
+    md += `\n**Part IV — Publishing & Emergency Recovery**\n\n`;
+    md += `- [14. Publishing Verification Routine & Cache Purge](#14-cache)\n`;
+    md += `- [15. Emergency Troubleshooting & Agency Support Contacts](#15-support)
 - [Appendix: Additional Step-by-Step Captures](#appendix-additional-step-by-step-captures)\n`;
+  }
   md += `\n---\n\n`;
 
   // 1. Welcome & Safety
@@ -1386,6 +1392,22 @@ function synthesizeBeginnerGuidebook(
   md += `| **Publish / Update** | The button that permanently saves your changes and makes them visible to the public. |\n`;
   md += `| **Elementor** | The visual drag-and-drop page builder used to edit all pages on this website. |\n`;
   md += `| **Trash** | The temporary holding bin for deleted items (similar to the Recycle Bin on your computer). |\n\n`;
+
+  // Section-by-section mode: Section 1 ends here. Remaining sections stay
+  // commented out until each is built and verified in turn.
+  if (guidebookSectionScope() === "welcome") {
+    return {
+      title: `Website Operations Handbook for ${domain} — Section 1`,
+      summary: `Section 1 only: welcome, purpose, DO NOT TOUCH red list, golden rules, and glossary for ${domain}.`,
+      markdown: sanitizeGuidebookMarkdown(md),
+      stepsCount: 0,
+      readTimeMinutes: Math.max(5, Math.ceil(md.split(/\s+/).length / 200)),
+      archetype: blueprint.archetype,
+      sections: [
+        { title: "1. Welcome, Purpose & The 'DO NOT TOUCH' Red List Matrix", stepsCount: 1 },
+      ],
+    };
+  }
 
   // 2. System Access — rendered by the dashboard section file.
   md += renderControlRoomSection({ cleanUrl, stepLogin, stepDashboard, renderScreenshot });

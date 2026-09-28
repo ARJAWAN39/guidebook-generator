@@ -52,10 +52,29 @@ export interface SiteDiscoveryContext {
   elementorUrl?: string;
 }
 
+/**
+ * Section-by-section build mode. When GUIDEBOOK_SECTION_SCOPE=welcome, new
+ * scans capture nothing and the guidebook renders only Section 1 (Welcome,
+ * Red List, Golden Rules, Glossary). Other sections are commented out until
+ * each is built and verified in turn.
+ */
+export function guidebookSectionScope(): "welcome" | "all" {
+  return process.env.GUIDEBOOK_SECTION_SCOPE === "welcome" ? "welcome" : "all";
+}
+
 export async function generateAutomationPlan(
   prompt: string,
   context: SiteDiscoveryContext
 ): Promise<AutomationPlan> {
+  if (guidebookSectionScope() === "welcome") {
+    return {
+      prompt,
+      guideTitle: `${context.siteTitle || "WordPress"} Website User Guide`,
+      summary: "Section 1 only: welcome, safety rules, and glossary.",
+      targetAudience: "Client content managers",
+      sections: [],
+    };
+  }
   const llm = detectLlmConfig();
 
   if (llm) {
@@ -332,6 +351,15 @@ export function generateDeterministicPlan(
   prompt: string,
   context: SiteDiscoveryContext
 ): AutomationPlan {
+  if (guidebookSectionScope() === "welcome") {
+    return {
+      prompt,
+      guideTitle: `${context.siteTitle || "WordPress"} Website User Guide`,
+      summary: "Section 1 only: welcome, safety rules, and glossary.",
+      targetAudience: "Client content managers",
+      sections: [],
+    };
+  }
   const compStr = (context.detectedComponents || []).join(" ").toLowerCase();
   const ptList = (context.postTypes || []).map((pt) => pt.toLowerCase());
   const menuStr = (context.adminMenus || []).map((m) => `${m.title} ${m.url}`).join(" ").toLowerCase();
