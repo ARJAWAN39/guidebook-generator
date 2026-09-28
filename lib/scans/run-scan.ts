@@ -27,6 +27,11 @@ import {
 } from "./security";
 import { DEFAULT_SCAN_LIMITS, EMPTY_PROGRESS, type CoverageReport, type ScanProgress } from "./types";
 import { SECTION_REGISTRY, sectionIdForPlanStep } from "../sections/registry";
+import {
+  annotateDashboardControls,
+  captureDashboardScreenshot,
+  dashboardSection,
+} from "../sections/dashboard";
 import { generateAutomationPlan, type AutomationPlan, type SiteDiscoveryContext } from "../ai/planner";
 import { synthesizeGuidebook, synthesizeWithBlueprint, type ExecutedStep, type GuidebookOutput } from "../ai/synthesizer";
 import { detectWebsiteArchetype, ARCHETYPE_BLUEPRINTS } from "../ai/archetypes";
@@ -771,13 +776,17 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
         const highlightSelectors = activeItems.map((it) => it.selector);
         const highlightLabels = activeItems.map((it) => it.label);
 
-        // Apply visual red outline boxes and numbered callouts (1, 2, 3)
-        const annotationResult = await injectVisualAnnotations(targetPage, {
-          stepNumber: stepNum,
-          highlightSelectors: highlightSelectors.length > 0 ? highlightSelectors : ["#elementor-panel, .page-title-action, #the-list, #wpbody-content"],
-          calloutText: planStep.title,
-          labels: highlightLabels.length > 0 ? highlightLabels : ["Main Action Area"],
-        });
+        // Section 1 (dashboard) owns its annotation end-to-end via the
+        // dashboard section file. All other sections use the generic annotator.
+        const isDashboardOwned = dashboardSection.ownsPlanStep(planStep);
+        const annotationResult = isDashboardOwned
+          ? await annotateDashboardControls(targetPage)
+          : await injectVisualAnnotations(targetPage, {
+              stepNumber: stepNum,
+              highlightSelectors: highlightSelectors.length > 0 ? highlightSelectors : ["#elementor-panel, .page-title-action, #the-list, #wpbody-content"],
+              calloutText: planStep.title,
+              labels: highlightLabels.length > 0 ? highlightLabels : ["Main Action Area"],
+            });
 
         // Keep planStep labels synchronized with what was actually rendered on the image
         if (annotationResult.labels && annotationResult.labels.length > 0) {
@@ -833,25 +842,29 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
         }).catch(() => undefined);
 
         let viewport: Buffer | null = null;
-        try {
-          viewport = await targetPage.screenshot({
-            type: "png",
-            fullPage: false,
-            animations: "disabled",
-            mask: [piiMask],
-            maskColor: "#64748b",
-            timeout: 8000,
-          });
-        } catch {
+        if (isDashboardOwned) {
+          viewport = await captureDashboardScreenshot(targetPage, [piiMask]);
+        } else {
           try {
             viewport = await targetPage.screenshot({
               type: "png",
               fullPage: false,
               animations: "disabled",
-              timeout: 6000,
+              mask: [piiMask],
+              maskColor: "#64748b",
+              timeout: 8000,
             });
           } catch {
-            viewport = null;
+            try {
+              viewport = await targetPage.screenshot({
+                type: "png",
+                fullPage: false,
+                animations: "disabled",
+                timeout: 6000,
+              });
+            } catch {
+              viewport = null;
+            }
           }
         }
 

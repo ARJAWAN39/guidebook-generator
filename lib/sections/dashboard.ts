@@ -1,3 +1,4 @@
+import type { Locator, Page } from "playwright";
 import type { PlanStep, SiteDiscoveryContext } from "../ai/planner";
 import type { ExecutedStep } from "../ai/synthesizer";
 import type { SectionModule } from "./types";
@@ -74,6 +75,151 @@ export const dashboardSection: SectionModule = {
     return steps.find((s) => !usedIds.has(s.step.id) && isDashboardIdentity(s.step));
   },
 };
+
+export interface DashboardAnnotationResult {
+  count: number;
+  labels: string[];
+}
+
+/**
+ * Section 1 owns its annotation end-to-end: hides promo notices, draws the
+ * sidebar + toolbar boxes, and pins badge 1 to the sidebar's top-right
+ * corner and badge 2 to the toolbar's bottom-right corner. Fixed spots —
+ * no searching, so badges can never drift down the page. The generic
+ * run-scan / visual-annotator path is NOT used for this section.
+ */
+export async function annotateDashboardControls(page: Page): Promise<DashboardAnnotationResult> {
+  await page
+    .evaluate(() => {
+      let styleEl = document.getElementById("guidebook-cleaner-styles") as HTMLStyleElement | null;
+      if (!styleEl) {
+        styleEl = document.createElement("style");
+        styleEl.id = "guidebook-cleaner-styles";
+        styleEl.textContent = [
+          ".notice:not(.notice-error), .update-nag, .updated:not(#message), .is-dismissible,",
+          'div[class*="notice-"]:not(.notice-error), div[class*="promo"], div[class*="upsell"],',
+          ".e-notice, .yoast-notification, .yoast-alert { display: none !important; }",
+        ].join("\n");
+        document.head.appendChild(styleEl);
+      }
+    })
+    .catch(() => undefined);
+
+  return page.evaluate(() => {
+    // NOTE: no nested named functions/arrows in here — the bundler wraps
+    // them with __name() which is undefined in the browser. Flat loops only.
+    const existing = document.querySelectorAll(".guidebook-annotation-box, .guidebook-annotation-badge");
+    for (let i = 0; i < existing.length; i++) existing[i].remove();
+
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const sidebarSels = ["#adminmenu", "#adminmenuwrap", "#adminmenumain"];
+    const toolbarSels = ["#wpadminbar", "#wp-toolbar"];
+    let sidebarEl: HTMLElement | null = null;
+    for (let s = 0; s < sidebarSels.length && !sidebarEl; s++) {
+      const els = document.querySelectorAll(sidebarSels[s]);
+      for (let e = 0; e < els.length && !sidebarEl; e++) {
+        const h = els[e] as HTMLElement;
+        const style = window.getComputedStyle(h);
+        if (style.display === "none" || style.visibility === "hidden" || style.opacity === "0") continue;
+        const r = h.getBoundingClientRect();
+        if (r.width === 0 || r.height === 0) continue;
+        sidebarEl = h;
+      }
+    }
+    let toolbarEl: HTMLElement | null = null;
+    for (let s = 0; s < toolbarSels.length && !toolbarEl; s++) {
+      const els = document.querySelectorAll(toolbarSels[s]);
+      for (let e = 0; e < els.length && !toolbarEl; e++) {
+        const h = els[e] as HTMLElement;
+        const style = window.getComputedStyle(h);
+        if (style.display === "none" || style.visibility === "hidden" || style.opacity === "0") continue;
+        const r = h.getBoundingClientRect();
+        if (r.width === 0 || r.height === 0) continue;
+        toolbarEl = h;
+      }
+    }
+    const sb = sidebarEl
+      ? sidebarEl.getBoundingClientRect()
+      : { left: 0, top: 32, width: 160, height: vh - 32, right: 160, bottom: vh };
+    const tb = toolbarEl
+      ? toolbarEl.getBoundingClientRect()
+      : { left: 0, top: 0, width: vw, height: 32, right: vw, bottom: 32 };
+
+    const boxes = [sb, tb];
+    const badgeLefts = [sb.right - 15, tb.right - 45];
+    const badgeTops = [sb.top + 10, tb.bottom - 15];
+    const badgeLabels = ["Navigation Sidebar", "Top Admin Toolbar"];
+
+    const labels: string[] = [];
+    for (let i = 0; i < boxes.length; i++) {
+      const b = boxes[i];
+      const box = document.createElement("div");
+      box.className = "guidebook-annotation-box";
+      box.style.position = "fixed";
+      box.style.top = `${Math.round(b.top - 2)}px`;
+      box.style.left = `${Math.round(b.left - 2)}px`;
+      box.style.width = `${Math.round(b.width + 4)}px`;
+      box.style.height = `${Math.round(b.height + 4)}px`;
+      box.style.border = "2.5px solid #e11d48";
+      box.style.borderRadius = "6px";
+      box.style.backgroundColor = "rgba(225, 29, 72, 0.08)";
+      box.style.boxShadow = "0 0 0 1px #ffffff, 0 4px 14px rgba(0, 0, 0, 0.25)";
+      box.style.pointerEvents = "none";
+      box.style.zIndex = "999999";
+      document.body.appendChild(box);
+
+      const badge = document.createElement("div");
+      badge.className = "guidebook-annotation-badge";
+      badge.style.position = "fixed";
+      badge.style.top = `${Math.max(4, Math.min(Math.round(badgeTops[i]), vh - 34))}px`;
+      badge.style.left = `${Math.max(4, Math.min(Math.round(badgeLefts[i]), vw - 34))}px`;
+      badge.style.width = "30px";
+      badge.style.height = "30px";
+      badge.style.backgroundColor = "#e11d48";
+      badge.style.color = "#ffffff";
+      badge.style.fontFamily = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif";
+      badge.style.fontSize = "16px";
+      badge.style.fontWeight = "800";
+      badge.style.lineHeight = "30px";
+      badge.style.textAlign = "center";
+      badge.style.borderRadius = "50%";
+      badge.style.boxShadow = "0 0 0 2.5px #ffffff, 0 3px 10px rgba(0, 0, 0, 0.45)";
+      badge.style.pointerEvents = "none";
+      badge.style.zIndex = "1000000";
+      badge.style.display = "flex";
+      badge.style.alignItems = "center";
+      badge.style.justifyContent = "center";
+      badge.textContent = `${i + 1}`;
+      document.body.appendChild(badge);
+      labels.push(badgeLabels[i]);
+    }
+    return { count: labels.length, labels };
+  });
+}
+
+/**
+ * Section 1 owns its screenshot capture: viewport PNG of the annotated
+ * dashboard, with the same PII masking and retry fallback the generic path
+ * uses. Called by the runner instead of the generic capture path.
+ */
+export async function captureDashboardScreenshot(page: Page, mask?: Locator[]): Promise<Buffer | null> {
+  try {
+    return await page.screenshot({
+      type: "png",
+      fullPage: false,
+      animations: "disabled",
+      ...(mask && mask.length > 0 ? { mask, maskColor: "#64748b" } : {}),
+      timeout: 8000,
+    });
+  } catch {
+    try {
+      return await page.screenshot({ type: "png", fullPage: false, animations: "disabled", timeout: 6000 });
+    } catch {
+      return null;
+    }
+  }
+}
 
 export interface ControlRoomRenderArgs {
   cleanUrl: string;
