@@ -187,6 +187,43 @@ export async function injectVisualAnnotations(
         }
       }
 
+      // Dashboard pair guarantee: when the plan asks for sidebar + toolbar,
+      // both boxes must render even if the live DOM hides one (folded menu,
+      // collapsed bar, timing). Fall back to standard WP geometry so the
+      // guidebook never shows only one of the two.
+      const isSidebarSel = (s: string) => s.toLowerCase().indexOf("adminmenu") !== -1;
+      const isToolbarSel = (s: string) => {
+        const l = s.toLowerCase();
+        return l.indexOf("wpadminbar") !== -1 || l.indexOf("wp-toolbar") !== -1 || l.indexOf("admin-toolbar") !== -1;
+      };
+      for (let selIdx = 0; selIdx < selectors.length; selIdx++) {
+        const wantSidebar = isSidebarSel(selectors[selIdx]);
+        const wantToolbar = isToolbarSel(selectors[selIdx]);
+        if (!wantSidebar && !wantToolbar) continue;
+        const already = validEntries.some((e) => e.selectorIndex === selIdx);
+        if (already) continue;
+        const ghost = document.createElement("div");
+        ghost.setAttribute("data-guidebook-ghost", wantSidebar ? "sidebar" : "toolbar");
+        ghost.style.position = "fixed";
+        ghost.style.pointerEvents = "none";
+        ghost.style.opacity = "0";
+        ghost.style.zIndex = "-1";
+        if (wantSidebar) {
+          ghost.style.top = "32px";
+          ghost.style.left = "0px";
+          ghost.style.width = "160px";
+          ghost.style.height = `${Math.max(200, window.innerHeight - 32)}px`;
+        } else {
+          ghost.style.top = "0px";
+          ghost.style.left = "0px";
+          ghost.style.width = `${window.innerWidth}px`;
+          ghost.style.height = "32px";
+        }
+        document.body.appendChild(ghost);
+        validEntries.push({ el: ghost, selectorIndex: selIdx });
+      }
+      validEntries.sort((a, b) => a.selectorIndex - b.selectorIndex);
+
       // Guarantee that an unlabelled screenshot is NEVER produced
       if (validEntries.length === 0) {
         const fallbacks = ["#elementor-panel", ".wrap", "#the-list", ".page-title-action", "#wpbody-content", "form", "table", "header"];
