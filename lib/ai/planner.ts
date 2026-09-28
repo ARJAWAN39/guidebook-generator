@@ -4,7 +4,7 @@ import {
   buildTopBarElementorStep,
   buildVisitSiteStep,
 } from "../sections/frontend-entry";
-import { buildDashboardStep, pinDashboardHighlights } from "../sections/dashboard";
+import { buildDashboardStep, pinDashboardHighlights } from "../sections/section-2";
 export { pinDashboardHighlights };
 
 export interface PlanStep {

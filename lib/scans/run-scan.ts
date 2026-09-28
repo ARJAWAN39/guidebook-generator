@@ -30,8 +30,8 @@ import { SECTION_REGISTRY, sectionIdForPlanStep } from "../sections/registry";
 import {
   annotateDashboardControls,
   captureDashboardScreenshot,
-  dashboardSection,
-} from "../sections/dashboard";
+  section2,
+} from "../sections/section-2";
 import { generateAutomationPlan, type AutomationPlan, type SiteDiscoveryContext } from "../ai/planner";
 import { synthesizeGuidebook, synthesizeWithBlueprint, type ExecutedStep, type GuidebookOutput } from "../ai/synthesizer";
 import { detectWebsiteArchetype, ARCHETYPE_BLUEPRINTS } from "../ai/archetypes";
@@ -778,7 +778,7 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
 
         // Section 1 (dashboard) owns its annotation end-to-end via the
         // dashboard section file. All other sections use the generic annotator.
-        const isDashboardOwned = dashboardSection.ownsPlanStep(planStep);
+        const isDashboardOwned = section2.ownsPlanStep(planStep);
         const annotationResult = isDashboardOwned
           ? await annotateDashboardControls(targetPage)
           : await injectVisualAnnotations(targetPage, {

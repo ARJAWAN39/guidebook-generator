@@ -62,9 +62,9 @@ export function pinDashboardHighlights(steps: PlanStep[]): PlanStep[] {
   });
 }
 
-export const dashboardSection: SectionModule = {
-  id: "dashboard",
-  title: "WordPress Dashboard & Navigation",
+export const section2: SectionModule = {
+  id: "section-2",
+  title: "System Access & WordPress Control Room",
   buildSteps(_ctx: SiteDiscoveryContext, startIndex: number) {
     return { steps: [buildDashboardStep(startIndex)], nextIndex: startIndex + 1 };
   },

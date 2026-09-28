@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { dashboardSection, buildDashboardStep } from "./dashboard";
+import { section2, buildDashboardStep } from "./section-2";
 import {
   frontendEntrySection,
   frontendEntryMatchers,
@@ -32,10 +32,10 @@ function executed(step: PlanStep): ExecutedStep {
 
 describe("section registry", () => {
   it("dashboard owns only the dashboard identity, never posts/pages steps", () => {
-    expect(dashboardSection.ownsPlanStep(buildDashboardStep(11))).toBe(true);
+    expect(section2.ownsPlanStep(buildDashboardStep(11))).toBe(true);
     // A Posts step that merely mentions the dashboard in its instruction
     expect(
-      dashboardSection.ownsPlanStep(
+      section2.ownsPlanStep(
         planStep({
           title: "News Articles & Posts Management",
           urlPath: "edit.php",
@@ -46,7 +46,7 @@ describe("section registry", () => {
     ).toBe(false);
     // Visit-site shares index.php but belongs to frontend-entry
     expect(
-      dashboardSection.ownsPlanStep(
+      section2.ownsPlanStep(
         planStep({
           title: "WordPress Admin Bar — Site Name & Visit Site Shortcut",
           urlPath: "index.php",
@@ -76,8 +76,8 @@ describe("section registry", () => {
     expect(frontendEntryMatchers.isArrival(visit)).toBe(false);
     expect(frontendEntryMatchers.isArrival(arrival)).toBe(true);
     expect(frontendEntryMatchers.isVisitSite(arrival)).toBe(false);
-    expect(dashboardSection.ownsPlanStep(visit)).toBe(false);
-    expect(dashboardSection.ownsPlanStep(arrival)).toBe(false);
+    expect(section2.ownsPlanStep(visit)).toBe(false);
+    expect(section2.ownsPlanStep(arrival)).toBe(false);
   });
 
   it("findSectionExecuted skips used ids and never returns a foreign step", () => {
@@ -86,11 +86,11 @@ describe("section registry", () => {
       planStep({ id: "p", title: "News Articles & Posts Management", urlPath: "edit.php", labels: ["Add New Post"] }),
     );
     const steps = [posts, dash];
-    expect(findSectionExecuted(steps, new Set(), (s) => dashboardSection.ownsPlanStep(s))?.step.id).toBe(
+    expect(findSectionExecuted(steps, new Set(), (s) => section2.ownsPlanStep(s))?.step.id).toBe(
       "section-dashboard-overview",
     );
     expect(
-      findSectionExecuted(steps, new Set(["section-dashboard-overview"]), (s) => dashboardSection.ownsPlanStep(s)),
+      findSectionExecuted(steps, new Set(["section-dashboard-overview"]), (s) => section2.ownsPlanStep(s)),
     ).toBeUndefined();
   });
 

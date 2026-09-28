@@ -5,7 +5,7 @@ import { detectWebsiteArchetype, ARCHETYPE_BLUEPRINTS } from "./archetypes";
 import type { SiteSystemUnderstanding } from "./system-understanding";
 import type { VisualReview } from "./visual-review";
 import type { GuideQualityReport } from "./quality-review";
-import { dashboardSection, renderControlRoomSection } from "../sections/dashboard";
+import { section2, renderControlRoomSection } from "../sections/section-2";
 import { findSectionExecuted, frontendEntryMatchers } from "../sections/frontend-entry";
 
 export interface ExecutedStep {
@@ -1242,7 +1242,7 @@ function synthesizeBeginnerGuidebook(
     if (step) assignedStepIds.add(step.step.id);
     return step;
   };
-  const stepDashboard = takeSectionStep((s) => dashboardSection.ownsPlanStep(s));
+  const stepDashboard = takeSectionStep((s) => section2.ownsPlanStep(s));
   // Take the top-bar Elementor shortcut first so the broader
   // frontend pattern below cannot steal it, and vice versa.
   const stepTopBarElementor = takeSectionStep(frontendEntryMatchers.isTopBarElementor);
