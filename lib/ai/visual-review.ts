@@ -152,7 +152,13 @@ function heuristicReview(input: VisualReviewInput): VisualReview {
     input.pageState.headings.length > 0 ||
     input.pageState.tableRows.length > 0 ||
     input.analysis.targets.length > 0;
-  if (!hasUsefulUi) {
+  // Visitor-view arrival shots are informational evidence (homepage as visitors
+  // see it + admin bar proving login), not interactive workflows. They must not
+  // be rejected for having no buttons/headings.
+  const isArrivalEvidence = /arrival|homepage|visitor view|public website|view site|visit site/i.test(
+    `${input.planStep.title} ${input.planStep.instruction}`,
+  );
+  if (!hasUsefulUi && !isArrivalEvidence) {
     return block(40, visualKey, ["No useful visible controls or headings were detected for a beginner guide."], [], "Navigate to a screen with visible buttons, lists, fields, or headings.");
   }
 
