@@ -575,7 +575,7 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
           planStep.action === "hover" ||
           planStep.action === "click" ||
           planStep.action === "expand_tab" ||
-          /elementor|admin bar|site name|toolbar|edit with/i.test(planStep.title);
+          /elementor|admin bar|site name|toolbar|edit with|dashboard|control room|navigation sidebar/i.test(planStep.title);
         const duplicateReason = !isExemptFromDeduplication && capturedScreenSignatures.has(analysis.signature)
           ? "This screen already has a captured representative screenshot."
           : undefined;

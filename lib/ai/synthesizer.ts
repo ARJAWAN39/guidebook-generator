@@ -1201,7 +1201,15 @@ function synthesizeBeginnerGuidebook(
   const stepLogin = takeStep(/login|wp-login/i);
   // Exclude the Visit Site hover step: it also lives on index.php and would
   // otherwise be claimed here, leaving 6.1 without its figure.
-  const stepDashboard = takeStep(/index\.php|dashboard/i, /visit site|view site|wp-admin-bar-site-name|elementor/i);
+  // Dashboard slot is pinned to the dashboard step's identity (title/url/
+  // selectors), never to passing mentions of "dashboard" in other steps'
+  // instructions. A wrong step here is what once rendered Add New Post/Page
+  // badges under a Control Room caption.
+  const stepDashboard = takeStep(
+    /main wordpress dashboard overview|dashboard overview|control room layout|admin dashboard and|wordpress dashboard & navigation/i,
+    /visit site|view site|wp-admin-bar-site-name|elementor|add new|post-new|post\.php|edit\.php|upload|login/i,
+    "identity",
+  );
   // Take the top-bar Elementor shortcut first (identity scope: section titles
   // mention Elementor in passing and must not trigger this) so the broader
   // frontend pattern below cannot steal it, and vice versa.
@@ -1714,7 +1722,7 @@ export function synthesizeWithBlueprint(
   const stepVisitSite = findStep(/visit site|site name.*admin bar|admin bar.*site name/i);
   const stepFrontend = findStep(/live public website|homepage|edit with elementor action shortcut/i);
   const stepLogin = findStep(/login|wp-login/i);
-  const stepDashboard = findStep(/index\.php|dashboard/i);
+  const stepDashboard = findStep(/main wordpress dashboard overview|dashboard overview|control room layout|wordpress dashboard & navigation/i);
   const stepMediaGrid = findStep(/upload\.php.*grid|media library grid/i) || findStep(/upload\.php/i);
   const stepMediaUpload = findStep(/media-new\.php|upload area|alt text/i);
   const stepPagesList = findStep(/edit\.php\?post_type=page|pages directory|pages list/i);
