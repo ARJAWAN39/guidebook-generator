@@ -343,6 +343,36 @@ function getCalloutKnowledge(
   const l = label.toLowerCase();
   const url = (step.step.urlPath || "").toLowerCase();
 
+  // 0. Dashboard section: sidebar + top admin toolbar (Figure 2). These must
+  // come first so generic matchers below never swallow them.
+  if (l.includes("navigation sidebar") || l.includes("admin menu") || l === "sidebar") {
+    return {
+      whatItIs: "The dark left navigation sidebar listing every admin area: Dashboard, Posts, Media, Pages, Comments, Appearance, Plugins, Users, Tools and Settings.",
+      simpleAction: "Click a sidebar item to open that management area.",
+      whenToUse: "Every time you need to reach Pages, Media, Posts, Menus, or Settings — this is the control room map.",
+      howToUse: [
+        "Find the section you need in the left sidebar (e.g. **Pages** for page content, **Media** for images).",
+        "Click the item once — items with an arrow expand to reveal sub-pages such as All Pages and Add New.",
+        "Use **Collapse Menu** at the bottom to widen your workspace on small screens."
+      ],
+      proTip: "Stick to content areas (Posts, Media, Pages). Leave Plugins, Appearance and Settings to your developer."
+    };
+  }
+
+  if (l.includes("top admin toolbar") || l.includes("admin toolbar") || l.includes("top bar")) {
+    return {
+      whatItIs: "The black admin toolbar across the very top of every screen, with shortcuts to your live site, new content, and your account.",
+      simpleAction: "Hover the site name to preview the live site; use + New to create content fast.",
+      whenToUse: "When you want to jump between the admin dashboard and the live public website, or start new content from anywhere.",
+      howToUse: [
+        "Hover over your **site name** at the top-left to reveal the **Visit Site** shortcut.",
+        "Click **Visit Site** to open the public homepage exactly as visitors see it.",
+        "Use **+ New** to create a Post, Page, or Media item without hunting through the sidebar."
+      ],
+      proTip: "The toolbar only appears while you are logged in — visitors never see it."
+    };
+  }
+
   // 1. Add New Buttons
   if (l.includes("add new page") || (l.includes("add new") && url.includes("post_type=page"))) {
     return {
