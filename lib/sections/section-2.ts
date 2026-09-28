@@ -5,6 +5,8 @@ import type { SectionModule } from "./types";
 
 export const DASHBOARD_HIGHLIGHT_SELECTORS = ["#adminmenu", "#wpadminbar"];
 export const DASHBOARD_LABELS = ["Navigation Sidebar", "Top Admin Toolbar"];
+export const LOGIN_HIGHLIGHT_SELECTORS = ["#user_login", "#user_pass", "#wp-submit"];
+export const LOGIN_LABELS = ["Username Field", "Password Field", "Log In Button"];
 
 const TITLE_TOKENS =
   /main wordpress dashboard overview|dashboard overview|control room layout|admin dashboard and|wordpress dashboard & navigation/i;
@@ -39,6 +41,34 @@ export function buildDashboardStep(stepIndex: number): PlanStep {
   };
 }
 
+export function buildLoginStep(stepIndex: number): PlanStep {
+  return {
+    id: "section-login-portal",
+    stepNumber: stepIndex,
+    sectionTitle: "2. System Access & Security",
+    title: "WordPress Admin Login Portal",
+    instruction:
+      "Enter your username [Username Field] and password [Password Field], then click Log In [Log In Button] to access the dashboard.",
+    urlPath: "wp-login.php",
+    action: "navigate",
+    highlightSelectors: [...LOGIN_HIGHLIGHT_SELECTORS],
+    labels: [...LOGIN_LABELS],
+    figureCaption: `Figure ${stepIndex} — WordPress Administrator Login Gateway`,
+    calloutNote: "Never share master administrator credentials over unencrypted channels.",
+  };
+}
+
+export function isLoginStep(step: PlanStep): boolean {
+  const h = identityHaystack(step);
+  if (/elementor|dashboard|edit\.php|upload|post-new/i.test(h)) return false;
+  return /wp-login|login portal|login gateway|log in safely/i.test(h);
+}
+
+/** Dashboard figure identity (Figure 2). Login steps never match this. */
+export function isDashboardStep(step: PlanStep): boolean {
+  return isDashboardIdentity(step);
+}
+
 /**
  * Normalise any dashboard-overview step (whatever the LLM named it) to the
  * curated sidebar + top-bar targets. Skips the Visit-Site and cache hover
@@ -66,15 +96,26 @@ export const section2: SectionModule = {
   id: "section-2",
   title: "System Access & WordPress Control Room",
   buildSteps(_ctx: SiteDiscoveryContext, startIndex: number) {
-    return { steps: [buildDashboardStep(startIndex)], nextIndex: startIndex + 1 };
+    let idx = startIndex;
+    const steps = [buildLoginStep(idx++), buildDashboardStep(idx++)];
+    // Dashboard figure caption counts the login figure first.
+    steps[1].figureCaption = `Figure ${steps[1].stepNumber} — WordPress Admin Dashboard and Left Navigation`;
+    return { steps, nextIndex: idx };
   },
   ownsPlanStep(step: PlanStep): boolean {
-    return isDashboardIdentity(step);
+    return isDashboardIdentity(step) || isLoginStep(step);
   },
   findExecutedStep(steps: ExecutedStep[], usedIds: Set<string>): ExecutedStep | undefined {
     return steps.find((s) => !usedIds.has(s.step.id) && isDashboardIdentity(s.step));
   },
 };
+
+export function findLoginExecutedStep(
+  steps: ExecutedStep[],
+  usedIds: Set<string>,
+): ExecutedStep | undefined {
+  return steps.find((s) => !usedIds.has(s.step.id) && isLoginStep(s.step));
+}
 
 export interface DashboardAnnotationResult {
   count: number;

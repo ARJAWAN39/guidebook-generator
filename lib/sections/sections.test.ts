@@ -128,4 +128,29 @@ describe("section registry", () => {
       else process.env.GUIDEBOOK_SECTION_SCOPE = prev;
     }
   });
+
+  it("section2 scope plans login+dashboard only and renders Sections 1–2", async () => {
+    const prev = process.env.GUIDEBOOK_SECTION_SCOPE;
+    process.env.GUIDEBOOK_SECTION_SCOPE = "section2";
+    try {
+      const ctx = {
+        siteUrl: "https://scope2.test",
+        adminUrl: "https://scope2.test/wp-admin/",
+        adminMenus: [],
+        detectedComponents: ["elementor"],
+        postTypes: [],
+      };
+      const plan = generateDeterministicPlan("test", ctx);
+      const titles = plan.sections.flatMap((s) => s.steps).map((s) => s.title);
+      expect(titles).toEqual(["WordPress Admin Login Portal", "Main WordPress Dashboard Overview"]);
+      const book = await synthesizeGuidebook(plan, [], ctx);
+      expect(book.markdown).toContain("## 2. System Access & WordPress Control Room");
+      expect(book.markdown).toContain("### Understanding the WordPress Control Room Layout");
+      expect(book.markdown).not.toContain("## 3. Elementor Visual Builder");
+      expect(book.sections).toHaveLength(2);
+    } finally {
+      if (prev === undefined) delete process.env.GUIDEBOOK_SECTION_SCOPE;
+      else process.env.GUIDEBOOK_SECTION_SCOPE = prev;
+    }
+  });
 });

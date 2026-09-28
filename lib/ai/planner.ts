@@ -4,7 +4,7 @@ import {
   buildTopBarElementorStep,
   buildVisitSiteStep,
 } from "../sections/frontend-entry";
-import { buildDashboardStep, pinDashboardHighlights } from "../sections/section-2";
+import { buildDashboardStep, buildLoginStep, pinDashboardHighlights, section2 } from "../sections/section-2";
 export { pinDashboardHighlights };
 
 export interface PlanStep {
@@ -52,21 +52,26 @@ export interface SiteDiscoveryContext {
   elementorUrl?: string;
 }
 
+export type GuidebookSectionScope = "welcome" | "section2" | "all";
+
 /**
- * Section-by-section build mode. When GUIDEBOOK_SECTION_SCOPE=welcome, new
- * scans capture nothing and the guidebook renders only Section 1 (Welcome,
- * Red List, Golden Rules, Glossary). Other sections are commented out until
- * each is built and verified in turn.
+ * Section-by-section build mode:
+ * - welcome: Section 1 only (no capture).
+ * - section2: Sections 1 + 2 (login + dashboard capture only).
+ * - all: full guidebook.
  */
-export function guidebookSectionScope(): "welcome" | "all" {
-  return process.env.GUIDEBOOK_SECTION_SCOPE === "welcome" ? "welcome" : "all";
+export function guidebookSectionScope(): GuidebookSectionScope {
+  const v = process.env.GUIDEBOOK_SECTION_SCOPE;
+  if (v === "section2") return "section2";
+  return v === "welcome" ? "welcome" : "all";
 }
 
 export async function generateAutomationPlan(
   prompt: string,
   context: SiteDiscoveryContext
 ): Promise<AutomationPlan> {
-  if (guidebookSectionScope() === "welcome") {
+  const scope = guidebookSectionScope();
+  if (scope === "welcome") {
     return {
       prompt,
       guideTitle: `${context.siteTitle || "WordPress"} Website User Guide`,
@@ -77,7 +82,7 @@ export async function generateAutomationPlan(
   }
   const llm = detectLlmConfig();
 
-  if (llm) {
+  if (scope === "all" && llm) {
     try {
       return await generatePlanWithLlm(prompt, context);
     } catch (error) {
@@ -847,6 +852,31 @@ export function generateDeterministicPlan(
       },
     ],
   });
+
+  if (guidebookSectionScope() === "section2") {
+    // Section-by-section mode: Sections 1 + 2 only (login + dashboard
+    // capture). Renumbered so figures stay continuous.
+    const kept = sections
+      .flatMap((sec) => sec.steps)
+      .filter((st) => section2.ownsPlanStep(st));
+    kept.forEach((st, i) => {
+      st.stepNumber = i + 1;
+      st.figureCaption = st.figureCaption.replace(/^Figure\s+\d+/, `Figure ${i + 1}`);
+    });
+    return {
+      prompt,
+      guideTitle: `${context.siteTitle || "WordPress"} Website User Guide`,
+      summary: "Sections 1 + 2 only: welcome, login, and control room.",
+      targetAudience: "Client content managers",
+      sections: [
+        {
+          title: "2. System Access & WordPress Control Room",
+          description: "Secure login procedures and dashboard access.",
+          steps: kept,
+        },
+      ],
+    };
+  }
 
   return {
     prompt,

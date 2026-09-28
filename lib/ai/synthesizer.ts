@@ -6,6 +6,7 @@ import type { SiteSystemUnderstanding } from "./system-understanding";
 import type { VisualReview } from "./visual-review";
 import type { GuideQualityReport } from "./quality-review";
 import { section2, renderControlRoomSection } from "../sections/section-2";
+import { renderWelcomeSection } from "../sections/section-1";
 import { findSectionExecuted, frontendEntryMatchers } from "../sections/frontend-entry";
 
 export interface ExecutedStep {
@@ -1322,10 +1323,13 @@ function synthesizeBeginnerGuidebook(
   md += `## Table of Contents\n\n`;
   md += `**Part I — Getting Started & Safety**\n\n`;
   md += `- [1. Welcome, Purpose & The "DO NOT TOUCH" Red List Matrix](#1-welcome)\n`;
-  // Section-by-section mode: TOC lists only Section 1; the rest is
+  // Section-by-section mode: TOC lists only built sections; the rest stays
   // commented out until each section is built and verified in turn.
-  if (guidebookSectionScope() !== "welcome") {
+  const scope = guidebookSectionScope();
+  if (scope !== "welcome") {
     md += `- [2. System Access & WordPress Control Room](#2-access)\n`;
+  }
+  if (scope === "all") {
     md += `\n**Part II — Elementor Visual Builder Masterclass**\n\n`;
     md += `- [3. Elementor Visual Builder: Entry Methods](#3-elementor-entry)\n`;
     md += `- [4. Anatomy of the Elementor Workspace](#4-elementor-anatomy)\n`;
@@ -1346,52 +1350,8 @@ function synthesizeBeginnerGuidebook(
   }
   md += `\n---\n\n`;
 
-  // 1. Welcome & Safety
-  md += `## 1. Welcome, Purpose & The "DO NOT TOUCH" Red List Matrix\n\n`;
-  md += `### About This Handbook\n`;
-  md += `This handbook is your step-by-step guide to managing **${domain}**, a **${businessType.toLowerCase()}** built on WordPress with Elementor as the visual page builder. You do not need any technical background to use this guide. Every instruction names the exact menu, button, or panel to click — follow each step in order and your changes will go smoothly.\n\n`;
-
-  md += `### What Non-Technical Staff Can Safely Update\n`;
-  md += `- **Page Text & Headlines**: Update descriptions, contact information, operating hours, and announcements.\n`;
-  md += `- **Photos & Media**: Upload compressed banners, gallery photos, and downloadable PDF brochures.\n`;
-  md += `- **Products / Catalog Items**: Add new listings, update descriptions, and replace feature images.\n`;
-  md += `- **Customer Messages**: Read and export inbound contact form submissions.\n\n`;
-
-  md += `### 🚫 The "DO NOT TOUCH" Red List Matrix\n`;
-  md += `To protect your website from crashes or security vulnerabilities, non-technical staff must never modify the following areas:\n\n`;
-  md += `| Restricted Area | Why It Is Dangerous | What To Do Instead |\n`;
-  md += `| :--- | :--- | :--- |\n`;
-  md += `| **Plugins Menu** | Adding, updating, or deleting plugins can crash the site or break layout styling. | Contact Shinjiru Support for plugin updates. |\n`;
-  md += `| **Appearance -> Themes** | Changing themes resets page layouts, styling, and navigation headers. | Do not touch. Theme structure is pre-configured. |\n`;
-  md += `| **Settings -> Permalinks** | Changing URL structures breaks all Google search rankings and creates 404 errors. | Keep default permalink settings untouched. |\n`;
-  md += `| **Custom Fields (ACF)** | Editing field definitions disconnects custom catalog data from page templates. | Fill in custom field data in individual posts only. |\n`;
-  md += `| **Users (Roles)** | Changing administrative roles can accidentally lock you out of the website. | Request user additions through Shinjiru support. |\n\n`;
-
-  md += `### 🛡️ 8 Golden Rules of Safe Editing\n`;
-  md += `1. **Always Preview First**: Never click *Update* or *Publish* without reviewing your changes in *Preview* mode.\n`;
-  md += `2. **Edit One Item at a Time**: Complete and verify one page before moving to the next.\n`;
-  md += `3. **Paste as Plain Text**: When copying text from Microsoft Word, email, or other websites, always use \`Ctrl + Shift + V\` (or \`Cmd + Shift + V\`) to strip hidden fonts and formatting.\n`;
-  md += `4. **Compress Images Before Upload**: Keep all uploaded images under 250 KB (use WebP or compressed JPG) to ensure lightning-fast mobile loading.\n`;
-  md += `5. **Use Descriptive File Names**: Name files \`${exampleFileStem}-about-hero.jpg\` instead of \`IMG_9942.jpg\` for better Google SEO ranking.\n`;
-  md += `6. **Fill in Alt Text**: Always provide a 3–5 word description in the *Alternative Text* field for every uploaded photo.\n`;
-  md += `7. **Purge Site Cache After Updating**: If changes do not show up immediately, purge site cache in the top admin bar.\n`;
-  md += `8. **Check in an Incognito / Private Window**: Always verify your final updates on both desktop and mobile in a fresh private browser tab.\n\n`;
-
-  // 1b. Glossary — embedded within section 1
-  md += `### Plain English Glossary\n\n`;
-  md += `Before editing your site, learn these 10 key terms:\n\n`;
-  md += `| WordPress Term | What It Actually Means |\n`;
-  md += `| :--- | :--- |\n`;
-  md += `| **Dashboard** | The main administrative control room that appears immediately after logging in. |\n`;
-  md += `| **Left Sidebar** | The dark vertical navigation bar on the left side of your screen containing all section links. |\n`;
-  md += `| **Page** | A permanent, static website page (e.g. *Home*, *About Us*, *Services*, *Contact*). |\n`;
-  md += `| **Post** | A dynamic date-based news article, blog post, or company announcement. |\n`;
-  md += `| **Media Library** | The central folder where all images, logos, PDF brochures, and graphics are stored. |\n`;
-  md += `| **Draft** | A work-in-progress page saved privately inside WordPress that website visitors cannot see. |\n`;
-  md += `| **Preview** | A temporary test view allowing you to see how your changes look on the live site before saving. |\n`;
-  md += `| **Publish / Update** | The button that permanently saves your changes and makes them visible to the public. |\n`;
-  md += `| **Elementor** | The visual drag-and-drop page builder used to edit all pages on this website. |\n`;
-  md += `| **Trash** | The temporary holding bin for deleted items (similar to the Recycle Bin on your computer). |\n\n`;
+  // 1. Welcome & Safety — rendered by section-1, then section-2 continues.
+  md += renderWelcomeSection({ domain, businessType, exampleFileStem });
 
   // Section-by-section mode: Section 1 ends here. Remaining sections stay
   // commented out until each is built and verified in turn.
@@ -1409,8 +1369,24 @@ function synthesizeBeginnerGuidebook(
     };
   }
 
-  // 2. System Access — rendered by the dashboard section file.
+  // 2. System Access — rendered by section-2, continuous with section-1.
   md += renderControlRoomSection({ cleanUrl, stepLogin, stepDashboard, renderScreenshot });
+
+  // Section-by-section mode: Sections 1 + 2 end here in section2 scope.
+  if (guidebookSectionScope() === "section2") {
+    return {
+      title: `Website Operations Handbook for ${domain} — Sections 1–2`,
+      summary: `Sections 1 + 2 only: welcome, login, and control room for ${domain}.`,
+      markdown: sanitizeGuidebookMarkdown(md),
+      stepsCount: guideSteps.length,
+      readTimeMinutes: Math.max(5, Math.ceil(md.split(/\s+/).length / 200)),
+      archetype: blueprint.archetype,
+      sections: [
+        { title: "1. Welcome, Purpose & The 'DO NOT TOUCH' Red List Matrix", stepsCount: 1 },
+        { title: "2. System Access & WordPress Control Room", stepsCount: (stepLogin ? 1 : 0) + (stepDashboard ? 1 : 0) },
+      ],
+    };
+  }
 
   // 3. Elementor Visual Builder — Entry Methods
   md += `## 3. Elementor Visual Builder: What It Is & Two Entry Methods\n\n`;
