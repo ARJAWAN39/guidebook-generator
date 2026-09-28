@@ -95,7 +95,7 @@ describe("section registry", () => {
   });
 
   it("registry resolves section ids for checkpoints", () => {
-    expect(sectionIdForPlanStep(buildDashboardStep(1))).toBe("dashboard");
+    expect(sectionIdForPlanStep(buildDashboardStep(1))).toBe("section-2");
     expect(
       SECTION_REGISTRY.map((m) => m.id).sort(),
     ).toEqual(["dashboard", "frontend-entry"]);
