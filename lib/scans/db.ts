@@ -554,6 +554,35 @@ export async function cloneScanScreens(fromScanId: string, toScanId: string): Pr
   return result.rowCount || 0;
 }
 
+/** Screens already stored for a scan (used by section retry to skip work). */
+export async function listScanScreens(scanId: string): Promise<
+  Array<{
+    title: string;
+    url: string;
+    screenType: string;
+    adapter: string;
+    screenshotKey?: string;
+    fullPageKey?: string;
+    metadata: Record<string, unknown>;
+  }>
+> {
+  await ensureSchema();
+  const result = await getPool().query(
+    `SELECT title, url, screen_type, adapter, screenshot_key, full_page_key, metadata
+     FROM scan_screens WHERE scan_id = $1 ORDER BY created_at ASC LIMIT 200`,
+    [scanId],
+  );
+  return result.rows.map((r) => ({
+    title: r.title,
+    url: r.url,
+    screenType: r.screen_type,
+    adapter: r.adapter,
+    screenshotKey: r.screenshot_key || undefined,
+    fullPageKey: r.full_page_key || undefined,
+    metadata: (r.metadata || {}) as Record<string, unknown>,
+  }));
+}
+
 export interface DashboardUser {
   id: string;
   username: string;

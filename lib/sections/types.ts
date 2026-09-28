@@ -1,0 +1,32 @@
+import type { PlanStep, SiteDiscoveryContext } from "../ai/planner";
+import type { ExecutedStep } from "../ai/synthesizer";
+
+/**
+ * A section module owns everything about one guidebook section in a single
+ * place: how its plan steps are built (selectors + labels), how its executed
+ * steps are recognised, and which section id progress/retry checkpoints use.
+ *
+ * Nothing outside the module may regex-match these steps for another section,
+ * so labels and descriptions can never fall into the wrong screenshot section.
+ */
+export interface SectionModule {
+  /** Stable id used in progress checkpoints, e.g. "dashboard". */
+  id: string;
+  /** Human title shown in the UI progress bar. */
+  title: string;
+  /** Build this section's plan steps. Returns steps + next free step index. */
+  buildSteps(
+    ctx: SiteDiscoveryContext,
+    startIndex: number,
+  ): { steps: PlanStep[]; nextIndex: number };
+  /** True when a plan step belongs to this section (identity fields only). */
+  ownsPlanStep(step: PlanStep): boolean;
+  /**
+   * Find this section's executed step among candidates, skipping used ids.
+   * Returns undefined when the section has no usable evidence.
+   */
+  findExecutedStep(
+    steps: ExecutedStep[],
+    usedIds: Set<string>,
+  ): ExecutedStep | undefined;
+}

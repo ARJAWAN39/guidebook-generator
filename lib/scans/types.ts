@@ -67,6 +67,12 @@ export interface ScanProgress {
   inventoryRecords: number;
   skippedActions: number;
   artifactBytes: number;
+  /** Section ids fully executed, in registry order. Powers the UI bar + retry. */
+  completedSections?: string[];
+  /** Section id of the step currently executing. */
+  currentSection?: string;
+  /** First section with zero usable screenshots (set at finalizing). */
+  failedSection?: string;
 }
 
 export const EMPTY_PROGRESS: ScanProgress = {

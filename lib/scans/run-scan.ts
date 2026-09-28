@@ -5,6 +5,7 @@ import { installBrowserGuards } from "./browser-guards";
 import {
   getScanWorkerRecord,
   isCancellationRequested,
+  listScanScreens,
   recordFinding,
   recordInventory,
   recordLink,
@@ -25,6 +26,7 @@ import {
   resolvePublicHttpUrl,
 } from "./security";
 import { DEFAULT_SCAN_LIMITS, EMPTY_PROGRESS, type CoverageReport, type ScanProgress } from "./types";
+import { SECTION_REGISTRY, sectionIdForPlanStep } from "../sections/registry";
 import { generateAutomationPlan, type AutomationPlan, type SiteDiscoveryContext } from "../ai/planner";
 import { synthesizeGuidebook, synthesizeWithBlueprint, type ExecutedStep, type GuidebookOutput } from "../ai/synthesizer";
 import { detectWebsiteArchetype, ARCHETYPE_BLUEPRINTS } from "../ai/archetypes";
@@ -440,6 +442,56 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
     const planSteps = automationPlan.sections.flatMap((sec) => sec.steps);
     const capturedScreenSignatures = new Set<string>();
     const acceptedVisualEvidenceKeys = new Set<string>();
+
+    // Section retry reuse: screens cloned from a previous scan let us skip
+    // browser work for steps that already have evidence, resuming from the
+    // exact failed spot instead of re-running the whole scan.
+    const reusedScreens = new Map<string, Awaited<ReturnType<typeof listScanScreens>>[number]>();
+    try {
+      for (const s of await listScanScreens(scanId)) {
+        if (s.screenshotKey && !reusedScreens.has(s.title.toLowerCase())) {
+          reusedScreens.set(s.title.toLowerCase(), s);
+        }
+      }
+    } catch {
+      // non-fatal: fall through to full live execution
+    }
+    const reusedCount = reusedScreens.size;
+    if (reusedCount > 0) {
+      process.stdout.write(`[RETRY] Reusing ${reusedCount} previously captured screens, skipping covered steps.\n`);
+    }
+
+    function reusedExecutedStep(planStep: (typeof planSteps)[0]): Promise<ExecutedStep | null> {
+      const hit = reusedScreens.get(planStep.title.toLowerCase());
+      if (!hit) return Promise.resolve(null);
+      const md = hit.metadata;
+      const strArr = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
+      return (async () => {
+        const screenshotUrl = hit.screenshotKey ? await signedArtifactUrl(hit.screenshotKey).catch(() => undefined) : undefined;
+        if (!screenshotUrl) return null;
+        const fullPageScreenshotUrl = hit.fullPageKey ? await signedArtifactUrl(hit.fullPageKey).catch(() => undefined) : undefined;
+        progress.screensCaptured += 1;
+        return {
+          step: planStep,
+          screenshotUrl,
+          fullPageScreenshotUrl,
+          success: true,
+          pageTitle: hit.title,
+          currentUrl: hit.url,
+          evidenceQuality: "usable" as const,
+          evidence: {
+            buttons: strArr(md.buttons),
+            headings: strArr(md.headings),
+            tableRows: strArr(md.tableRows),
+            tabs: strArr(md.tabs),
+            screenType: hit.screenType,
+            adapter: hit.adapter,
+            visibleTextHints: strArr(md.fieldLabels),
+            annotatedLabels: strArr(md.labels),
+          },
+        } satisfies ExecutedStep;
+      })();
+    }
 
     await updateScan(scanId, { stage: "capturing_evidence" });
 
@@ -973,6 +1025,27 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
     const visualQueue = indexedSteps.filter((s) => isVisualStep(s.step));
     const coreQueue = indexedSteps.filter((s) => !isVisualStep(s.step));
 
+    const executedStepIds = new Set<string>();
+    const markSectionCheckpoint = () => {
+      // A section is complete when every one of its planned steps executed
+      // (success or excluded). Completed ids follow registry order so the UI
+      // bar and retry-from-section stay accurate.
+      const plannedBySection = new Map<string, number>();
+      for (const s of planSteps) {
+        const sid = sectionIdForPlanStep(s);
+        if (sid) plannedBySection.set(sid, (plannedBySection.get(sid) || 0) + 1);
+      }
+      const executedBySection = new Map<string, number>();
+      for (const id of executedStepIds) {
+        const s = planSteps.find((p) => p.id === id);
+        const sid = s && sectionIdForPlanStep(s);
+        if (sid) executedBySection.set(sid, (executedBySection.get(sid) || 0) + 1);
+      }
+      progress.completedSections = SECTION_REGISTRY.map((m) => m.id).filter(
+        (sid) => (plannedBySection.get(sid) || 0) > 0 && (executedBySection.get(sid) || 0) >= (plannedBySection.get(sid) || 0),
+      );
+    };
+
     async function executeBatch(
       targetPage: Page,
       queue: typeof indexedSteps,
@@ -981,8 +1054,24 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
       const results: ExecutedStep[] = [];
       for (const item of queue) {
         await checkControl();
+        const sid = sectionIdForPlanStep(item.step);
+        if (sid) progress.currentSection = sid;
+        const reused = await reusedExecutedStep(item.step);
+        if (reused) {
+          results.push(reused);
+          executedStepIds.add(item.step.id);
+          markSectionCheckpoint();
+          await updateScan(scanId, {
+            stage: "capturing_evidence",
+            progress,
+            detectedComponents: [...components],
+          });
+          continue;
+        }
         const res = await executeSingleStep(targetPage, item.step, item.stepNum, tabName);
+        executedStepIds.add(item.step.id);
         if (res) results.push(res);
+        markSectionCheckpoint();
         await updateScan(scanId, {
           stage: "capturing_evidence",
           progress,
@@ -1040,6 +1129,21 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
       return idxA - idxB;
     });
     executedSteps.push(...allExecutedSteps);
+
+    // Record the first registry section with zero usable screenshots so a
+    // retry can resume from the exact spot instead of re-running the scan.
+    {
+      const usableBySection = new Map<string, number>();
+      for (const s of allExecutedSteps) {
+        if (!s.screenshotUrl && !s.fullPageScreenshotUrl) continue;
+        const sid = sectionIdForPlanStep(s.step);
+        if (sid) usableBySection.set(sid, (usableBySection.get(sid) || 0) + 1);
+      }
+      progress.failedSection = SECTION_REGISTRY.map((m) => m.id).find(
+        (sid) => planSteps.some((p) => sectionIdForPlanStep(p) === sid) && !(usableBySection.get(sid) || 0),
+      );
+      markSectionCheckpoint();
+    }
 
     // 5. Extract structured evidence before the AI builds its site model.
     const collectedInventory: InventoryEvidence[] = [];

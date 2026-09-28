@@ -23,6 +23,8 @@ export default function LoadingScanner({ snapshot, onCancel }: { snapshot: ScanS
   const totalSteps = plan ? plan.sections.flatMap((s) => s.steps).length : progress.discoveredUrls || 6;
   const completedSteps = progress.screensCaptured;
   const stepPercent = Math.min(95, Math.round((completedSteps / (totalSteps || 1)) * 100)) || 5;
+  const completedSections = progress.completedSections || [];
+  const currentSection = progress.currentSection;
 
   return (
     <div style={{ maxWidth: 1000, margin: "20px auto", display: "grid", gap: 24 }}>
@@ -48,6 +50,20 @@ export default function LoadingScanner({ snapshot, onCancel }: { snapshot: ScanS
       </section>
 
       <div className="progress-track"><div style={{ width: `${stepPercent}%` }} /></div>
+
+      {(currentSection || completedSections.length > 0) && (
+        <div style={{ display: "flex", gap: "8px", alignItems: "center", fontSize: "0.85rem", color: "var(--text-secondary)" }}>
+          <span>
+            {completedSections.length > 0 ? `Sections done: ${completedSections.join(", ")}` : "Starting sections…"}
+          </span>
+          {currentSection && !completedSections.includes(currentSection) && (
+            <span className="badge badge-indigo">Capturing: {currentSection}</span>
+          )}
+          {progress.failedSection && (
+            <span className="badge badge-pink">Failed section: {progress.failedSection} — retry available</span>
+          )}
+        </div>
+      )}
 
       <div className="scan-layout">
         {/* Left column: Pipeline stages */}

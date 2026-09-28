@@ -4,6 +4,8 @@ import { detectWebsiteArchetype, ARCHETYPE_BLUEPRINTS } from "./archetypes";
 import type { SiteSystemUnderstanding } from "./system-understanding";
 import type { VisualReview } from "./visual-review";
 import type { GuideQualityReport } from "./quality-review";
+import { dashboardSection } from "../sections/dashboard";
+import { findSectionExecuted, frontendEntryMatchers } from "../sections/frontend-entry";
 
 export interface ExecutedStep {
   step: PlanStep;
@@ -1199,34 +1201,25 @@ function synthesizeBeginnerGuidebook(
   };
 
   const stepLogin = takeStep(/login|wp-login/i);
-  // Exclude the Visit Site hover step: it also lives on index.php and would
-  // otherwise be claimed here, leaving 6.1 without its figure.
-  // Dashboard slot is pinned to the dashboard step's identity (title/url/
-  // selectors), never to passing mentions of "dashboard" in other steps'
-  // instructions. A wrong step here is what once rendered Add New Post/Page
-  // badges under a Control Room caption.
-  const stepDashboard = takeStep(
-    /main wordpress dashboard overview|dashboard overview|control room layout|admin dashboard and|wordpress dashboard & navigation/i,
-    /visit site|view site|wp-admin-bar-site-name|elementor|add new|post-new|post\.php|edit\.php|upload|login/i,
-    "identity",
-  );
-  // Take the top-bar Elementor shortcut first (identity scope: section titles
-  // mention Elementor in passing and must not trigger this) so the broader
+  // Section-owned matching (lib/sections): each figure slot is filled only by
+  // steps owned by its section module — a Posts step can never win Figure 2.
+  // A wrong step here is what once rendered Add New Post/Page badges under a
+  // Control Room caption.
+  const takeSectionStep = (match: (step: PlanStep) => boolean): ExecutedStep | undefined => {
+    const step = findSectionExecuted(guideSteps, assignedStepIds, match);
+    if (step) assignedStepIds.add(step.step.id);
+    return step;
+  };
+  const stepDashboard = takeSectionStep((s) => dashboardSection.ownsPlanStep(s));
+  // Take the top-bar Elementor shortcut first so the broader
   // frontend pattern below cannot steal it, and vice versa.
-  const stepTopBarElementor = takeStep(/wp-admin-bar-elementor|elementor_edit|top admin bar.*elementor|elementor.*top admin bar|live public website.*elementor|edit with elementor action shortcut|edit with elementor link|frontend.*elementor|elementor.*frontend/i, undefined, "identity");
+  const stepTopBarElementor = takeSectionStep(frontendEntryMatchers.isTopBarElementor);
   // NOTE: no bare "view site" token — the cache step's "View Live Site" label
   // would otherwise be mistaken for the Visit Site shortcut.
-  const stepFrontend = takeStep(
-    /wp-admin-bar-site-name|wp-admin-bar-view-site|visit site|site name.*admin bar|admin bar.*site name|live public website|public homepage|frontend overview|homepage architecture/i,
-    /elementor|wp-login|login/i,
-  );
+  const stepFrontend = takeSectionStep(frontendEntryMatchers.isVisitSite);
   // Clean homepage arrival shot (no hover): taken after the Visit Site step so
-  // the click path reads picture-by-picture. Excludes Elementor so the
-  // toolbar-shortcut step can never be claimed here.
-  const stepArrival = takeStep(
-    /homepage arrival|live public website homepage|visitor view.*homepage/i,
-    /elementor|wp-login|login|dashboard|upload|edit\.php|post-new|post\.php|nav-menus|entries|seo|cache/i,
-  );
+  // the click path reads picture-by-picture.
+  const stepArrival = takeSectionStep(frontendEntryMatchers.isArrival);
   const stepMedia = takeStep(/upload\.php|media library/i);
   const stepPages = takeStep(/edit\.php\?post_type=page|all pages|pages list|pages directory|manage pages|pages management/i);
   const stepPageEditor = takeStep(/post-new\.php\?post_type=page|page editor|page document|edit page/i);

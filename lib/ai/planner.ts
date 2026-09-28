@@ -1,4 +1,11 @@
 import { callLlm, detectLlmConfig, extractJson } from "./provider";
+import {
+  buildArrivalStep,
+  buildTopBarElementorStep,
+  buildVisitSiteStep,
+} from "../sections/frontend-entry";
+import { buildDashboardStep, pinDashboardHighlights } from "../sections/dashboard";
+export { pinDashboardHighlights };
 
 export interface PlanStep {
   id: string;
@@ -241,29 +248,9 @@ function sanitizePlan(plan: AutomationPlan, context: SiteDiscoveryContext): Auto
 
 /**
  * Pins any dashboard-overview step (whatever the LLM named it) to the
- * curated sidebar + top-bar targets. Exported for tests. Skips the
- * Visit-Site and cache hover steps that share index.php but target
- * specific admin-bar menus.
+ * curated sidebar + top-bar targets. Owned by the dashboard section module;
+ * re-exported above for backwards compatibility (tests, resynthesize API).
  */
-export function pinDashboardHighlights(
-  steps: PlanStep[],
-): PlanStep[] {
-  return steps.map((st) => {
-    const text = `${st.title} ${st.sectionTitle}`;
-    const isDashboardView =
-      st.urlPath === "index.php" &&
-      /dashboard/i.test(text) &&
-      !/visit site|view site|cache|purge|elementor/i.test(text) &&
-      !(st.targetSelector || "").includes("wp-admin-bar-");
-    if (!isDashboardView) return st;
-    return {
-      ...st,
-      highlightSelectors: ["#adminmenu", "#wpadminbar"],
-      labels: ["Navigation Sidebar", "Top Admin Toolbar"],
-      preferPlanHighlights: true,
-    };
-  });
-}
 
 /**
  * Guarantees the two frontend hover steps exist even when the LLM omits or
@@ -375,55 +362,14 @@ export function generateDeterministicPlan(
 
   const elementorPath = context.elementorUrl || "post.php?post=133&action=elementor";
 
-  // 1. Frontend & Elementor Visual Builder
+  // 1. Frontend & Elementor Visual Builder (owned by the frontend-entry section module)
+  const entrySectionTitle = isElementor
+    ? "3. Elementor Visual Builder"
+    : "2. System Access & WordPress Control Room";
   const section1Steps: PlanStep[] = [
-    {
-      id: `step-${stepIndex}`,
-      stepNumber: stepIndex++,
-      sectionTitle: isElementor
-        ? "3. Elementor Visual Builder"
-        : "2. System Access & WordPress Control Room",
-      title: "WordPress Admin Bar — Site Name & Visit Site Shortcut",
-      instruction: "In the WordPress admin dashboard, hover over your website's name [Site Name] in the top black admin toolbar and click [Visit Site Shortcut] to switch directly to the live public website.",
-      urlPath: "index.php",
-      action: "hover",
-      targetSelector: "#wp-admin-bar-site-name",
-      highlightSelectors: ["#wp-admin-bar-site-name", "#wp-admin-bar-view-site"],
-      labels: ["Site Name", "Visit Site Shortcut"],
-      figureCaption: `Figure ${stepIndex - 1} — WordPress Admin Bar — Site Name & Visit Site Shortcut`,
-      calloutNote: "Hover over the site title in the top admin bar to open the quick shortcut to your live public website.",
-    },
-    {
-      id: `step-${stepIndex}`,
-      stepNumber: stepIndex++,
-      sectionTitle: isElementor
-        ? "3. Elementor Visual Builder"
-        : "2. System Access & WordPress Control Room",
-      title: "Live Public Website Homepage Arrival",
-      instruction: "After clicking Visit Site, review the live public homepage [Homepage Headline] exactly as visitors see it, with the black admin toolbar [Top Admin Toolbar] across the top while logged in.",
-      urlPath: context.siteUrl,
-      action: "navigate",
-      highlightSelectors: ["#wpadminbar", "main h1"],
-      labels: ["Top Admin Toolbar", "Homepage Headline"],
-      figureCaption: `Figure ${stepIndex - 1} — Live Public Website Homepage Arrival`,
-      calloutNote: "This is the visitor view of your homepage; the admin bar proves you are logged in and can jump into editing.",
-    },
-    {
-      id: `step-${stepIndex}`,
-      stepNumber: stepIndex++,
-      sectionTitle: isElementor
-        ? "3. Elementor Visual Builder"
-        : "2. System Access & WordPress Control Room",
-      title: "Live Public Website — Edit with Elementor Action Shortcut",
-      instruction: "While viewing any page on your live public website, click the Edit with Elementor link [Edit with Elementor] in the top black toolbar to directly enter the visual builder.",
-      urlPath: context.siteUrl,
-      action: "hover",
-      targetSelector: "[id^=\"wp-admin-bar-elementor_edit\"]",
-      highlightSelectors: ["[id^=\"wp-admin-bar-elementor_edit\"]", "#wp-admin-bar-elementor_edit", "#wpadminbar"],
-      labels: ["Edit with Elementor", "Header & Footer Shortcuts"],
-      figureCaption: `Figure ${stepIndex - 1} — Live Public Website — Edit with Elementor Action Shortcut`,
-      calloutNote: "Clicking Edit with Elementor from the live site immediately opens the page in the visual drag-and-drop editor.",
-    },
+    buildVisitSiteStep(stepIndex++, entrySectionTitle),
+    buildArrivalStep(stepIndex++, entrySectionTitle, context.siteUrl),
+    buildTopBarElementorStep(stepIndex++, entrySectionTitle, context.siteUrl),
   ];
 
   if (isElementor) {
@@ -553,26 +499,12 @@ export function generateDeterministicPlan(
     ],
   });
 
-  // 3. Dashboard
+  // 3. Dashboard (owned by the dashboard section module)
+  const dashboardBuilt = buildDashboardStep(stepIndex++);
   sections.push({
     title: "3. WordPress Dashboard & Navigation",
     description: "Navigating the administrative dashboard and toolbar.",
-    steps: [
-      {
-        id: `step-${stepIndex}`,
-        stepNumber: stepIndex++,
-        sectionTitle: "3. WordPress Dashboard & Navigation",
-        title: "Main WordPress Dashboard Overview",
-        instruction: "Use the left navigation sidebar [Navigation Sidebar] to access content sections and the top admin bar [Top Admin Toolbar] for shortcuts and cache controls.",
-        urlPath: "index.php",
-        action: "navigate",
-        highlightSelectors: ["#adminmenu", "#wpadminbar"],
-        labels: ["Navigation Sidebar", "Top Admin Toolbar"],
-        figureCaption: `Figure ${stepIndex - 1} — WordPress Admin Dashboard and Left Navigation`,
-        calloutNote: "Ignore update badges and promotional notices during routine updates.",
-        preferPlanHighlights: true,
-      },
-    ],
+    steps: [dashboardBuilt],
   });
 
   // 4. Media
