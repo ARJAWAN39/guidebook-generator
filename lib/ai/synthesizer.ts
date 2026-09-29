@@ -7,7 +7,7 @@ import type { VisualReview } from "./visual-review";
 import type { GuideQualityReport } from "./quality-review";
 import { section2, renderControlRoomSection } from "../sections/section-2";
 import { renderWelcomeSection } from "../sections/section-1";
-import { findArrivalElementorExecutedStep, renderArrivalElementor, renderEntryMethodA } from "../sections/section-3";
+import { findArrivalElementorExecutedStep, findEntryMethodBExecutedStep, renderArrivalElementor, renderEntryMethodA, renderEntryMethodB } from "../sections/section-3";
 import { findSectionExecuted, frontendEntryMatchers } from "../sections/frontend-entry";
 
 export interface ExecutedStep {
@@ -1334,6 +1334,7 @@ function synthesizeBeginnerGuidebook(
   if (scope === "section3") {
     md += `\n**Part II — Elementor Visual Builder Masterclass**\n\n`;
     md += `- [3.1 Entry Method A: From the Live Website](#3-elementor-entry)\n`;
+    md += `- [3.2 Entry Method B: From WordPress Backend](#3-entry-method-b)\n`;
   }
   if (scope === "all") {
     md += `\n**Part II — Elementor Visual Builder Masterclass**\n\n`;
@@ -1417,9 +1418,16 @@ function synthesizeBeginnerGuidebook(
       renderScreenshot,
       missingNote: MISSING_SCREENSHOT_NOTE,
     });
+    const foundB = findEntryMethodBExecutedStep(guideSteps, assignedStepIds);
+    if (foundB) assignedStepIds.add(foundB.step.id);
+    md += renderEntryMethodB({
+      stepEntryMethodB: foundB,
+      renderScreenshot,
+      missingNote: MISSING_SCREENSHOT_NOTE,
+    });
     return {
       title: `Website Operations Handbook for ${domain} — Sections 1–3.2`,
-      summary: `Sections 1–3.2 only: welcome, login, control room, entry method A, and the live-site Elementor button for ${domain}.`,
+      summary: `Sections 1–3.2 only: welcome, login, control room, and both Elementor entry methods for ${domain}.`,
       markdown: sanitizeGuidebookMarkdown(md),
       stepsCount: guideSteps.length,
       readTimeMinutes: Math.max(5, Math.ceil(md.split(/\s+/).length / 200)),
@@ -1428,7 +1436,7 @@ function synthesizeBeginnerGuidebook(
         { title: "1. Welcome, Purpose & The 'DO NOT TOUCH' Red List Matrix", stepsCount: 1 },
         { title: "2. System Access & WordPress Control Room", stepsCount: (stepLogin ? 1 : 0) + (stepDashboard ? 1 : 0) },
         { title: "3.1 Entry Method A: From the Live Website", stepsCount: stepFrontend ? 1 : 0 },
-        { title: "3.2 Your Live Site — Edit with Elementor", stepsCount: 1 },
+        { title: "3.2 Entry Method B: From WordPress Backend", stepsCount: foundB ? 1 : 0 },
       ],
     };
   }

@@ -174,10 +174,12 @@ describe("section registry", () => {
         "Main WordPress Dashboard Overview",
         "WordPress Admin Bar — Site Name & Visit Site Shortcut",
         "Live Public Website — Edit with Elementor Button",
+        "All Pages — Edit with Elementor Row Shortcut",
       ]);
       const book = await synthesizeGuidebook(plan, [], ctx);
       expect(book.markdown).toContain("### 3.1 Entry Method A");
-      expect(book.markdown).toContain("### 3.2 Your Live Site");
+      // Sanitizer renumbers subsections in order: 3.1 entry, 3.2 live button, 3.3 backend.
+      expect(book.markdown).toContain("Entry Method B");
       expect(book.markdown).not.toContain("Arrival Check");
       expect(book.sections).toHaveLength(4);
       // Public steps navigate to the homepage origin, never /wp-admin.

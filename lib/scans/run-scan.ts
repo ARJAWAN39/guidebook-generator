@@ -35,10 +35,13 @@ import {
 import {
   annotateArrivalElementor,
   annotateEntryMethodA,
+  annotateEntryMethodB,
   captureArrivalElementorScreenshot,
   captureEntryMethodAScreenshot,
+  captureEntryMethodBScreenshot,
   isArrivalElementor,
   isEntryMethodA,
+  isEntryMethodB,
 } from "../sections/section-3";
 import { generateAutomationPlan, type AutomationPlan, type SiteDiscoveryContext } from "../ai/planner";
 import { synthesizeGuidebook, synthesizeWithBlueprint, type ExecutedStep, type GuidebookOutput } from "../ai/synthesizer";
@@ -784,18 +787,23 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
         const highlightSelectors = activeItems.map((it) => it.selector);
         const highlightLabels = activeItems.map((it) => it.label);
 
-        // Section-owned annotation: Figure 2 via section-2, 3.1 + 3.2 via
-        // section-3. All other sections use the generic annotator.
+        // Section-owned annotation: Figure 2 via section-2, 3.1 + live-site
+        // button + Pages-row link via section-3. All other sections use the
+        // generic annotator.
         const isDashboardOwned = isDashboardStep(planStep);
         const isEntryMethodAOwned = !isDashboardOwned && isEntryMethodA(planStep);
         const isArrivalElementorOwned = !isDashboardOwned && !isEntryMethodAOwned && isArrivalElementor(planStep);
+        const isEntryMethodBOwned =
+          !isDashboardOwned && !isEntryMethodAOwned && !isArrivalElementorOwned && isEntryMethodB(planStep);
         const annotationResult = isDashboardOwned
           ? await annotateDashboardControls(targetPage)
           : isEntryMethodAOwned
             ? await annotateEntryMethodA(targetPage)
             : isArrivalElementorOwned
               ? await annotateArrivalElementor(targetPage)
-              : await injectVisualAnnotations(targetPage, {
+              : isEntryMethodBOwned
+                ? await annotateEntryMethodB(targetPage)
+                : await injectVisualAnnotations(targetPage, {
                 stepNumber: stepNum,
                 highlightSelectors: highlightSelectors.length > 0 ? highlightSelectors : ["#elementor-panel, .page-title-action, #the-list, #wpbody-content"],
                 calloutText: planStep.title,
@@ -865,6 +873,8 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
           viewport = await captureEntryMethodAScreenshot(targetPage, [piiMask]);
         } else if (isArrivalElementorOwned) {
           viewport = await captureArrivalElementorScreenshot(targetPage, [piiMask]);
+        } else if (isEntryMethodBOwned) {
+          viewport = await captureEntryMethodBScreenshot(targetPage, [piiMask]);
         } else {
           try {
             viewport = await targetPage.screenshot({

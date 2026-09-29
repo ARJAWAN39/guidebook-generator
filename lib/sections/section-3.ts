@@ -9,6 +9,33 @@ export const ENTRY_METHOD_A_TITLE = "WordPress Admin Bar — Site Name & Visit S
 export const ENTRY_METHOD_A_LABELS = ["Site Name", "Visit Site Shortcut"];
 export const ARRIVAL_ELEMENTOR_TITLE = "Live Public Website — Edit with Elementor Button";
 export const ARRIVAL_ELEMENTOR_LABELS = ["Edit with Elementor"];
+export const ENTRY_METHOD_B_TITLE = "All Pages — Edit with Elementor Row Shortcut";
+export const ENTRY_METHOD_B_LABELS = ["Edit with Elementor"];
+
+/** 3.2 figure identity: the Pages-row Elementor link, nothing else. */
+export function isEntryMethodB(step: PlanStep): boolean {
+  const h = `${step.urlPath} ${step.title} ${step.targetSelector || ""} ${(step.labels || []).join(" ")} ${(step.highlightSelectors || []).join(" ")}`;
+  if (/wp-login|login portal|dashboard|visit site|view site|live public website|widget|navigator|inspector|responsive|theme builder/i.test(h)) return false;
+  return /edit with elementor row|row.*elementor|all pages.*elementor|pages.*row shortcut/i.test(h);
+}
+
+export function buildEntryMethodBStep(stepIndex: number): PlanStep {
+  return {
+    id: "section-entry-method-b",
+    stepNumber: stepIndex,
+    sectionTitle: "3. Elementor Visual Builder",
+    title: ENTRY_METHOD_B_TITLE,
+    instruction:
+      "In Pages → All Pages [Pages Directory], hover any page row [Page Row] and click its Edit with Elementor link [Edit with Elementor] to open that page in the visual editor.",
+    urlPath: "edit.php?post_type=page",
+    action: "hover",
+    targetSelector: "#the-list tr .row-title",
+    highlightSelectors: ["#the-list tr a.elementor-edit-link", "#the-list"],
+    labels: [...ENTRY_METHOD_B_LABELS],
+    figureCaption: `Figure ${stepIndex} — Pages Directory with Edit with Elementor Row Link`,
+    calloutNote: "Hovering a page row reveals its quick links including Edit with Elementor.",
+  };
+}
 
 /** 3.1 figure identity: the Visit Site hover step, nothing else. */
 export function isEntryMethodA(step: PlanStep): boolean {
@@ -292,21 +319,145 @@ export async function captureEntryMethodAScreenshot(page: Page, mask?: Locator[]
   }
 }
 
+export interface EntryMethodBAnnotationResult {
+  count: number;
+  labels: string[];
+}
+
+/**
+ * Section 3 owns 3.2 end-to-end: hovers the first page row to reveal its
+ * quick links, boxes the Edit with Elementor row link with a fixed corner
+ * badge. No searching, so the badge can never drift.
+ */
+export async function annotateEntryMethodB(page: Page): Promise<EntryMethodBAnnotationResult> {
+  await page
+    .hover("#the-list tr .row-title, #the-list tr:first-child")
+    .catch(() => undefined);
+  await page.waitForTimeout(350).catch(() => undefined);
+
+  return page.evaluate(() => {
+    // NOTE: flat loops only - nested named functions get __name-wrapped and
+    // throw in the browser.
+    const existing = document.querySelectorAll(".guidebook-annotation-box, .guidebook-annotation-badge");
+    for (let i = 0; i < existing.length; i++) existing[i].remove();
+
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    // Force row quick-links visible (headless hover can be flaky).
+    const rows = document.querySelectorAll("#the-list tr");
+    for (let i = 0; i < rows.length; i++) {
+      const actions = (rows[i] as HTMLElement).querySelectorAll(".row-actions");
+      for (let j = 0; j < actions.length; j++) {
+        const a = actions[j] as HTMLElement;
+        a.style.visibility = "visible";
+        a.style.opacity = "1";
+      }
+    }
+    // The Elementor row link: href carries action=elementor.
+    let link: HTMLElement | null = null;
+    const candidates = document.querySelectorAll("#the-list a");
+    for (let i = 0; i < candidates.length && !link; i++) {
+      const a = candidates[i] as HTMLAnchorElement;
+      const href = a.getAttribute("href") || "";
+      if (href.indexOf("action=elementor") === -1) continue;
+      const style = window.getComputedStyle(a);
+      if (style.display === "none" || style.visibility === "hidden") continue;
+      const r = a.getBoundingClientRect();
+      if (r.width < 10 || r.height < 10) continue;
+      link = a;
+    }
+    const b = link
+      ? link.getBoundingClientRect()
+      : { left: 200, top: 200, width: 140, height: 24, right: 340, bottom: 224 };
+
+    const box = document.createElement("div");
+    box.className = "guidebook-annotation-box";
+    box.style.position = "fixed";
+    box.style.top = `${Math.round(b.top - 2)}px`;
+    box.style.left = `${Math.round(b.left - 2)}px`;
+    box.style.width = `${Math.round(b.width + 4)}px`;
+    box.style.height = `${Math.round(b.height + 4)}px`;
+    box.style.border = "2.5px solid #e11d48";
+    box.style.borderRadius = "6px";
+    box.style.backgroundColor = "rgba(225, 29, 72, 0.08)";
+    box.style.boxShadow = "0 0 0 1px #ffffff, 0 4px 14px rgba(0, 0, 0, 0.25)";
+    box.style.pointerEvents = "none";
+    box.style.zIndex = "999999";
+    document.body.appendChild(box);
+
+    const badge = document.createElement("div");
+    badge.className = "guidebook-annotation-badge";
+    badge.style.position = "fixed";
+    badge.style.top = `${Math.max(4, Math.min(Math.round(b.bottom - 15), vh - 34))}px`;
+    badge.style.left = `${Math.max(4, Math.min(Math.round(b.right - 15), vw - 34))}px`;
+    badge.style.width = "30px";
+    badge.style.height = "30px";
+    badge.style.backgroundColor = "#e11d48";
+    badge.style.color = "#ffffff";
+    badge.style.fontFamily = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif";
+    badge.style.fontSize = "16px";
+    badge.style.fontWeight = "800";
+    badge.style.lineHeight = "30px";
+    badge.style.textAlign = "center";
+    badge.style.borderRadius = "50%";
+    badge.style.boxShadow = "0 0 0 2.5px #ffffff, 0 3px 10px rgba(0, 0, 0, 0.45)";
+    badge.style.pointerEvents = "none";
+    badge.style.zIndex = "1000000";
+    badge.style.display = "flex";
+    badge.style.alignItems = "center";
+    badge.style.justifyContent = "center";
+    badge.textContent = "1";
+    document.body.appendChild(badge);
+    return { count: 1, labels: ["Edit with Elementor"] };
+  });
+}
+
+/**
+ * Section 3 owns its 3.2 capture: viewport PNG with PII masking + retry.
+ */
+export async function captureEntryMethodBScreenshot(page: Page, mask?: Locator[]): Promise<Buffer | null> {
+  try {
+    return await page.screenshot({
+      type: "png",
+      fullPage: false,
+      animations: "disabled",
+      ...(mask && mask.length > 0 ? { mask, maskColor: "#64748b" } : {}),
+      timeout: 8000,
+    });
+  } catch {
+    try {
+      return await page.screenshot({ type: "png", fullPage: false, animations: "disabled", timeout: 6000 });
+    } catch {
+      return null;
+    }
+  }
+}
+
 export const section3: SectionModule = {
   id: "section-3",
   title: "Elementor Visual Builder Entry",
   buildSteps(ctx: SiteDiscoveryContext, startIndex: number) {
     const visit = buildVisitSiteStep(startIndex, "3. Elementor Visual Builder");
     const arrival = buildArrivalElementorStep(startIndex + 1, ctx.siteUrl);
-    return { steps: [visit, arrival], nextIndex: startIndex + 2 };
+    const backend = buildEntryMethodBStep(startIndex + 2);
+    return { steps: [visit, arrival, backend], nextIndex: startIndex + 3 };
   },
   ownsPlanStep(step: PlanStep): boolean {
-    return isEntryMethodA(step) || isArrivalElementor(step);
+    return isEntryMethodA(step) || isArrivalElementor(step) || isEntryMethodB(step);
   },
   findExecutedStep(steps: ExecutedStep[], usedIds: Set<string>): ExecutedStep | undefined {
-    return steps.find((s) => !usedIds.has(s.step.id) && (isEntryMethodA(s.step) || isArrivalElementor(s.step)));
+    return steps.find(
+      (s) => !usedIds.has(s.step.id) && (isEntryMethodA(s.step) || isArrivalElementor(s.step) || isEntryMethodB(s.step)),
+    );
   },
 };
+
+export function findEntryMethodBExecutedStep(
+  steps: ExecutedStep[],
+  usedIds: Set<string>,
+): ExecutedStep | undefined {
+  return steps.find((s) => !usedIds.has(s.step.id) && isEntryMethodB(s.step));
+}
 
 export function findArrivalElementorExecutedStep(
   steps: ExecutedStep[],
@@ -355,11 +506,33 @@ export interface ArrivalElementorRenderArgs {
  */
 export function renderArrivalElementor(args: ArrivalElementorRenderArgs): string {
   const { stepArrivalElementor, renderScreenshot, missingNote } = args;
-  let md = `### 3.2 Your Live Site — Click "Edit with Elementor"\n`;
+  let md = `### 3.1 — continued: Launch Elementor from the Live Toolbar\n`;
   md += `After clicking **Visit Site**, your browser opens the live public homepage — exactly what your visitors see. Because you are logged in, the black admin toolbar stays visible across the top.\n\n`;
   md += `1. Confirm the page shown is the one you want to edit.\n`;
   md += `2. In the top black toolbar, click the **Edit with Elementor** button [Edit with Elementor].\n`;
   md += `3. Elementor opens this exact page in the visual drag-and-drop editor.\n\n`;
   md += renderScreenshot(stepArrivalElementor, "Live Public Website with Edit with Elementor Shortcut", "3.2") || missingNote;
+  return md;
+}
+
+export interface EntryMethodBRenderArgs {
+  stepEntryMethodB?: ExecutedStep;
+  renderScreenshot: (step?: ExecutedStep, captionTitle?: string, figureLabel?: string) => string;
+  missingNote: string;
+}
+
+/**
+ * Renders 3.2: Entry Method B — hover any page in Pages → All Pages and click
+ * its Edit with Elementor row link.
+ */
+export function renderEntryMethodB(args: EntryMethodBRenderArgs): string {
+  const { stepEntryMethodB, renderScreenshot, missingNote } = args;
+  let md = `### 3.2 Entry Method B: From WordPress Backend — Pages → All Pages\n`;
+  md += `If you prefer working from inside the admin dashboard:\n\n`;
+  md += `1. In the dark left sidebar, click **Pages → All Pages**.\n`;
+  md += `2. Hover your mouse over any page row to reveal its quick links.\n`;
+  md += `3. Click the **Edit with Elementor** link [Edit with Elementor] in that row.\n`;
+  md += `4. Elementor opens that exact page in the visual drag-and-drop editor.\n\n`;
+  md += renderScreenshot(stepEntryMethodB, "Pages Directory with Edit with Elementor Row Link", "3.3") || missingNote;
   return md;
 }
