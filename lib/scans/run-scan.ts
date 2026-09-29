@@ -821,7 +821,10 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
           "body.edit-comments-php #the-comment-list .author",
         ].join(","));
 
-        if (planStep.action === "hover" && planStep.targetSelector) {
+        // Generic hover reveal for dropdown steps. Section-3's live-site
+        // button needs no hover — hovering opens its submenu and clutters
+        // the Figure 3.2 shot.
+        if (planStep.action === "hover" && planStep.targetSelector && !isArrivalElementorOwned) {
           await targetPage.evaluate((selector) => {
             const el = document.querySelector(selector);
             if (el) {
