@@ -5,7 +5,7 @@ import {
   buildVisitSiteStep,
 } from "../sections/frontend-entry";
 import { buildDashboardStep, pinDashboardHighlights, section2 } from "../sections/section-2";
-import { section3 } from "../sections/section-3";
+import { section3 } from "../sections/section-3-entry";
 export { pinDashboardHighlights };
 
 export interface PlanStep {

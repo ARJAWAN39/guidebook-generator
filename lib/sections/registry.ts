@@ -1,5 +1,5 @@
 import { section2 } from "./section-2";
-import { section3 } from "./section-3";
+import { section3 } from "./section-3-entry";
 import { frontendEntrySection } from "./frontend-entry";
 import type { SectionModule } from "./types";
 import type { PlanStep } from "../ai/planner";

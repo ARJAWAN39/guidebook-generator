@@ -7,7 +7,7 @@ import type { VisualReview } from "./visual-review";
 import type { GuideQualityReport } from "./quality-review";
 import { section2, renderControlRoomSection } from "../sections/section-2";
 import { renderWelcomeSection } from "../sections/section-1";
-import { findArrivalElementorExecutedStep, isEntryMethodB, renderArrivalElementor, renderEntryMethodA, renderEntryMethodB } from "../sections/section-3";
+import { findArrivalElementorExecutedStep, isEntryMethodB, renderArrivalElementor, renderEntryMethodA, renderEntryMethodB } from "../sections/section-3-entry";
 import { findSectionExecuted, frontendEntryMatchers } from "../sections/frontend-entry";
 
 export interface ExecutedStep {

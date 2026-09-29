@@ -42,7 +42,7 @@ import {
   isArrivalElementor,
   isEntryMethodA,
   isEntryMethodB,
-} from "../sections/section-3";
+} from "../sections/section-3-entry";
 import { generateAutomationPlan, type AutomationPlan, type SiteDiscoveryContext } from "../ai/planner";
 import { synthesizeGuidebook, synthesizeWithBlueprint, type ExecutedStep, type GuidebookOutput } from "../ai/synthesizer";
 import { detectWebsiteArchetype, ARCHETYPE_BLUEPRINTS } from "../ai/archetypes";
