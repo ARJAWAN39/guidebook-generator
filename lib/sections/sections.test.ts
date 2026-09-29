@@ -179,6 +179,18 @@ describe("section registry", () => {
       expect(book.markdown).toContain("### 3.2 Your Live Site");
       expect(book.markdown).not.toContain("Arrival Check");
       expect(book.sections).toHaveLength(4);
+      // With evidence, figures use section labels 3.1 / 3.2.
+      const withEvidence = plan.sections.flatMap((s) => s.steps).map((st, i) => ({
+        step: st,
+        success: true,
+        screenshotUrl: `https://img/${i}.png`,
+        pageTitle: st.title,
+        currentUrl: st.urlPath,
+        evidence: { buttons: ["B"], headings: ["H"], tableRows: [] as string[], tabs: [] as string[] },
+      }));
+      const book2 = await synthesizeGuidebook(plan, withEvidence, ctx);
+      expect(book2.markdown).toContain("Figure 3.1 —");
+      expect(book2.markdown).toContain("Figure 3.2 —");
     } finally {
       if (prev === undefined) delete process.env.GUIDEBOOK_SECTION_SCOPE;
       else process.env.GUIDEBOOK_SECTION_SCOPE = prev;

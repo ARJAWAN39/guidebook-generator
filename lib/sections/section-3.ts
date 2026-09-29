@@ -303,7 +303,7 @@ export function findArrivalElementorExecutedStep(
 export interface EntryMethodARenderArgs {
   domain: string;
   stepEntryMethodA?: ExecutedStep;
-  renderScreenshot: (step?: ExecutedStep, captionTitle?: string) => string;
+  renderScreenshot: (step?: ExecutedStep, captionTitle?: string, figureLabel?: string) => string;
   missingNote: string;
 }
 
@@ -324,13 +324,13 @@ export function renderEntryMethodA(args: EntryMethodARenderArgs): string {
   md += `3. In the dropdown menu that appears, click **Visit Site**.\n`;
   md += `4. Your browser will switch from the admin dashboard to your live public website.\n\n`;
   md += `Once you are viewing the live page while logged in as admin, the black toolbar stays visible across the top — click **Edit with Elementor** there to jump straight into editing that page.\n\n`;
-  md += renderScreenshot(stepEntryMethodA, "WordPress Admin Bar — Site Name & Visit Site Shortcut") || missingNote;
+  md += renderScreenshot(stepEntryMethodA, "WordPress Admin Bar — Site Name & Visit Site Shortcut", "3.1") || missingNote;
   return md;
 }
 
 export interface ArrivalElementorRenderArgs {
   stepArrivalElementor?: ExecutedStep;
-  renderScreenshot: (step?: ExecutedStep, captionTitle?: string) => string;
+  renderScreenshot: (step?: ExecutedStep, captionTitle?: string, figureLabel?: string) => string;
   missingNote: string;
 }
 
@@ -345,6 +345,6 @@ export function renderArrivalElementor(args: ArrivalElementorRenderArgs): string
   md += `1. Confirm the page shown is the one you want to edit.\n`;
   md += `2. In the top black toolbar, click the **Edit with Elementor** button [Edit with Elementor].\n`;
   md += `3. Elementor opens this exact page in the visual drag-and-drop editor.\n\n`;
-  md += renderScreenshot(stepArrivalElementor, "Live Public Website with Edit with Elementor Shortcut") || missingNote;
+  md += renderScreenshot(stepArrivalElementor, "Live Public Website with Edit with Elementor Shortcut", "3.2") || missingNote;
   return md;
 }

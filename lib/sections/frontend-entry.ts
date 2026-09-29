@@ -24,6 +24,8 @@ function isArrival(step: PlanStep): boolean {
 
 function isTopBarElementor(step: PlanStep): boolean {
   const h = identityHaystack(step);
+  // The section-3 Figure 3.2 button step belongs to section-3, never here.
+  if (/edit with elementor button/i.test(h)) return false;
   return /wp-admin-bar-elementor|elementor_edit|top admin bar.*elementor|elementor.*top admin bar|live public website.*elementor|edit with elementor action shortcut|edit with elementor link|frontend.*elementor|elementor.*frontend/i.test(h);
 }
 

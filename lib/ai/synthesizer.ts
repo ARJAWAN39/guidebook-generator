@@ -1034,7 +1034,7 @@ function getCalloutKnowledge(
 
 function generateDetailedCalloutBreakdown(
   step: ExecutedStep,
-  figureNumber: number,
+  figureNumber: number | string,
   context: SiteDiscoveryContext,
   understanding?: SiteSystemUnderstanding
 ): string {
@@ -1282,16 +1282,17 @@ function synthesizeBeginnerGuidebook(
   const MISSING_SCREENSHOT_NOTE =
     `> ⚠️ **Screenshot missing:** the automated scan did not capture this screen, so only written steps are shown. ` +
     `Re-run the scan and check the scan findings log for \`screenshot_excluded\` or \`visual_evidence_rejected\` entries for this workflow.\n\n`;
-  const renderScreenshot = (step?: ExecutedStep, captionTitle?: string): string => {
+  const renderScreenshot = (step?: ExecutedStep, captionTitle?: string, figureLabel?: string): string => {
     const imgUrl = step?.screenshotUrl || step?.fullPageScreenshotUrl;
     if (!step || !imgUrl || usedStepIds.has(step.step.id)) return "";
     usedStepIds.add(step.step.id);
     const currentFigNum = figureIndex++;
-    const caption = `Figure ${currentFigNum} — ${cleanGuideText(captionTitle || step.step.figureCaption || step.step.title)}`;
+    const figTag = figureLabel || `${currentFigNum}`;
+    const caption = `Figure ${figTag} — ${cleanGuideText(captionTitle || step.step.figureCaption || step.step.title)}`;
 
     let out = `\n![${caption}](${imgUrl})\n\n`;
     out += `*${caption}*\n\n`;
-    out += generateDetailedCalloutBreakdown(step, currentFigNum, context, understanding);
+    out += generateDetailedCalloutBreakdown(step, figTag, context, understanding);
     return out;
   };
 
