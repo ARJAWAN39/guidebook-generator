@@ -8,6 +8,7 @@ import {
 import { SECTION_REGISTRY, sectionIdForPlanStep } from "./registry";
 import { guidebookSectionScope, generateDeterministicPlan } from "../ai/planner";
 import { synthesizeGuidebook } from "../ai/synthesizer";
+import { dedupeExecutedSteps } from "../ai/system-understanding";
 import type { PlanStep } from "../ai/planner";
 import type { ExecutedStep } from "../ai/synthesizer";
 
@@ -180,5 +181,36 @@ describe("section registry", () => {
       if (prev === undefined) delete process.env.GUIDEBOOK_SECTION_SCOPE;
       else process.env.GUIDEBOOK_SECTION_SCOPE = prev;
     }
+  });
+
+  it("dedupe keeps visit-site and dashboard as separate workflows", () => {
+    const base = {
+      success: true,
+      screenshotUrl: "https://img/1.png",
+      pageTitle: "Dashboard ‹ Test — WordPress",
+      currentUrl: "https://test/wp-admin/index.php",
+      evidence: { buttons: [], headings: [], tableRows: [], tabs: [] },
+    };
+    const dashboard = {
+      ...base,
+      step: {
+        id: "d", stepNumber: 2, sectionTitle: "t", title: "Main WordPress Dashboard Overview",
+        instruction: "x", urlPath: "index.php", action: "navigate" as const,
+        highlightSelectors: [], figureCaption: "f",
+      },
+    };
+    const visitSite = {
+      ...base,
+      step: {
+        id: "v", stepNumber: 1, sectionTitle: "t",
+        title: "WordPress Admin Bar — Site Name & Visit Site Shortcut",
+        instruction: "x", urlPath: "index.php", action: "hover" as const,
+        targetSelector: "#wp-admin-bar-site-name",
+        highlightSelectors: ["#wp-admin-bar-site-name"], figureCaption: "f",
+      },
+    };
+    const { steps, duplicateGroups } = dedupeExecutedSteps([dashboard, visitSite]);
+    expect(steps.map((s) => s.step.id).sort()).toEqual(["d", "v"]);
+    expect(duplicateGroups).toEqual([]);
   });
 });

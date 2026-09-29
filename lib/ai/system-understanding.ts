@@ -127,6 +127,10 @@ function workflowKeyFor(step: ExecutedStep): string {
   if (urlPath.includes("plugins.php") || urlPath.includes("plugin-install.php")) return "plugins";
   if (urlPath.includes("themes.php") || urlPath.includes("customize.php")) return "appearance";
   if (urlPath.includes("options-")) return "settings";
+  // The Visit Site hover lives on the dashboard URL with the dashboard tab
+  // title — without its own bucket it merges into "dashboard" and one of the
+  // two figures silently disappears before synthesis.
+  if (title.includes("visit site") || title.includes("site name") || title.includes("wp-admin-bar")) return "adminbar.visit-site";
   if (title.includes("dashboard")) return "dashboard";
   return `screen.${cleanText(title).toLowerCase().replace(/[^a-z0-9]+/g, ".").replace(/^\.+|\.+$/g, "") || "unknown"}`;
 }
