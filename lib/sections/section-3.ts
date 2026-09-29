@@ -506,7 +506,9 @@ export interface ArrivalElementorRenderArgs {
  */
 export function renderArrivalElementor(args: ArrivalElementorRenderArgs): string {
   const { stepArrivalElementor, renderScreenshot, missingNote } = args;
-  let md = `### 3.1 — continued: Launch Elementor from the Live Toolbar\n`;
+  // No numbered heading here: this figure belongs to 3.1, so the backend
+  // method below sanitizes to a clean 3.2.
+  let md = `The screenshot below shows the live homepage with the logged-in toolbar — the red box marks the exact button to click:\n\n`;
   md += `After clicking **Visit Site**, your browser opens the live public homepage — exactly what your visitors see. Because you are logged in, the black admin toolbar stays visible across the top.\n\n`;
   md += `1. Confirm the page shown is the one you want to edit.\n`;
   md += `2. In the top black toolbar, click the **Edit with Elementor** button [Edit with Elementor].\n`;
