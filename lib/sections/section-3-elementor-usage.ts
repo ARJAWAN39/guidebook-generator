@@ -5,13 +5,16 @@
  * the editor is open. Nothing from section-3-entry.ts (Visit Site, live-site
  * button, Pages-row link) is repeated here.
  *
- * ASSUMPTIONS (no reference image was attached — built from the standard
- * Elementor 3.x editor workspace; send Image 1 and this file will be aligned
- * control-for-control):
- * - Left panel with Elements widgets, panel search, and Content/Style tabs.
- * - Panel footer: History, Responsive switcher, Navigator, Page Settings.
- * - Top bar: document title, device preview icons, Preview, Publish/Update.
- * - Canvas: sections/columns with handles, inline text editing, right-click.
+ * ALIGNED TO IMAGE 1 (gx.site post-24 editor, Elementor with top bar):
+ * - Left Elements panel: Widgets/Components/Globals tabs, "Search Widget…"
+ *   box, "Atomic Elements" group (Div block, Flexbox, Tabs, Heading, Image,
+ *   Paragraph, SVG, Button, YouTube, Divider, Video), "Custom Widget" upsell.
+ * - Top bar: logo menu, + add, history clock, Home document dropdown,
+ *   Desktop/Tablet/Mobile device icons, Preview eye, green Publish button,
+ *   purple settings arrow.
+ * - Canvas: live homepage (hero headline, VIEW PRODUCTS button).
+ * - Right: Structure Navigator panel open, listing Container rows.
+ * Browser chrome (address bar, bookmarks) is the operator's browser, not WP.
  *
  * Design: one small, clearly named function per option. All share runUsageStep
  * for uniform error handling + logging. ELEMENTOR_OPTIONS is the single
@@ -22,7 +25,7 @@ export enum ElementorPanel {
   TopBar = "Top Bar",
   WidgetPanel = "Widget / Elements Panel",
   InspectorTabs = "Content & Style Tabs",
-  PageSettings = "Page Settings (Gear)",
+  PageSettings = "Page Settings",
   Navigator = "Structure Navigator",
   History = "History & Revisions",
   Responsive = "Responsive Preview",
@@ -102,49 +105,142 @@ async function locateOption(page: UsagePage, option: EditableOption): Promise<Us
 }
 
 // ---------------------------------------------------------------------------
-// Catalog: every editable option, grouped by panel. Append-only.
+// Catalog: every editable option visible in Image 1, grouped by panel.
+// Append-only: new options go at the end of their group.
 // ---------------------------------------------------------------------------
 
 export const ELEMENTOR_OPTIONS: EditableOption[] = [
-  // Top bar.
+  // Top bar (left cluster).
   {
-    id: "topbar-document-title",
-    label: "Document Title",
+    id: "topbar-menu",
+    label: "Main Menu",
     panel: ElementorPanel.TopBar,
-    selectors: ["#elementor-panel-header-title", ".elementor-panel-header-title"],
-    whatItIs: "The name of the page currently open in the editor.",
-    whenToUse: "Confirm you are editing the intended page before changing anything.",
-    howTo: ["Glance at the top bar title.", "If it is the wrong page, exit and reopen the correct one."],
+    selectors: ["[aria-label*='Menu' i]", "#elementor-panel-header-menu-button", "header button:has-text('Menu')"],
+    whatItIs: "Elementor logo button opening the main menu (Site Settings, Theme Builder, exit to WordPress).",
+    whenToUse: "Reach site-wide settings or leave the editor back to the dashboard.",
+    howTo: ["Click the Elementor logo top-left.", "Pick Site Settings or Exit to Dashboard."],
   },
+  {
+    id: "topbar-add",
+    label: "Add New (+)",
+    panel: ElementorPanel.TopBar,
+    selectors: ["button[aria-label*='Add' i]", "header button:has-text('+')"],
+    whatItIs: "Plus button for inserting new content from the top bar.",
+    whenToUse: "Start a new section without scrolling the canvas.",
+    howTo: ["Click +.", "Choose the block type to insert."],
+  },
+  {
+    id: "topbar-history",
+    label: "History (Clock)",
+    panel: ElementorPanel.TopBar,
+    selectors: ["button[aria-label*='History' i]", "header [class*='history']"],
+    whatItIs: "Clock icon opening actions history and saved revisions.",
+    whenToUse: "Undo a mistake made minutes ago, or restore yesterday's version.",
+    howTo: ["Click the clock icon.", "Pick an earlier action or revision to revert."],
+  },
+  {
+    id: "document-switcher",
+    label: "Document Switcher (Home)",
+    panel: ElementorPanel.TopBar,
+    selectors: ["button:has-text('Home')", "[aria-label*='Document' i]", "#elementor-panel-header-title"],
+    whatItIs: "Dropdown showing the open page (Home) — switch documents without exiting.",
+    whenToUse: "Jump to another page's editor from inside Elementor.",
+    howTo: ["Click Home.", "Pick another page from the list."],
+  },
+  // Top bar (device preview).
+  {
+    id: "device-desktop",
+    label: "Desktop Preview",
+    panel: ElementorPanel.Responsive,
+    selectors: ["button[aria-label*='Desktop' i]"],
+    whatItIs: "Desktop-width canvas preview (default).",
+    whenToUse: "Edit the full-width layout.",
+    howTo: ["Click the monitor icon.", "Canvas returns to desktop width."],
+  },
+  {
+    id: "device-tablet",
+    label: "Tablet Preview",
+    panel: ElementorPanel.Responsive,
+    selectors: ["button[aria-label*='Tablet' i]"],
+    whatItIs: "Tablet-width canvas preview.",
+    whenToUse: "Check stacking and spacing on tablets before publishing.",
+    howTo: ["Click the tablet icon.", "Fix any overlap, then return to desktop."],
+  },
+  {
+    id: "device-mobile",
+    label: "Mobile Preview",
+    panel: ElementorPanel.Responsive,
+    selectors: ["button[aria-label*='Mobile' i]"],
+    whatItIs: "Phone-width canvas preview.",
+    whenToUse: "Always before publishing — most visitors arrive on phones.",
+    howTo: ["Click the phone icon.", "Verify text size and button reachability."],
+  },
+  // Top bar (right cluster).
   {
     id: "topbar-preview",
-    label: "Preview Changes",
+    label: "Preview Changes (Eye)",
     panel: ElementorPanel.TopBar,
-    selectors: ["button[aria-label*='Preview' i]", "#elementor-panel-footer-preview"],
-    whatItIs: "Opens the current unsaved draft in a new tab.",
-    whenToUse: "Check your edits look right before publishing.",
+    selectors: ["button[aria-label*='Preview' i]"],
+    whatItIs: "Eye icon opening the unsaved draft in a new tab.",
+    whenToUse: "Check edits look right before publishing.",
     howTo: ["Click the eye icon.", "Review the preview tab, then close it."],
   },
-  // Widget panel.
+  {
+    id: "publish-button",
+    label: "Publish",
+    panel: ElementorPanel.Publishing,
+    selectors: ["button:has-text('Publish')", "#elementor-panel-saver-button-publish", "#elementor-panel-footer-saver-publish"],
+    whatItIs: "Green button saving all edits live.",
+    whenToUse: "Only after previewing on desktop and mobile.",
+    howTo: ["Review changes.", "Click Publish.", "Verify the live page in an Incognito window."],
+  },
+  {
+    id: "publish-settings",
+    label: "Publish Settings (Arrow)",
+    panel: ElementorPanel.Publishing,
+    selectors: ["button[aria-label*='Publish settings' i]", "button[aria-label*='Save options' i]"],
+    whatItIs: "Purple arrow beside Publish with extra save options (Save Draft, Save Template).",
+    whenToUse: "Save work-in-progress without going live, or reuse the design as a template.",
+    howTo: ["Click the purple arrow.", "Pick Save Draft or Save as Template."],
+  },
+  // Left Elements panel.
+  {
+    id: "panel-tabs",
+    label: "Panel Tabs (Widgets/Components/Globals)",
+    panel: ElementorPanel.WidgetPanel,
+    selectors: [".elementor-panel-navigation-tab:has-text('Widgets')", "[role='tab']:has-text('Widgets')", "button:has-text('Components')"],
+    whatItIs: "Three tabs switching the left panel between widgets, components, and global styles.",
+    whenToUse: "Find prebuilt components or edit site-wide global colors/fonts.",
+    howTo: ["Click Widgets, Components, or Globals.", "The panel content switches."],
+  },
   {
     id: "widget-search",
-    label: "Search Widgets",
+    label: "Search Widget",
     panel: ElementorPanel.WidgetPanel,
-    selectors: ["#elementor-panel-elements-search-input"],
+    selectors: ["#elementor-panel-elements-search-input", "input[placeholder*='Search Widget' i]"],
     whatItIs: "Filter box over the widget library.",
     whenToUse: "Find Heading, Image, Button, or any widget by name instead of scrolling.",
     howTo: ["Click the search box.", "Type the widget name.", "Drag the result onto the canvas."],
   },
   {
-    id: "widget-grid",
-    label: "Basic Widgets Grid",
+    id: "atomic-elements",
+    label: "Atomic Elements Grid",
     panel: ElementorPanel.WidgetPanel,
-    selectors: [".elementor-panel-category-basic", "#elementor-panel-elements-wrapper"],
-    whatItIs: "The grid of draggable content blocks (Heading, Text, Image, Button…).",
-    whenToUse: "Add new content to the page.",
-    howTo: ["Pick a widget tile.", "Drag it onto the canvas where you want it."],
+    selectors: [".elementor-panel-category-items", "#elementor-panel-elements-wrapper"],
+    whatItIs: "The tile grid of building blocks: Div block, Flexbox, Tabs, Heading, Image, Paragraph, SVG, Button, YouTube, Divider, Video.",
+    whenToUse: "Add any content block to the page.",
+    howTo: ["Locate the tile (e.g. Heading).", "Drag it onto the canvas where you want it."],
   },
-  // Inspector tabs.
+  {
+    id: "custom-widget-ai",
+    label: "Custom Widget (AI Upsell)",
+    panel: ElementorPanel.WidgetPanel,
+    selectors: [":has-text('Try for free')", ":has-text('Custom Widget')"],
+    whatItIs: "Promotional panel for AI-generated custom widgets (paid feature).",
+    whenToUse: "Never for routine editing — informational only, do not purchase without approval.",
+    howTo: ["Ignore during normal editing."],
+  },
+  // Inspector tabs (appear when a widget is selected).
   {
     id: "tab-content",
     label: "Content Tab",
@@ -163,73 +259,53 @@ export const ELEMENTOR_OPTIONS: EditableOption[] = [
     whenToUse: "Restyle a widget without touching other content.",
     howTo: ["Select the widget.", "Click the Style tab.", "Adjust colors, typography, or spacing."],
   },
-  // Page settings.
+  // Page settings (via main menu in this UI version).
   {
     id: "page-settings-open",
-    label: "Page Settings Icon",
+    label: "Page Settings",
     panel: ElementorPanel.PageSettings,
-    selectors: ["button[aria-label*='Page Settings' i]", "#elementor-panel-footer-settings"],
-    whatItIs: "Gear icon opening document-level settings.",
-    whenToUse: "Set page title, status, featured image, or hide the page title.",
-    howTo: ["Click the gear icon.", "Edit Title, Status, or Featured Image.", "Return via the Elements icon."],
+    selectors: ["button[aria-label*='Page Settings' i]", "#elementor-panel-footer-settings", "button:has-text('Page Settings')"],
+    whatItIs: "Document-level settings: page title, status, featured image, hide title.",
+    whenToUse: "Set metadata or hide the page title before publishing.",
+    howTo: ["Open via the main menu or gear icon.", "Edit Title, Status, or Featured Image."],
   },
-  {
-    id: "page-settings-panel",
-    label: "Page Settings Panel",
-    panel: ElementorPanel.PageSettings,
-    selectors: ["#elementor-panel-page-editor", "#elementor-controls"],
-    whatItIs: "The settings form itself (title, slug, status, featured image).",
-    whenToUse: "Review or change document metadata before publishing.",
-    howTo: ["Open Page Settings.", "Update the fields.", "Publish to apply."],
-  },
-  // Navigator.
+  // Navigator (open on the right in Image 1).
   {
     id: "navigator-toggle",
     label: "Structure Toggle Button",
     panel: ElementorPanel.Navigator,
     selectors: ["button[aria-label*='Structure' i]", "[class*='navigator-toggle']", "#elementor-panel-footer-navigator"],
-    whatItIs: "Button opening the page outline tree.",
-    whenToUse: "Select nested sections that are hard to click on canvas.",
-    howTo: ["Click the structure icon.", "The Navigator window opens on the right."],
+    whatItIs: "Button toggling the Structure panel.",
+    whenToUse: "Show or hide the page outline tree.",
+    howTo: ["Click the structure icon.", "The panel opens or closes on the right."],
   },
   {
     id: "navigator-tree",
-    label: "Structure Hierarchy Window",
+    label: "Structure Panel (Containers)",
     panel: ElementorPanel.Navigator,
-    selectors: ["#elementor-navigator", "aside#elementor-navigator"],
-    whatItIs: "Tree view of every section, column, and widget on the page.",
-    whenToUse: "Reorder, duplicate, or delete sections safely.",
-    howTo: ["Drag rows up or down to reorder.", "Right-click a row to duplicate or delete."],
+    selectors: ["#elementor-navigator", "aside#elementor-navigator", ":has-text('Structure')"],
+    whatItIs: "Outline listing every Container on the page (Image 1 shows a Container-only page).",
+    whenToUse: "See the full page structure at a glance.",
+    howTo: ["Read the Container list.", "Each row maps to one canvas section."],
   },
-  // History.
+  {
+    id: "navigator-row-toggle",
+    label: "Container Row Expander",
+    panel: ElementorPanel.Navigator,
+    selectors: ["#elementor-navigator .elementor-navigator__element-toggle", ".elementor-navigator__element-toggle"],
+    whatItIs: "Arrow beside each Container row revealing its inner widgets.",
+    whenToUse: "Drill into a Container to select a nested widget.",
+    howTo: ["Click the arrow on a Container row.", "Its widgets appear indented below."],
+  },
+  // History (top-bar clock in this UI version).
   {
     id: "history-open",
     label: "Revision History",
     panel: ElementorPanel.History,
-    selectors: ["#elementor-panel-footer-history", ".elementor-panel-footer-history"],
-    whatItIs: "List of every action taken in this editing session plus saved revisions.",
+    selectors: ["button[aria-label*='History' i]", "#elementor-panel-footer-history", ".elementor-panel-footer-history"],
+    whatItIs: "List of every action in this session plus saved revisions.",
     whenToUse: "Undo a mistake or restore an earlier version.",
     howTo: ["Click the clock icon.", "Pick an earlier action or revision to revert."],
-  },
-  // Responsive.
-  {
-    id: "responsive-switcher",
-    label: "Device Switcher (Mobile/Tablet)",
-    panel: ElementorPanel.Responsive,
-    selectors: ["header button[aria-label*='Mobile' i]", "header button[aria-label*='Responsive' i]", "#elementor-panel-footer-responsive", ".elementor-responsive-switcher"],
-    whatItIs: "Preview switcher for desktop, tablet, and mobile widths.",
-    whenToUse: "Always, before publishing — verify the mobile layout.",
-    howTo: ["Click the mobile icon.", "Check stacking and spacing.", "Switch back to desktop."],
-  },
-  // Publishing.
-  {
-    id: "publish-button",
-    label: "Publish / Update",
-    panel: ElementorPanel.Publishing,
-    selectors: ["#elementor-panel-saver-button-publish", "#elementor-panel-footer-saver-publish", "header button:has-text('Publish')"],
-    whatItIs: "Green button saving all edits live.",
-    whenToUse: "Only after previewing on desktop and mobile.",
-    howTo: ["Review changes.", "Click Publish / Update.", "Verify the live page in an Incognito window."],
   },
   // Canvas.
   {
@@ -237,9 +313,18 @@ export const ELEMENTOR_OPTIONS: EditableOption[] = [
     label: "Visual Canvas",
     panel: ElementorPanel.Canvas,
     selectors: ["#elementor-preview-responsive-wrapper", "#elementor-preview-iframe"],
-    whatItIs: "The live preview of the page — click text and images to edit in place.",
+    whatItIs: "Live preview of the homepage — hero headline, VIEW PRODUCTS button, content sections.",
     whenToUse: "All visual editing happens here.",
-    howTo: ["Click any text to type directly.", "Click an image to replace it.", "Drag section edges to resize."],
+    howTo: ["Scroll the preview.", "Click elements to select them."],
+  },
+  {
+    id: "canvas-inline-text",
+    label: "Inline Text Editing",
+    panel: ElementorPanel.Canvas,
+    selectors: ["#elementor-preview-iframe .elementor-heading-title", ".elementor-widget-heading"],
+    whatItIs: "Click-to-type headline text directly on the canvas (e.g. the hero headline).",
+    whenToUse: "Fix wording without opening the side panel.",
+    howTo: ["Click the headline text.", "Type the new wording.", "Click elsewhere to finish."],
   },
   {
     id: "canvas-add-section",
@@ -276,20 +361,29 @@ async function verifyOption(page: UsagePage, id: string): Promise<UsageStepResul
   });
 }
 
-export const verifyTopBarDocumentTitle = (page: UsagePage) => verifyOption(page, "topbar-document-title");
+export const verifyTopBarMenu = (page: UsagePage) => verifyOption(page, "topbar-menu");
+export const verifyTopBarAdd = (page: UsagePage) => verifyOption(page, "topbar-add");
+export const verifyTopBarHistory = (page: UsagePage) => verifyOption(page, "topbar-history");
+export const verifyDocumentSwitcher = (page: UsagePage) => verifyOption(page, "document-switcher");
+export const verifyDeviceDesktop = (page: UsagePage) => verifyOption(page, "device-desktop");
+export const verifyDeviceTablet = (page: UsagePage) => verifyOption(page, "device-tablet");
+export const verifyDeviceMobile = (page: UsagePage) => verifyOption(page, "device-mobile");
 export const verifyTopBarPreview = (page: UsagePage) => verifyOption(page, "topbar-preview");
+export const verifyPublishButton = (page: UsagePage) => verifyOption(page, "publish-button");
+export const verifyPublishSettings = (page: UsagePage) => verifyOption(page, "publish-settings");
+export const verifyPanelTabs = (page: UsagePage) => verifyOption(page, "panel-tabs");
 export const verifyWidgetSearch = (page: UsagePage) => verifyOption(page, "widget-search");
-export const verifyWidgetGrid = (page: UsagePage) => verifyOption(page, "widget-grid");
+export const verifyAtomicElements = (page: UsagePage) => verifyOption(page, "atomic-elements");
+export const verifyCustomWidgetAi = (page: UsagePage) => verifyOption(page, "custom-widget-ai");
 export const verifyContentTab = (page: UsagePage) => verifyOption(page, "tab-content");
 export const verifyStyleTab = (page: UsagePage) => verifyOption(page, "tab-style");
 export const verifyPageSettingsOpen = (page: UsagePage) => verifyOption(page, "page-settings-open");
-export const verifyPageSettingsPanel = (page: UsagePage) => verifyOption(page, "page-settings-panel");
 export const verifyNavigatorToggle = (page: UsagePage) => verifyOption(page, "navigator-toggle");
 export const verifyNavigatorTree = (page: UsagePage) => verifyOption(page, "navigator-tree");
+export const verifyNavigatorRowToggle = (page: UsagePage) => verifyOption(page, "navigator-row-toggle");
 export const verifyHistoryOpen = (page: UsagePage) => verifyOption(page, "history-open");
-export const verifyResponsiveSwitcher = (page: UsagePage) => verifyOption(page, "responsive-switcher");
-export const verifyPublishButton = (page: UsagePage) => verifyOption(page, "publish-button");
 export const verifyCanvasArea = (page: UsagePage) => verifyOption(page, "canvas-area");
+export const verifyCanvasInlineText = (page: UsagePage) => verifyOption(page, "canvas-inline-text");
 export const verifyCanvasAddSection = (page: UsagePage) => verifyOption(page, "canvas-add-section");
 
 /** Verify every catalogued option in panel order. Failures name their step. */
