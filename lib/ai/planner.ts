@@ -5,7 +5,7 @@ import {
   buildVisitSiteStep,
 } from "../sections/frontend-entry";
 import { buildDashboardStep, buildLoginStep, isDashboardStep, isLoginStep, pinDashboardHighlights, section2 } from "../sections/section-2";
-import { isEntryMethodA } from "../sections/section-3";
+import { isArrivalElementor, isEntryMethodA, buildArrivalElementorStep } from "../sections/section-3";
 export { pinDashboardHighlights };
 
 export interface PlanStep {
@@ -862,11 +862,15 @@ export function generateDeterministicPlan(
     const scope = guidebookSectionScope();
     const kept = sections
       .flatMap((sec) => sec.steps)
-      .filter((st) => section2.ownsPlanStep(st) || (scope === "section3" && isEntryMethodA(st)));
-    // Guide flow order, not plan order: login → dashboard → entry method.
+      .filter((st) => section2.ownsPlanStep(st) || (scope === "section3" && (isEntryMethodA(st) || isArrivalElementor(st))));
+    // Guide flow order, not plan order: login → dashboard → entry → live site.
     const flowRank = (st: (typeof kept)[number]) =>
-      isLoginStep(st) ? 0 : isDashboardStep(st) ? 1 : 2;
+      isLoginStep(st) ? 0 : isDashboardStep(st) ? 1 : isEntryMethodA(st) ? 2 : 3;
     kept.sort((a, b) => flowRank(a) - flowRank(b));
+    if (scope === "section3") {
+      // 3.2 has no legacy plan step — section-3 owns it outright.
+      kept.push(buildArrivalElementorStep(kept.length + 1, context.siteUrl));
+    }
     kept.forEach((st, i) => {
       st.stepNumber = i + 1;
       st.figureCaption = st.figureCaption.replace(/^Figure\s+\d+/, `Figure ${i + 1}`);
@@ -875,7 +879,7 @@ export function generateDeterministicPlan(
       prompt,
       guideTitle: `${context.siteTitle || "WordPress"} Website User Guide`,
       summary: scope === "section3"
-        ? "Sections 1–3.1 only: welcome, login, control room, and entry method A."
+        ? "Sections 1–3.2 only: welcome, login, control room, entry method A, and the live-site Elementor button."
         : "Sections 1 + 2 only: welcome, login, and control room.",
       targetAudience: "Client content managers",
       sections: [

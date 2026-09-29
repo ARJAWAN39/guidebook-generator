@@ -7,7 +7,7 @@ import type { VisualReview } from "./visual-review";
 import type { GuideQualityReport } from "./quality-review";
 import { section2, renderControlRoomSection } from "../sections/section-2";
 import { renderWelcomeSection } from "../sections/section-1";
-import { renderEntryMethodA } from "../sections/section-3";
+import { isArrivalElementor, renderArrivalElementor, renderEntryMethodA } from "../sections/section-3";
 import { findSectionExecuted, frontendEntryMatchers } from "../sections/frontend-entry";
 
 export interface ExecutedStep {
@@ -1409,9 +1409,14 @@ function synthesizeBeginnerGuidebook(
   });
 
   if (guidebookSectionScope() === "section3") {
+    md += renderArrivalElementor({
+      stepArrivalElementor: takeSectionStep(isArrivalElementor),
+      renderScreenshot,
+      missingNote: MISSING_SCREENSHOT_NOTE,
+    });
     return {
-      title: `Website Operations Handbook for ${domain} — Sections 1–3.1`,
-      summary: `Sections 1–3.1 only: welcome, login, control room, and entry method A for ${domain}.`,
+      title: `Website Operations Handbook for ${domain} — Sections 1–3.2`,
+      summary: `Sections 1–3.2 only: welcome, login, control room, entry method A, and the live-site Elementor button for ${domain}.`,
       markdown: sanitizeGuidebookMarkdown(md),
       stepsCount: guideSteps.length,
       readTimeMinutes: Math.max(5, Math.ceil(md.split(/\s+/).length / 200)),
@@ -1419,7 +1424,8 @@ function synthesizeBeginnerGuidebook(
       sections: [
         { title: "1. Welcome, Purpose & The 'DO NOT TOUCH' Red List Matrix", stepsCount: 1 },
         { title: "2. System Access & WordPress Control Room", stepsCount: (stepLogin ? 1 : 0) + (stepDashboard ? 1 : 0) },
-        { title: "3.1 Entry Method A: From the Live Website", stepsCount: 1 },
+        { title: "3.1 Entry Method A: From the Live Website", stepsCount: stepFrontend ? 1 : 0 },
+        { title: "3.2 Your Live Site — Edit with Elementor", stepsCount: 1 },
       ],
     };
   }

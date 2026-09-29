@@ -172,11 +172,13 @@ describe("section registry", () => {
         "WordPress Admin Login Portal",
         "Main WordPress Dashboard Overview",
         "WordPress Admin Bar — Site Name & Visit Site Shortcut",
+        "Live Public Website — Edit with Elementor Button",
       ]);
       const book = await synthesizeGuidebook(plan, [], ctx);
       expect(book.markdown).toContain("### 3.1 Entry Method A");
+      expect(book.markdown).toContain("### 3.2 Your Live Site");
       expect(book.markdown).not.toContain("Arrival Check");
-      expect(book.sections).toHaveLength(3);
+      expect(book.sections).toHaveLength(4);
     } finally {
       if (prev === undefined) delete process.env.GUIDEBOOK_SECTION_SCOPE;
       else process.env.GUIDEBOOK_SECTION_SCOPE = prev;

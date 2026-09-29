@@ -6,12 +6,39 @@ import { buildVisitSiteStep } from "./frontend-entry";
 
 export const ENTRY_METHOD_A_TITLE = "WordPress Admin Bar — Site Name & Visit Site Shortcut";
 export const ENTRY_METHOD_A_LABELS = ["Site Name", "Visit Site Shortcut"];
+export const ARRIVAL_ELEMENTOR_TITLE = "Live Public Website — Edit with Elementor Button";
+export const ARRIVAL_ELEMENTOR_LABELS = ["Edit with Elementor"];
 
 /** 3.1 figure identity: the Visit Site hover step, nothing else. */
 export function isEntryMethodA(step: PlanStep): boolean {
   const h = `${step.urlPath} ${step.title} ${step.targetSelector || ""} ${(step.labels || []).join(" ")} ${(step.highlightSelectors || []).join(" ")}`;
   if (/elementor|wp-login|login/i.test(h)) return false;
   return /wp-admin-bar-site-name|wp-admin-bar-view-site|visit site|site name.*admin bar|admin bar.*site name/i.test(h);
+}
+
+/** 3.2 figure identity: the live-site Edit with Elementor button, nothing else. */
+export function isArrivalElementor(step: PlanStep): boolean {
+  const h = `${step.urlPath} ${step.title} ${step.targetSelector || ""} ${(step.labels || []).join(" ")} ${(step.highlightSelectors || []).join(" ")}`;
+  if (/wp-login|login portal|dashboard|visit site|view site|action shortcut|widget|navigator|inspector|responsive|theme builder/i.test(h)) return false;
+  return /edit with elementor button/i.test(h);
+}
+
+export function buildArrivalElementorStep(stepIndex: number, siteUrl: string): PlanStep {
+  return {
+    id: "section-arrival-elementor",
+    stepNumber: stepIndex,
+    sectionTitle: "3. Elementor Visual Builder",
+    title: ARRIVAL_ELEMENTOR_TITLE,
+    instruction:
+      "On your live public website [Live Homepage], click the Edit with Elementor button [Edit with Elementor] in the top black toolbar to open this exact page in the visual editor.",
+    urlPath: siteUrl,
+    action: "hover",
+    targetSelector: "[id^=\"wp-admin-bar-elementor_edit\"]",
+    highlightSelectors: ["[id^=\"wp-admin-bar-elementor_edit\"]", "#wp-admin-bar-elementor_edit"],
+    labels: [...ARRIVAL_ELEMENTOR_LABELS],
+    figureCaption: `Figure ${stepIndex} — Live Public Website with Edit with Elementor Shortcut`,
+    calloutNote: "The live homepage proves the visitor view; the toolbar button jumps straight into editing.",
+  };
 }
 
 export interface EntryMethodAAnnotationResult {
@@ -126,9 +153,112 @@ export async function annotateEntryMethodA(page: Page): Promise<EntryMethodAAnno
   });
 }
 
+export interface ArrivalElementorAnnotationResult {
+  count: number;
+  labels: string[];
+}
+
 /**
- * Section 3 owns its 3.1 capture: viewport PNG with PII masking + retry.
+ * Section 3 owns 3.2 end-to-end: boxes the Edit with Elementor button in the
+ * live-site toolbar with a fixed corner badge. Single highlight — the button
+ * is the only thing the user must click.
  */
+export async function annotateArrivalElementor(page: Page): Promise<ArrivalElementorAnnotationResult> {
+  return page.evaluate(() => {
+    // NOTE: flat loops only — nested named functions get __name-wrapped and
+    // throw in the browser.
+    const existing = document.querySelectorAll(".guidebook-annotation-box, .guidebook-annotation-badge");
+    for (let i = 0; i < existing.length; i++) existing[i].remove();
+
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const sels = ["[id^=\"wp-admin-bar-elementor_edit\"]", "#wp-admin-bar-elementor_edit", "#wpadminbar"];
+    let btn: HTMLElement | null = null;
+    for (let s = 0; s < sels.length && !btn; s++) {
+      const els = document.querySelectorAll(sels[s]);
+      for (let e = 0; e < els.length && !btn; e++) {
+        const h = els[e] as HTMLElement;
+        if (sels[s] === "#wpadminbar") {
+          const link = h.querySelector("[id^=\"wp-admin-bar-elementor_edit\"]") as HTMLElement | null;
+          if (link) {
+            const r = link.getBoundingClientRect();
+            if (r.width > 10 && r.height > 10) btn = link;
+          }
+          continue;
+        }
+        const style = window.getComputedStyle(h);
+        if (style.display === "none" || style.visibility === "hidden" || style.opacity === "0") continue;
+        const r = h.getBoundingClientRect();
+        if (r.width < 10 || r.height < 10) continue;
+        btn = h;
+      }
+    }
+    const b = btn
+      ? btn.getBoundingClientRect()
+      : { left: vw - 220, top: 2, width: 180, height: 28, right: vw - 40, bottom: 30 };
+
+    const box = document.createElement("div");
+    box.className = "guidebook-annotation-box";
+    box.style.position = "fixed";
+    box.style.top = `${Math.round(b.top - 2)}px`;
+    box.style.left = `${Math.round(b.left - 2)}px`;
+    box.style.width = `${Math.round(b.width + 4)}px`;
+    box.style.height = `${Math.round(b.height + 4)}px`;
+    box.style.border = "2.5px solid #e11d48";
+    box.style.borderRadius = "6px";
+    box.style.backgroundColor = "rgba(225, 29, 72, 0.08)";
+    box.style.boxShadow = "0 0 0 1px #ffffff, 0 4px 14px rgba(0, 0, 0, 0.25)";
+    box.style.pointerEvents = "none";
+    box.style.zIndex = "999999";
+    document.body.appendChild(box);
+
+    const badge = document.createElement("div");
+    badge.className = "guidebook-annotation-badge";
+    badge.style.position = "fixed";
+    badge.style.top = `${Math.max(4, Math.min(Math.round(b.bottom - 15), vh - 34))}px`;
+    badge.style.left = `${Math.max(4, Math.min(Math.round(b.right - 15), vw - 34))}px`;
+    badge.style.width = "30px";
+    badge.style.height = "30px";
+    badge.style.backgroundColor = "#e11d48";
+    badge.style.color = "#ffffff";
+    badge.style.fontFamily = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif";
+    badge.style.fontSize = "16px";
+    badge.style.fontWeight = "800";
+    badge.style.lineHeight = "30px";
+    badge.style.textAlign = "center";
+    badge.style.borderRadius = "50%";
+    badge.style.boxShadow = "0 0 0 2.5px #ffffff, 0 3px 10px rgba(0, 0, 0, 0.45)";
+    badge.style.pointerEvents = "none";
+    badge.style.zIndex = "1000000";
+    badge.style.display = "flex";
+    badge.style.alignItems = "center";
+    badge.style.justifyContent = "center";
+    badge.textContent = "1";
+    document.body.appendChild(badge);
+    return { count: 1, labels: ["Edit with Elementor"] };
+  });
+}
+
+/**
+ * Section 3 owns its 3.2 capture: viewport PNG with PII masking + retry.
+ */
+export async function captureArrivalElementorScreenshot(page: Page, mask?: Locator[]): Promise<Buffer | null> {
+  try {
+    return await page.screenshot({
+      type: "png",
+      fullPage: false,
+      animations: "disabled",
+      ...(mask && mask.length > 0 ? { mask, maskColor: "#64748b" } : {}),
+      timeout: 8000,
+    });
+  } catch {
+    try {
+      return await page.screenshot({ type: "png", fullPage: false, animations: "disabled", timeout: 6000 });
+    } catch {
+      return null;
+    }
+  }
+}
 export async function captureEntryMethodAScreenshot(page: Page, mask?: Locator[]): Promise<Buffer | null> {
   try {
     return await page.screenshot({
@@ -151,17 +281,24 @@ export const section3: SectionModule = {
   id: "section-3",
   title: "Elementor Visual Builder Entry",
   buildSteps(ctx: SiteDiscoveryContext, startIndex: number) {
-    const step = buildVisitSiteStep(startIndex, "3. Elementor Visual Builder");
-    void ctx;
-    return { steps: [step], nextIndex: startIndex + 1 };
+    const visit = buildVisitSiteStep(startIndex, "3. Elementor Visual Builder");
+    const arrival = buildArrivalElementorStep(startIndex + 1, ctx.siteUrl);
+    return { steps: [visit, arrival], nextIndex: startIndex + 2 };
   },
   ownsPlanStep(step: PlanStep): boolean {
-    return isEntryMethodA(step);
+    return isEntryMethodA(step) || isArrivalElementor(step);
   },
   findExecutedStep(steps: ExecutedStep[], usedIds: Set<string>): ExecutedStep | undefined {
-    return steps.find((s) => !usedIds.has(s.step.id) && isEntryMethodA(s.step));
+    return steps.find((s) => !usedIds.has(s.step.id) && (isEntryMethodA(s.step) || isArrivalElementor(s.step)));
   },
 };
+
+export function findArrivalElementorExecutedStep(
+  steps: ExecutedStep[],
+  usedIds: Set<string>,
+): ExecutedStep | undefined {
+  return steps.find((s) => !usedIds.has(s.step.id) && isArrivalElementor(s.step));
+}
 
 export interface EntryMethodARenderArgs {
   domain: string;
@@ -188,5 +325,26 @@ export function renderEntryMethodA(args: EntryMethodARenderArgs): string {
   md += `4. Your browser will switch from the admin dashboard to your live public website.\n\n`;
   md += `Once you are viewing the live page while logged in as admin, the black toolbar stays visible across the top — click **Edit with Elementor** there to jump straight into editing that page.\n\n`;
   md += renderScreenshot(stepEntryMethodA, "WordPress Admin Bar — Site Name & Visit Site Shortcut") || missingNote;
+  return md;
+}
+
+export interface ArrivalElementorRenderArgs {
+  stepArrivalElementor?: ExecutedStep;
+  renderScreenshot: (step?: ExecutedStep, captionTitle?: string) => string;
+  missingNote: string;
+}
+
+/**
+ * Renders 3.2: the live site the client visited, with the Edit with
+ * Elementor button highlighted — the click that enters Elementor editing.
+ */
+export function renderArrivalElementor(args: ArrivalElementorRenderArgs): string {
+  const { stepArrivalElementor, renderScreenshot, missingNote } = args;
+  let md = `### 3.2 Your Live Site — Click "Edit with Elementor"\n`;
+  md += `After clicking **Visit Site**, your browser opens the live public homepage — exactly what your visitors see. Because you are logged in, the black admin toolbar stays visible across the top.\n\n`;
+  md += `1. Confirm the page shown is the one you want to edit.\n`;
+  md += `2. In the top black toolbar, click the **Edit with Elementor** button [Edit with Elementor].\n`;
+  md += `3. Elementor opens this exact page in the visual drag-and-drop editor.\n\n`;
+  md += renderScreenshot(stepArrivalElementor, "Live Public Website with Edit with Elementor Shortcut") || missingNote;
   return md;
 }
