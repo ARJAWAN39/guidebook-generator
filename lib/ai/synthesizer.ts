@@ -7,7 +7,7 @@ import type { VisualReview } from "./visual-review";
 import type { GuideQualityReport } from "./quality-review";
 import { section2, renderControlRoomSection } from "../sections/section-2";
 import { renderWelcomeSection } from "../sections/section-1";
-import { findArrivalElementorExecutedStep, findEntryMethodBExecutedStep, renderArrivalElementor, renderEntryMethodA, renderEntryMethodB } from "../sections/section-3";
+import { findArrivalElementorExecutedStep, isEntryMethodB, renderArrivalElementor, renderEntryMethodA, renderEntryMethodB } from "../sections/section-3";
 import { findSectionExecuted, frontendEntryMatchers } from "../sections/frontend-entry";
 
 export interface ExecutedStep {
@@ -1254,8 +1254,14 @@ function synthesizeBeginnerGuidebook(
   // Clean homepage arrival shot (no hover): taken after the Visit Site step so
   // the click path reads picture-by-picture.
   const stepArrival = takeSectionStep(frontendEntryMatchers.isArrival);
+  // Section-owned takes, claimed early in section3 scope so the broad
+  // stepPages/stepPosts patterns below cannot steal them (a stolen step
+  // renders as "Screenshot missing" with zero findings).
+  const stepEntryMethodB = guidebookSectionScope() === "section3"
+    ? takeSectionStep(isEntryMethodB)
+    : undefined;
   const stepMedia = takeStep(/upload\.php|media library/i);
-  const stepPages = takeStep(/edit\.php\?post_type=page|all pages|pages list|pages directory|manage pages|pages management/i);
+  const stepPages = takeStep(/edit\.php\?post_type=page|all pages|pages list|pages directory|manage pages|pages management/i, /edit with elementor row|row shortcut|live public website/i);
   const stepPageEditor = takeStep(/post-new\.php\?post_type=page|page editor|page document|edit page/i);
   const stepElementorAnatomy = takeStep(/elementor.*canvas|elementor.*anatomy|elementor.*workspace|full visual workspace/i);
   const stepElementorWidgets = takeStep(/widget library|element.*search|elements search/i);
@@ -1263,7 +1269,7 @@ function synthesizeBeginnerGuidebook(
   const stepElementorNavigator = takeStep(/elementor.*navigator|structure.*tree|section navigator|structure & section/i);
   const stepElementorResponsive = takeStep(/elementor.*responsive|mobile.*breakpoint|responsive mode/i);
   const stepElementorTemplates = takeStep(/theme builder|global templates|elementor_library/i);
-  const stepPosts = takeStep(/edit\.php($|\?)|posts|articles|news/i);
+  const stepPosts = takeStep(/edit\.php($|\?)|posts|articles|news/i, /edit with elementor row|row shortcut|live public website|post_type=page/i);
   const stepProducts = takeStep(/post_type=product|woocommerce product/i);
   const stepCpt = takeStep(/post_type=(?!page|product|elementor_library)[a-z0-9_-]+|custom post|listing|catalog/i);
   const stepForms = takeStep(/entries|submissions|inquiries|metform|wpforms|flamingo/i);
@@ -1418,10 +1424,8 @@ function synthesizeBeginnerGuidebook(
       renderScreenshot,
       missingNote: MISSING_SCREENSHOT_NOTE,
     });
-    const foundB = findEntryMethodBExecutedStep(guideSteps, assignedStepIds);
-    if (foundB) assignedStepIds.add(foundB.step.id);
     md += renderEntryMethodB({
-      stepEntryMethodB: foundB,
+      stepEntryMethodB,
       renderScreenshot,
       missingNote: MISSING_SCREENSHOT_NOTE,
     });
@@ -1436,7 +1440,7 @@ function synthesizeBeginnerGuidebook(
         { title: "1. Welcome, Purpose & The 'DO NOT TOUCH' Red List Matrix", stepsCount: 1 },
         { title: "2. System Access & WordPress Control Room", stepsCount: (stepLogin ? 1 : 0) + (stepDashboard ? 1 : 0) },
         { title: "3.1 Entry Method A: From the Live Website", stepsCount: stepFrontend ? 1 : 0 },
-        { title: "3.2 Entry Method B: From WordPress Backend", stepsCount: foundB ? 1 : 0 },
+        { title: "3.2 Entry Method B: From WordPress Backend", stepsCount: stepEntryMethodB ? 1 : 0 },
       ],
     };
   }

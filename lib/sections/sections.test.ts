@@ -198,6 +198,9 @@ describe("section registry", () => {
       const book2 = await synthesizeGuidebook(plan, withEvidence, ctx);
       expect(book2.markdown).toContain("Figure 3.1 —");
       expect(book2.markdown).toContain("Figure 3.2 —");
+      // Entry Method B must survive the generic stepPages/stepPosts takes.
+      expect(book2.markdown).toContain("Figure 3.3 —");
+      expect(book2.markdown).not.toContain("Screenshot missing");
     } finally {
       if (prev === undefined) delete process.env.GUIDEBOOK_SECTION_SCOPE;
       else process.env.GUIDEBOOK_SECTION_SCOPE = prev;
