@@ -1,6 +1,15 @@
 import type { PlanStep, SiteDiscoveryContext } from "../ai/planner";
 import type { ExecutedStep } from "../ai/synthesizer";
 
+/** Public homepage origin — siteUrl is stored with /wp-admin, which would land on the dashboard. */
+export function publicSiteOrigin(siteUrl: string): string {
+  try {
+    return new URL(siteUrl).origin;
+  } catch {
+    return siteUrl.replace(/\/wp-admin\/?$/, "").replace(/\/+$/, "") || siteUrl;
+  }
+}
+
 /**
  * A section module owns everything about one guidebook section in a single
  * place: how its plan steps are built (selectors + labels), how its executed

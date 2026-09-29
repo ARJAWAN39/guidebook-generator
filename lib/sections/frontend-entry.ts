@@ -1,6 +1,7 @@
 import type { PlanStep, SiteDiscoveryContext } from "../ai/planner";
 import type { ExecutedStep } from "../ai/synthesizer";
 import type { SectionModule } from "./types";
+import { publicSiteOrigin } from "./types";
 
 export const VISIT_SITE_TITLE = "WordPress Admin Bar — Site Name & Visit Site Shortcut";
 export const ARRIVAL_TITLE = "Live Public Website Homepage Arrival";
@@ -55,7 +56,7 @@ export function buildArrivalStep(stepIndex: number, sectionTitle: string, siteUr
     title: ARRIVAL_TITLE,
     instruction:
       "After clicking Visit Site, review the live public homepage [Homepage Headline] exactly as visitors see it, with the black admin toolbar [Top Admin Toolbar] across the top while logged in.",
-    urlPath: siteUrl,
+    urlPath: publicSiteOrigin(siteUrl),
     action: "navigate",
     highlightSelectors: ["#wpadminbar", "main h1"],
     labels: ["Top Admin Toolbar", "Homepage Headline"],
@@ -72,7 +73,7 @@ export function buildTopBarElementorStep(stepIndex: number, sectionTitle: string
     title: TOPBAR_ELEMENTOR_TITLE,
     instruction:
       "While viewing any page on your live public website, click the Edit with Elementor link [Edit with Elementor] in the top black toolbar to directly enter the visual builder.",
-    urlPath: siteUrl,
+    urlPath: publicSiteOrigin(siteUrl),
     action: "hover",
     targetSelector: "[id^=\"wp-admin-bar-elementor_edit\"]",
     highlightSelectors: ["[id^=\"wp-admin-bar-elementor_edit\"]", "#wp-admin-bar-elementor_edit", "#wpadminbar"],

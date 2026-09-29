@@ -6,6 +6,7 @@ import {
   findSectionExecuted,
 } from "./frontend-entry";
 import { SECTION_REGISTRY, sectionIdForPlanStep } from "./registry";
+import { publicSiteOrigin } from "./types";
 import { guidebookSectionScope, generateDeterministicPlan } from "../ai/planner";
 import { synthesizeGuidebook } from "../ai/synthesizer";
 import { dedupeExecutedSteps } from "../ai/system-understanding";
@@ -179,6 +180,10 @@ describe("section registry", () => {
       expect(book.markdown).toContain("### 3.2 Your Live Site");
       expect(book.markdown).not.toContain("Arrival Check");
       expect(book.sections).toHaveLength(4);
+      // Public steps navigate to the homepage origin, never /wp-admin.
+      const arrival = plan.sections.flatMap((s) => s.steps).find((s) => s.id === "section-arrival-elementor");
+      expect(arrival?.urlPath).toBe("https://scope3.test");
+      expect(publicSiteOrigin("https://x.test/wp-admin")).toBe("https://x.test");
       // With evidence, figures use section labels 3.1 / 3.2.
       const withEvidence = plan.sections.flatMap((s) => s.steps).map((st, i) => ({
         step: st,

@@ -2,6 +2,7 @@ import type { Locator, Page } from "playwright";
 import type { PlanStep, SiteDiscoveryContext } from "../ai/planner";
 import type { ExecutedStep } from "../ai/synthesizer";
 import type { SectionModule } from "./types";
+import { publicSiteOrigin } from "./types";
 import { buildVisitSiteStep } from "./frontend-entry";
 
 export const ENTRY_METHOD_A_TITLE = "WordPress Admin Bar — Site Name & Visit Site Shortcut";
@@ -23,15 +24,14 @@ export function isArrivalElementor(step: PlanStep): boolean {
   return /edit with elementor button/i.test(h);
 }
 
-export function buildArrivalElementorStep(stepIndex: number, siteUrl: string): PlanStep {
-  return {
+export function buildArrivalElementorStep(stepIndex: number, siteUrl: string): PlanStep {  return {
     id: "section-arrival-elementor",
     stepNumber: stepIndex,
     sectionTitle: "3. Elementor Visual Builder",
     title: ARRIVAL_ELEMENTOR_TITLE,
     instruction:
       "On your live public website [Live Homepage], click the Edit with Elementor button [Edit with Elementor] in the top black toolbar to open this exact page in the visual editor.",
-    urlPath: siteUrl,
+    urlPath: publicSiteOrigin(siteUrl),
     action: "hover",
     targetSelector: "[id^=\"wp-admin-bar-elementor_edit\"]",
     highlightSelectors: ["[id^=\"wp-admin-bar-elementor_edit\"]", "#wp-admin-bar-elementor_edit"],
