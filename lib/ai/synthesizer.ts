@@ -7,7 +7,7 @@ import type { VisualReview } from "./visual-review";
 import type { GuideQualityReport } from "./quality-review";
 import { section2, renderControlRoomSection } from "../sections/section-2";
 import { renderWelcomeSection } from "../sections/section-1";
-import { isArrivalElementor, renderArrivalElementor, renderEntryMethodA } from "../sections/section-3";
+import { findArrivalElementorExecutedStep, renderArrivalElementor, renderEntryMethodA } from "../sections/section-3";
 import { findSectionExecuted, frontendEntryMatchers } from "../sections/frontend-entry";
 
 export interface ExecutedStep {
@@ -1410,8 +1410,10 @@ function synthesizeBeginnerGuidebook(
   });
 
   if (guidebookSectionScope() === "section3") {
+    const found = findArrivalElementorExecutedStep(guideSteps, assignedStepIds);
+    if (found) assignedStepIds.add(found.step.id);
     md += renderArrivalElementor({
-      stepArrivalElementor: takeSectionStep(isArrivalElementor),
+      stepArrivalElementor: found,
       renderScreenshot,
       missingNote: MISSING_SCREENSHOT_NOTE,
     });

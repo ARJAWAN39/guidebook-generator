@@ -4,8 +4,8 @@ import {
   buildTopBarElementorStep,
   buildVisitSiteStep,
 } from "../sections/frontend-entry";
-import { buildDashboardStep, buildLoginStep, isDashboardStep, isLoginStep, pinDashboardHighlights, section2 } from "../sections/section-2";
-import { isArrivalElementor, isEntryMethodA, buildArrivalElementorStep } from "../sections/section-3";
+import { buildDashboardStep, pinDashboardHighlights, section2 } from "../sections/section-2";
+import { section3 } from "../sections/section-3";
 export { pinDashboardHighlights };
 
 export interface PlanStep {
@@ -857,21 +857,20 @@ export function generateDeterministicPlan(
   });
 
   if (guidebookSectionScope() === "section2" || guidebookSectionScope() === "section3") {
-    // Section-by-section mode: only section-2 steps (plus 3.1 entry in
-    // section3 scope). Renumbered so figures stay continuous.
+    // Section-by-section mode: the scoped plan is composed directly from the
+    // section modules (section-2, then section-3), renumbered so figures stay
+    // continuous. No legacy plan content leaks in.
     const scope = guidebookSectionScope();
-    const kept = sections
-      .flatMap((sec) => sec.steps)
-      .filter((st) => section2.ownsPlanStep(st) || (scope === "section3" && (isEntryMethodA(st) || isArrivalElementor(st))));
-    // Guide flow order, not plan order: login → dashboard → entry → live site.
-    const flowRank = (st: (typeof kept)[number]) =>
-      isLoginStep(st) ? 0 : isDashboardStep(st) ? 1 : isEntryMethodA(st) ? 2 : 3;
-    kept.sort((a, b) => flowRank(a) - flowRank(b));
+    let idx = 1;
+    const s2 = section2.buildSteps(context, idx);
+    idx = s2.nextIndex;
+    const steps: PlanStep[] = [...s2.steps];
     if (scope === "section3") {
-      // 3.2 has no legacy plan step — section-3 owns it outright.
-      kept.push(buildArrivalElementorStep(kept.length + 1, context.siteUrl));
+      const s3 = section3.buildSteps(context, idx);
+      idx = s3.nextIndex;
+      steps.push(...s3.steps);
     }
-    kept.forEach((st, i) => {
+    steps.forEach((st, i) => {
       st.stepNumber = i + 1;
       st.figureCaption = st.figureCaption.replace(/^Figure\s+\d+/, `Figure ${i + 1}`);
     });
@@ -886,7 +885,7 @@ export function generateDeterministicPlan(
         {
           title: "2. System Access & WordPress Control Room",
           description: "Secure login procedures and dashboard access.",
-          steps: kept,
+          steps,
         },
       ],
     };
