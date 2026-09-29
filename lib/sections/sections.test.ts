@@ -98,7 +98,7 @@ describe("section registry", () => {
     expect(sectionIdForPlanStep(buildDashboardStep(1))).toBe("section-2");
     expect(
       SECTION_REGISTRY.map((m) => m.id).sort(),
-    ).toEqual(["frontend-entry", "section-2"]);
+    ).toEqual(["frontend-entry", "section-2", "section-3"]);
     expect(frontendEntrySection.buildSteps({ siteUrl: "https://s", adminUrl: "https://s/wp-admin/", adminMenus: [], detectedComponents: ["elementor"], postTypes: [] }, 1).steps).toHaveLength(3);
   });
 
@@ -148,6 +148,34 @@ describe("section registry", () => {
       expect(book.markdown).toContain("### Understanding the WordPress Control Room Layout");
       expect(book.markdown).not.toContain("## 3. Elementor Visual Builder");
       expect(book.sections).toHaveLength(2);
+    } finally {
+      if (prev === undefined) delete process.env.GUIDEBOOK_SECTION_SCOPE;
+      else process.env.GUIDEBOOK_SECTION_SCOPE = prev;
+    }
+  });
+
+  it("section3 scope plans login+dashboard+entry and renders Sections 1–3.1", async () => {
+    const prev = process.env.GUIDEBOOK_SECTION_SCOPE;
+    process.env.GUIDEBOOK_SECTION_SCOPE = "section3";
+    try {
+      const ctx = {
+        siteUrl: "https://scope3.test",
+        adminUrl: "https://scope3.test/wp-admin/",
+        adminMenus: [],
+        detectedComponents: ["elementor"],
+        postTypes: [],
+      };
+      const plan = generateDeterministicPlan("test", ctx);
+      const titles = plan.sections.flatMap((s) => s.steps).map((s) => s.title);
+      expect(titles).toEqual([
+        "WordPress Admin Login Portal",
+        "Main WordPress Dashboard Overview",
+        "WordPress Admin Bar — Site Name & Visit Site Shortcut",
+      ]);
+      const book = await synthesizeGuidebook(plan, [], ctx);
+      expect(book.markdown).toContain("### 3.1 Entry Method A");
+      expect(book.markdown).not.toContain("Arrival Check");
+      expect(book.sections).toHaveLength(3);
     } finally {
       if (prev === undefined) delete process.env.GUIDEBOOK_SECTION_SCOPE;
       else process.env.GUIDEBOOK_SECTION_SCOPE = prev;

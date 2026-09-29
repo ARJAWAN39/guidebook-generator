@@ -32,6 +32,11 @@ import {
   captureDashboardScreenshot,
   isDashboardStep,
 } from "../sections/section-2";
+import {
+  annotateEntryMethodA,
+  captureEntryMethodAScreenshot,
+  isEntryMethodA,
+} from "../sections/section-3";
 import { generateAutomationPlan, type AutomationPlan, type SiteDiscoveryContext } from "../ai/planner";
 import { synthesizeGuidebook, synthesizeWithBlueprint, type ExecutedStep, type GuidebookOutput } from "../ai/synthesizer";
 import { detectWebsiteArchetype, ARCHETYPE_BLUEPRINTS } from "../ai/archetypes";
@@ -776,18 +781,20 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
         const highlightSelectors = activeItems.map((it) => it.selector);
         const highlightLabels = activeItems.map((it) => it.label);
 
-        // Section 2 owns Figure 2 end-to-end via the section file (dashboard
-        // figure only — login keeps the generic annotator). All other
-        // sections use the generic annotator.
+        // Section-owned annotation: Figure 2 via section-2, 3.1 via
+        // section-3. All other sections use the generic annotator.
         const isDashboardOwned = isDashboardStep(planStep);
+        const isEntryMethodAOwned = !isDashboardOwned && isEntryMethodA(planStep);
         const annotationResult = isDashboardOwned
           ? await annotateDashboardControls(targetPage)
-          : await injectVisualAnnotations(targetPage, {
-              stepNumber: stepNum,
-              highlightSelectors: highlightSelectors.length > 0 ? highlightSelectors : ["#elementor-panel, .page-title-action, #the-list, #wpbody-content"],
-              calloutText: planStep.title,
-              labels: highlightLabels.length > 0 ? highlightLabels : ["Main Action Area"],
-            });
+          : isEntryMethodAOwned
+            ? await annotateEntryMethodA(targetPage)
+            : await injectVisualAnnotations(targetPage, {
+                stepNumber: stepNum,
+                highlightSelectors: highlightSelectors.length > 0 ? highlightSelectors : ["#elementor-panel, .page-title-action, #the-list, #wpbody-content"],
+                calloutText: planStep.title,
+                labels: highlightLabels.length > 0 ? highlightLabels : ["Main Action Area"],
+              });
 
         // Keep planStep labels synchronized with what was actually rendered on the image
         if (annotationResult.labels && annotationResult.labels.length > 0) {
@@ -845,6 +852,8 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
         let viewport: Buffer | null = null;
         if (isDashboardOwned) {
           viewport = await captureDashboardScreenshot(targetPage, [piiMask]);
+        } else if (isEntryMethodAOwned) {
+          viewport = await captureEntryMethodAScreenshot(targetPage, [piiMask]);
         } else {
           try {
             viewport = await targetPage.screenshot({

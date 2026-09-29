@@ -4,7 +4,8 @@ import {
   buildTopBarElementorStep,
   buildVisitSiteStep,
 } from "../sections/frontend-entry";
-import { buildDashboardStep, buildLoginStep, pinDashboardHighlights, section2 } from "../sections/section-2";
+import { buildDashboardStep, buildLoginStep, isDashboardStep, isLoginStep, pinDashboardHighlights, section2 } from "../sections/section-2";
+import { isEntryMethodA } from "../sections/section-3";
 export { pinDashboardHighlights };
 
 export interface PlanStep {
@@ -52,17 +53,19 @@ export interface SiteDiscoveryContext {
   elementorUrl?: string;
 }
 
-export type GuidebookSectionScope = "welcome" | "section2" | "all";
+export type GuidebookSectionScope = "welcome" | "section2" | "section3" | "all";
 
 /**
  * Section-by-section build mode:
  * - welcome: Section 1 only (no capture).
  * - section2: Sections 1 + 2 (login + dashboard capture only).
+ * - section3: Sections 1 + 2 + 3.1 (entry method A capture).
  * - all: full guidebook.
  */
 export function guidebookSectionScope(): GuidebookSectionScope {
   const v = process.env.GUIDEBOOK_SECTION_SCOPE;
   if (v === "section2") return "section2";
+  if (v === "section3") return "section3";
   return v === "welcome" ? "welcome" : "all";
 }
 
@@ -853,12 +856,17 @@ export function generateDeterministicPlan(
     ],
   });
 
-  if (guidebookSectionScope() === "section2") {
-    // Section-by-section mode: Sections 1 + 2 only (login + dashboard
-    // capture). Renumbered so figures stay continuous.
+  if (guidebookSectionScope() === "section2" || guidebookSectionScope() === "section3") {
+    // Section-by-section mode: only section-2 steps (plus 3.1 entry in
+    // section3 scope). Renumbered so figures stay continuous.
+    const scope = guidebookSectionScope();
     const kept = sections
       .flatMap((sec) => sec.steps)
-      .filter((st) => section2.ownsPlanStep(st));
+      .filter((st) => section2.ownsPlanStep(st) || (scope === "section3" && isEntryMethodA(st)));
+    // Guide flow order, not plan order: login → dashboard → entry method.
+    const flowRank = (st: (typeof kept)[number]) =>
+      isLoginStep(st) ? 0 : isDashboardStep(st) ? 1 : 2;
+    kept.sort((a, b) => flowRank(a) - flowRank(b));
     kept.forEach((st, i) => {
       st.stepNumber = i + 1;
       st.figureCaption = st.figureCaption.replace(/^Figure\s+\d+/, `Figure ${i + 1}`);
@@ -866,7 +874,9 @@ export function generateDeterministicPlan(
     return {
       prompt,
       guideTitle: `${context.siteTitle || "WordPress"} Website User Guide`,
-      summary: "Sections 1 + 2 only: welcome, login, and control room.",
+      summary: scope === "section3"
+        ? "Sections 1–3.1 only: welcome, login, control room, and entry method A."
+        : "Sections 1 + 2 only: welcome, login, and control room.",
       targetAudience: "Client content managers",
       sections: [
         {

@@ -7,6 +7,7 @@ import type { VisualReview } from "./visual-review";
 import type { GuideQualityReport } from "./quality-review";
 import { section2, renderControlRoomSection } from "../sections/section-2";
 import { renderWelcomeSection } from "../sections/section-1";
+import { renderEntryMethodA } from "../sections/section-3";
 import { findSectionExecuted, frontendEntryMatchers } from "../sections/frontend-entry";
 
 export interface ExecutedStep {
@@ -1329,6 +1330,10 @@ function synthesizeBeginnerGuidebook(
   if (scope !== "welcome") {
     md += `- [2. System Access & WordPress Control Room](#2-access)\n`;
   }
+  if (scope === "section3") {
+    md += `\n**Part II — Elementor Visual Builder Masterclass**\n\n`;
+    md += `- [3.1 Entry Method A: From the Live Website](#3-elementor-entry)\n`;
+  }
   if (scope === "all") {
     md += `\n**Part II — Elementor Visual Builder Masterclass**\n\n`;
     md += `- [3. Elementor Visual Builder: Entry Methods](#3-elementor-entry)\n`;
@@ -1393,17 +1398,33 @@ function synthesizeBeginnerGuidebook(
   md += `**Elementor** is the visual page builder installed on ${domain}. Instead of writing HTML code, you click directly on any part of your page — text, images, buttons — and edit them visually in real time. No coding knowledge is needed.\n\n`;
   md += `There are two ways to open a page in Elementor:\n\n`;
 
-  let sec3Index = 1;
+  // 3.1 Entry Method A — rendered by section-3, continuous with section-2.
+  // Section 3.1 only in section3 scope; the rest of section 3 stays commented.
+  // stepFrontend is already the visit-site step (same section-3 identity).
+  md += renderEntryMethodA({
+    domain,
+    stepEntryMethodA: stepFrontend,
+    renderScreenshot,
+    missingNote: MISSING_SCREENSHOT_NOTE,
+  });
 
-  // 3.1 Entry Method A: from live website top bar
-  md += `### 3.${sec3Index++} Entry Method A: From the Live Website — "Edit with Elementor"\n`;
-  md += `The easiest way to update an existing page is to first view your public website as a regular visitor:\n\n`;
-  md += `1. Look at the black administrative toolbar across the top of your screen.\n`;
-  md += `2. Hover your mouse cursor over your website name in the top-left corner.\n`;
-  md += `3. In the dropdown menu that appears, click **Visit Site**.\n`;
-  md += `4. Your browser will switch from the admin dashboard to your live public website.\n\n`;
-  md += renderScreenshot(stepFrontend, "WordPress Admin Bar — Site Name & Visit Site Shortcut") ||
-    MISSING_SCREENSHOT_NOTE;
+  if (guidebookSectionScope() === "section3") {
+    return {
+      title: `Website Operations Handbook for ${domain} — Sections 1–3.1`,
+      summary: `Sections 1–3.1 only: welcome, login, control room, and entry method A for ${domain}.`,
+      markdown: sanitizeGuidebookMarkdown(md),
+      stepsCount: guideSteps.length,
+      readTimeMinutes: Math.max(5, Math.ceil(md.split(/\s+/).length / 200)),
+      archetype: blueprint.archetype,
+      sections: [
+        { title: "1. Welcome, Purpose & The 'DO NOT TOUCH' Red List Matrix", stepsCount: 1 },
+        { title: "2. System Access & WordPress Control Room", stepsCount: (stepLogin ? 1 : 0) + (stepDashboard ? 1 : 0) },
+        { title: "3.1 Entry Method A: From the Live Website", stepsCount: 1 },
+      ],
+    };
+  }
+
+  let sec3Index = 2;
 
   // 3.1b Arrival check: clean homepage view right after clicking Visit Site
   md += `### 3.${sec3Index++} Arrival Check: Your Live Homepage as Visitors See It\n`;
