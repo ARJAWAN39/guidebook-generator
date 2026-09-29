@@ -43,6 +43,15 @@ const PRESET_SITES = [
     prompt: "Generate a comprehensive customer manual for managing Earthen Chem: covering logging in, product catalogs, editing pages with Elementor, and media uploads.",
     badge: "🧪 Production Site",
   },
+  {
+    name: "PPC Recruitment",
+    description: "WordPress & Elementor Recruitment Site",
+    url: "https://ppc-recruitment.four.my/wp-admin",
+    username: "admin-ppc",
+    password: "2Gjm&#5MLd%o5(u7btU&*Qq(",
+    prompt: "Generate a comprehensive customer manual for managing PPC Recruitment: covering logging in, editing pages with Elementor, media library uploads, and content management.",
+    badge: "🧲 Recruitment Site",
+  },
 ];
 
 const PROMPT_PRESETS = [
