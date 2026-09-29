@@ -872,6 +872,11 @@ export function generateDeterministicPlan(
       steps.push(...s3.steps);
       const el1 = buildEl1Steps(idx);
       idx = el1.nextIndex;
+      // Point overview steps at this site's editor, not the gx default.
+      const editorUrl = context.elementorUrl || undefined;
+      for (const st of el1.steps) {
+        if (st.id.startsWith("el1-") && editorUrl) st.urlPath = editorUrl;
+      }
       steps.push(...el1.steps);
     }
     steps.forEach((st, i) => {
