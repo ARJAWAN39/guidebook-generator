@@ -164,6 +164,16 @@ export interface ArrivalElementorAnnotationResult {
  * is the only thing the user must click.
  */
 export async function annotateArrivalElementor(page: Page): Promise<ArrivalElementorAnnotationResult> {
+  // Park the cursor over neutral content: the previous step's hover position
+  // persists across navigation and would otherwise leave a toolbar dropdown
+  // open in the shot.
+  try {
+    const vp = page.viewportSize() || { width: 1440, height: 1000 };
+    await page.mouse.move(Math.round(vp.width / 2), 400);
+    await page.waitForTimeout(250);
+  } catch {
+    // non-fatal
+  }
   return page.evaluate(() => {
     // NOTE: flat loops only — nested named functions get __name-wrapped and
     // throw in the browser.
@@ -172,6 +182,11 @@ export async function annotateArrivalElementor(page: Page): Promise<ArrivalEleme
 
     const vw = window.innerWidth;
     const vh = window.innerHeight;
+    // Close any toolbar dropdown left open by cursor position.
+    const openSubs = document.querySelectorAll("#wpadminbar .ab-sub-wrapper, #wpadminbar .ab-submenu");
+    for (let i = 0; i < openSubs.length; i++) {
+      (openSubs[i] as HTMLElement).style.display = "none";
+    }
     const sels = ["[id^=\"wp-admin-bar-elementor_edit\"]", "#wp-admin-bar-elementor_edit", "#wpadminbar"];
     let btn: HTMLElement | null = null;
     for (let s = 0; s < sels.length && !btn; s++) {
