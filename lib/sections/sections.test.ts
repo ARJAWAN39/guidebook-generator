@@ -169,19 +169,22 @@ describe("section registry", () => {
       };
       const plan = generateDeterministicPlan("test", ctx);
       const titles = plan.sections.flatMap((s) => s.steps).map((s) => s.title);
-      expect(titles).toEqual([
+      expect(titles.slice(0, 5)).toEqual([
         "WordPress Admin Login Portal",
         "Main WordPress Dashboard Overview",
         "WordPress Admin Bar — Site Name & Visit Site Shortcut",
         "Live Public Website — Edit with Elementor Button",
         "All Pages — Edit with Elementor Row Shortcut",
       ]);
+      expect(titles).toHaveLength(17);
+      expect(titles[5]).toBe("Top Bar — Main Menu");
       const book = await synthesizeGuidebook(plan, [], ctx);
       expect(book.markdown).toContain("### 3.1 Entry Method A");
       // Sanitizer renumbers subsections in order: 3.1 entry, 3.2 live button, 3.3 backend.
       expect(book.markdown).toContain("Entry Method B");
       expect(book.markdown).not.toContain("Arrival Check");
-      expect(book.sections).toHaveLength(4);
+      expect(book.markdown).toContain("## 4. Elementor Editor Overview");
+      expect(book.sections).toHaveLength(5);
       // Public steps navigate to the homepage origin, never /wp-admin.
       const arrival = plan.sections.flatMap((s) => s.steps).find((s) => s.id === "section-arrival-elementor");
       expect(arrival?.urlPath).toBe("https://scope3.test");
@@ -198,6 +201,7 @@ describe("section registry", () => {
       const book2 = await synthesizeGuidebook(plan, withEvidence, ctx);
       expect(book2.markdown).toContain("Figure 3.1 —");
       expect(book2.markdown).toContain("Figure 3.2 —");
+      expect(book2.markdown).toContain("Figure 4.1 —");
       // Entry Method B must survive the generic stepPages/stepPosts takes.
       expect(book2.markdown).toContain("Figure 3.3 —");
       expect(book2.markdown).not.toContain("Screenshot missing");

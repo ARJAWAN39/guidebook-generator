@@ -8,6 +8,7 @@ import type { GuideQualityReport } from "./quality-review";
 import { section2, renderControlRoomSection } from "../sections/section-2";
 import { renderWelcomeSection } from "../sections/section-1";
 import { findArrivalElementorExecutedStep, isEntryMethodB, renderArrivalElementor, renderEntryMethodA, renderEntryMethodB } from "../sections/section-3-entry";
+import { isEl1Step, renderEditorOverview } from "../sections/section-3-elementor-1";
 import { findSectionExecuted, frontendEntryMatchers } from "../sections/frontend-entry";
 
 export interface ExecutedStep {
@@ -1260,6 +1261,10 @@ function synthesizeBeginnerGuidebook(
   const stepEntryMethodB = guidebookSectionScope() === "section3"
     ? takeSectionStep(isEntryMethodB)
     : undefined;
+  const el1Claimed = guidebookSectionScope() === "section3"
+    ? guideSteps.filter((s) => !assignedStepIds.has(s.step.id) && isEl1Step(s.step))
+    : [];
+  el1Claimed.forEach((s) => assignedStepIds.add(s.step.id));
   const stepMedia = takeStep(/upload\.php|media library/i);
   const stepPages = takeStep(/edit\.php\?post_type=page|all pages|pages list|pages directory|manage pages|pages management/i, /edit with elementor row|row shortcut|live public website/i);
   const stepPageEditor = takeStep(/post-new\.php\?post_type=page|page editor|page document|edit page/i);
@@ -1341,6 +1346,7 @@ function synthesizeBeginnerGuidebook(
     md += `\n**Part II — Elementor Visual Builder Masterclass**\n\n`;
     md += `- [3.1 Entry Method A: From the Live Website](#3-elementor-entry)\n`;
     md += `- [3.2 Entry Method B: From WordPress Backend](#3-entry-method-b)\n`;
+    md += `- [4. Elementor Editor Overview](#4-elementor-editor-overview)\n`;
   }
   if (scope === "all") {
     md += `\n**Part II — Elementor Visual Builder Masterclass**\n\n`;
@@ -1429,9 +1435,15 @@ function synthesizeBeginnerGuidebook(
       renderScreenshot,
       missingNote: MISSING_SCREENSHOT_NOTE,
     });
+    md += renderEditorOverview({
+      domain,
+      steps: el1Claimed,
+      renderScreenshot,
+      missingNote: MISSING_SCREENSHOT_NOTE,
+    });
     return {
-      title: `Website Operations Handbook for ${domain} — Sections 1–3.2`,
-      summary: `Sections 1–3.2 only: welcome, login, control room, and both Elementor entry methods for ${domain}.`,
+      title: `Website Operations Handbook for ${domain} — Sections 1–4`,
+      summary: `Sections 1–4 only: welcome, login, control room, entry methods, and editor overview for ${domain}.`,
       markdown: sanitizeGuidebookMarkdown(md),
       stepsCount: guideSteps.length,
       readTimeMinutes: Math.max(5, Math.ceil(md.split(/\s+/).length / 200)),
@@ -1441,6 +1453,7 @@ function synthesizeBeginnerGuidebook(
         { title: "2. System Access & WordPress Control Room", stepsCount: (stepLogin ? 1 : 0) + (stepDashboard ? 1 : 0) },
         { title: "3.1 Entry Method A: From the Live Website", stepsCount: stepFrontend ? 1 : 0 },
         { title: "3.2 Entry Method B: From WordPress Backend", stepsCount: stepEntryMethodB ? 1 : 0 },
+        { title: "4. Elementor Editor Overview", stepsCount: el1Claimed.filter((s) => s.screenshotUrl || s.fullPageScreenshotUrl).length },
       ],
     };
   }

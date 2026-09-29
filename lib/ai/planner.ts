@@ -6,6 +6,7 @@ import {
 } from "../sections/frontend-entry";
 import { buildDashboardStep, pinDashboardHighlights, section2 } from "../sections/section-2";
 import { section3 } from "../sections/section-3-entry";
+import { buildEl1Steps } from "../sections/section-3-elementor-1";
 export { pinDashboardHighlights };
 
 export interface PlanStep {
@@ -869,6 +870,9 @@ export function generateDeterministicPlan(
       const s3 = section3.buildSteps(context, idx);
       idx = s3.nextIndex;
       steps.push(...s3.steps);
+      const el1 = buildEl1Steps(idx);
+      idx = el1.nextIndex;
+      steps.push(...el1.steps);
     }
     steps.forEach((st, i) => {
       st.stepNumber = i + 1;

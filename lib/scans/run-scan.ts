@@ -33,6 +33,13 @@ import {
   isDashboardStep,
 } from "../sections/section-2";
 import {
+  annotateEl1Step,
+  captureEl1Screenshot,
+  isEl1Step,
+  prepareEl1Step,
+  restoreEl1Step,
+} from "../sections/section-3-elementor-1";
+import {
   annotateArrivalElementor,
   annotateEntryMethodA,
   annotateEntryMethodB,
@@ -795,6 +802,10 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
         const isArrivalElementorOwned = !isDashboardOwned && !isEntryMethodAOwned && isArrivalElementor(planStep);
         const isEntryMethodBOwned =
           !isDashboardOwned && !isEntryMethodAOwned && !isArrivalElementorOwned && isEntryMethodB(planStep);
+        const isEl1Owned = !isDashboardOwned && !isEntryMethodAOwned && !isArrivalElementorOwned && !isEntryMethodBOwned && isEl1Step(planStep);
+        if (isEl1Owned) {
+          await prepareEl1Step(targetPage, planStep.id.replace("el1-", ""));
+        }
         const annotationResult = isDashboardOwned
           ? await annotateDashboardControls(targetPage)
           : isEntryMethodAOwned
@@ -803,7 +814,9 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
               ? await annotateArrivalElementor(targetPage)
               : isEntryMethodBOwned
                 ? await annotateEntryMethodB(targetPage)
-                : await injectVisualAnnotations(targetPage, {
+                : isEl1Owned
+                  ? await annotateEl1Step(targetPage, planStep.id.replace("el1-", ""))
+                  : await injectVisualAnnotations(targetPage, {
                 stepNumber: stepNum,
                 highlightSelectors: highlightSelectors.length > 0 ? highlightSelectors : ["#elementor-panel, .page-title-action, #the-list, #wpbody-content"],
                 calloutText: planStep.title,
@@ -875,6 +888,9 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
           viewport = await captureArrivalElementorScreenshot(targetPage, [piiMask]);
         } else if (isEntryMethodBOwned) {
           viewport = await captureEntryMethodBScreenshot(targetPage, [piiMask]);
+        } else if (isEl1Owned) {
+          viewport = await captureEl1Screenshot(targetPage, [piiMask]);
+          await restoreEl1Step(targetPage, planStep.id.replace("el1-", ""));
         } else {
           try {
             viewport = await targetPage.screenshot({

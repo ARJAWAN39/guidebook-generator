@@ -148,6 +148,41 @@ export async function waitForEl1Stable(page: Page): Promise<void> {
 // only — nested named functions get __name-wrapped and throw in-browser.
 // ---------------------------------------------------------------------------
 
+/** Interactive setup per step (run before annotate). Clicks tabs / types. */
+export async function prepareEl1Step(page: Page, stepKey: string): Promise<void> {
+  try {
+    if (stepKey === "tabs") {
+      await page.click(".elementor-component-tab:has-text('Components')");
+      await page.waitForTimeout(500);
+    } else if (stepKey === "globals") {
+      await page.click(".elementor-component-tab:has-text('Globals')");
+      await page.waitForTimeout(500);
+    } else if (stepKey === "search") {
+      await page.click(".elementor-component-tab:has-text('Widgets')");
+      await page.waitForTimeout(300);
+      await page.fill("#elementor-panel-elements-search-input", "Heading");
+      await page.waitForTimeout(500);
+    }
+  } catch {
+    // Non-fatal: annotation records what is actually visible.
+  }
+}
+
+/** Restore neutral state after capture (tabs back, search cleared). */
+export async function restoreEl1Step(page: Page, stepKey: string): Promise<void> {
+  try {
+    if (stepKey === "tabs" || stepKey === "globals") {
+      await page.click(".elementor-component-tab:has-text('Widgets')");
+      await page.waitForTimeout(300);
+    } else if (stepKey === "search") {
+      await page.fill("#elementor-panel-elements-search-input", "");
+      await page.waitForTimeout(300);
+    }
+  } catch {
+    // Non-fatal.
+  }
+}
+
 export interface El1AnnotationResult {
   count: number;
   labels: string[];
