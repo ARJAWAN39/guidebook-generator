@@ -176,8 +176,8 @@ describe("section registry", () => {
         "Live Public Website — Edit with Elementor Button",
         "All Pages — Edit with Elementor Row Shortcut",
       ]);
-      expect(titles).toHaveLength(17);
-      expect(titles[5]).toBe("Top Bar — Main Menu");
+      expect(titles).toHaveLength(16);
+      expect(titles[5]).toBe("Top Bar — Add Element");
       const book = await synthesizeGuidebook(plan, [], ctx);
       expect(book.markdown).toContain("### 3.1 Entry Method A");
       // Sanitizer renumbers subsections in order: 3.1 entry, 3.2 live button, 3.3 backend.
@@ -242,7 +242,7 @@ describe("section registry", () => {
     expect(duplicateGroups).toEqual([]);
   });
 
-  it("elementor1 scope plans 12 el1 steps and renders Section 4 only", async () => {
+  it("elementor1 scope plans 11 el1 steps and renders Section 4 only", async () => {
     const prev = process.env.GUIDEBOOK_SECTION_SCOPE;
     process.env.GUIDEBOOK_SECTION_SCOPE = "elementor1";
     try {
@@ -256,8 +256,8 @@ describe("section registry", () => {
       };
       const plan = generateDeterministicPlan("test", ctx);
       const steps = plan.sections.flatMap((s) => s.steps);
-      expect(steps).toHaveLength(12);
-      expect(steps[0].title).toBe("Top Bar — Main Menu");
+      expect(steps).toHaveLength(11);
+      expect(steps[0].title).toBe("Top Bar — Add Element");
       const book = await synthesizeGuidebook(plan, [], ctx);
       expect(book.markdown).toContain("## 4. Elementor Editor Overview");
       expect(book.markdown).not.toContain("## 1. Welcome");

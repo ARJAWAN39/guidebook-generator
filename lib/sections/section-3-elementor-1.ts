@@ -82,8 +82,6 @@ function el1Step(
 export const buildEl1Steps = (startIndex: number): { steps: PlanStep[]; nextIndex: number } => {
   let i = startIndex;
   const steps = [
-    el1Step("menu", i++, "Top Bar — Main Menu", "Look at the Elementor menu area [Main Menu] at the top-left of the editor. If visible, it opens Site Settings and the exit back to WordPress.",
-      "screenshot", undefined, ["header button[aria-label*='Menu' i]"], ["Main Menu"], "Hidden (0x0) in the current top-bar UI — skipped when absent."),
     el1Step("add", i++, "Top Bar — Add Element", "Look at the + button [Add Element] at the top-left. It inserts new content without scrolling the canvas.",
       "screenshot", undefined, ["header button[aria-label='Add Element']"], ["Add Element"], "Use it to start new content from the top bar."),
     el1Step("history", i++, "Top Bar — History", "Look at the clock icon [History] in the top bar. It lists every edit action and saved revision for undo.",
@@ -148,8 +146,10 @@ export async function waitForEl1Stable(page: Page): Promise<void> {
 // only — nested named functions get __name-wrapped and throw in-browser.
 // ---------------------------------------------------------------------------
 
-/** Interactive setup per step (run before annotate). Clicks tabs / types. */
+/** Interactive setup per step (run before annotate). Stabilizes the editor,
+ * then clicks tabs / types. */
 export async function prepareEl1Step(page: Page, stepKey: string): Promise<void> {
+  await waitForEl1Stable(page);
   try {
     if (stepKey === "tabs") {
       await page.click(".elementor-component-tab:has-text('Components')");
@@ -191,7 +191,6 @@ export interface El1AnnotationResult {
 /** Per-step target definitions: CSS-only selectors (querySelectorAll cannot
  * use Playwright :has-text) plus optional visible-text match per selector. */
 const EL1_TARGETS: Record<string, { selectors: string[]; texts: Array<string | null>; labels: string[] }> = {
-  menu: { selectors: ["header button[aria-label*='Menu' i]"], texts: [null], labels: ["Main Menu"] },
   add: { selectors: ["header button[aria-label='Add Element']"], texts: [null], labels: ["Add Element"] },
   history: { selectors: ["header button[aria-label='History']"], texts: [null], labels: ["History"] },
   switcher: { selectors: ["header button"], texts: ["Home"], labels: ["Document Switcher"] },
@@ -332,7 +331,7 @@ export function renderEditorOverview(args: El1RenderArgs): string {
   const byId = new Map(steps.map((s) => [s.step.id, s]));
   let md = `## 4. Elementor Editor Overview\n\n`;
   md += `You are inside Elementor on ${domain}. This tour names every control: top bar, left panel, and canvas.\n\n`;
-  const keys = ["menu", "add", "history", "switcher", "devices", "preview", "publish", "tabs", "globals", "search", "grid", "canvas"];
+  const keys = ["add", "history", "switcher", "devices", "preview", "publish", "tabs", "globals", "search", "grid", "canvas"];
   for (let i = 0; i < keys.length; i++) {
     const step = byId.get(`el1-${keys[i]}`);
     const label = step?.step.labels?.join(" + ") || keys[i];
