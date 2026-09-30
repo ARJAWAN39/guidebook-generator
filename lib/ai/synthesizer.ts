@@ -1261,7 +1261,8 @@ function synthesizeBeginnerGuidebook(
   const stepEntryMethodB = guidebookSectionScope() === "section3"
     ? takeSectionStep(isEntryMethodB)
     : undefined;
-  const el1Claimed = guidebookSectionScope() === "section3"
+  const scopeForTakes = guidebookSectionScope();
+  const el1Claimed = scopeForTakes === "section3" || scopeForTakes === "elementor1"
     ? guideSteps.filter((s) => !assignedStepIds.has(s.step.id) && isEl1Step(s.step))
     : [];
   el1Claimed.forEach((s) => assignedStepIds.add(s.step.id));
@@ -1335,20 +1336,27 @@ function synthesizeBeginnerGuidebook(
 
   md += `## Table of Contents\n\n`;
   md += `**Part I — Getting Started & Safety**\n\n`;
-  md += `- [1. Welcome, Purpose & The "DO NOT TOUCH" Red List Matrix](#1-welcome)\n`;
+  const tocScope = guidebookSectionScope();
+  if (tocScope !== "elementor1") {
+    md += `- [1. Welcome, Purpose & The "DO NOT TOUCH" Red List Matrix](#1-welcome)\n`;
+  } else {
+    md += `- [4. Elementor Editor Overview](#4-elementor-editor-overview)\n`;
+  }
   // Section-by-section mode: TOC lists only built sections; the rest stays
   // commented out until each section is built and verified in turn.
-  const scope = guidebookSectionScope();
-  if (scope !== "welcome") {
+  if (tocScope !== "welcome") {
     md += `- [2. System Access & WordPress Control Room](#2-access)\n`;
   }
-  if (scope === "section3") {
+  if (tocScope === "section3") {
     md += `\n**Part II — Elementor Visual Builder Masterclass**\n\n`;
     md += `- [3.1 Entry Method A: From the Live Website](#3-elementor-entry)\n`;
     md += `- [3.2 Entry Method B: From WordPress Backend](#3-entry-method-b)\n`;
     md += `- [4. Elementor Editor Overview](#4-elementor-editor-overview)\n`;
   }
-  if (scope === "all") {
+  if (tocScope === "elementor1") {
+    md += `- [4. Elementor Editor Overview](#4-elementor-editor-overview)\n`;
+  }
+  if (tocScope === "all") {
     md += `\n**Part II — Elementor Visual Builder Masterclass**\n\n`;
     md += `- [3. Elementor Visual Builder: Entry Methods](#3-elementor-entry)\n`;
     md += `- [4. Anatomy of the Elementor Workspace](#4-elementor-anatomy)\n`;
@@ -1368,6 +1376,27 @@ function synthesizeBeginnerGuidebook(
 - [Appendix: Additional Step-by-Step Captures](#appendix-additional-step-by-step-captures)\n`;
   }
   md += `\n---\n\n`;
+
+  // Elementor-overview-only mode: skip Sections 1–3 entirely.
+  if (guidebookSectionScope() === "elementor1") {
+    md += renderEditorOverview({
+      domain,
+      steps: el1Claimed,
+      renderScreenshot,
+      missingNote: MISSING_SCREENSHOT_NOTE,
+    });
+    return {
+      title: `Website Operations Handbook for ${domain} — Section 4`,
+      summary: `Section 4 only: Elementor editor overview for ${domain}.`,
+      markdown: sanitizeGuidebookMarkdown(md),
+      stepsCount: guideSteps.length,
+      readTimeMinutes: Math.max(5, Math.ceil(md.split(/\s+/).length / 200)),
+      archetype: blueprint.archetype,
+      sections: [
+        { title: "4. Elementor Editor Overview", stepsCount: el1Claimed.filter((s) => s.screenshotUrl || s.fullPageScreenshotUrl).length },
+      ],
+    };
+  }
 
   // 1. Welcome & Safety — rendered by section-1, then section-2 continues.
   md += renderWelcomeSection({ domain, businessType, exampleFileStem });

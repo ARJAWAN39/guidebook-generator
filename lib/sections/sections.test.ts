@@ -241,4 +241,31 @@ describe("section registry", () => {
     expect(steps.map((s) => s.step.id).sort()).toEqual(["d", "v"]);
     expect(duplicateGroups).toEqual([]);
   });
+
+  it("elementor1 scope plans 12 el1 steps and renders Section 4 only", async () => {
+    const prev = process.env.GUIDEBOOK_SECTION_SCOPE;
+    process.env.GUIDEBOOK_SECTION_SCOPE = "elementor1";
+    try {
+      expect(guidebookSectionScope()).toBe("elementor1");
+      const ctx = {
+        siteUrl: "https://scope4.test/wp-admin",
+        adminUrl: "https://scope4.test/wp-admin/",
+        adminMenus: [],
+        detectedComponents: ["elementor"],
+        postTypes: [],
+      };
+      const plan = generateDeterministicPlan("test", ctx);
+      const steps = plan.sections.flatMap((s) => s.steps);
+      expect(steps).toHaveLength(12);
+      expect(steps[0].title).toBe("Top Bar — Main Menu");
+      const book = await synthesizeGuidebook(plan, [], ctx);
+      expect(book.markdown).toContain("## 4. Elementor Editor Overview");
+      expect(book.markdown).not.toContain("## 1. Welcome");
+      expect(book.markdown).not.toContain("## 2. System Access");
+      expect(book.sections).toHaveLength(1);
+    } finally {
+      if (prev === undefined) delete process.env.GUIDEBOOK_SECTION_SCOPE;
+      else process.env.GUIDEBOOK_SECTION_SCOPE = prev;
+    }
+  });
 });

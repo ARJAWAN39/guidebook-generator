@@ -54,19 +54,21 @@ export interface SiteDiscoveryContext {
   elementorUrl?: string;
 }
 
-export type GuidebookSectionScope = "welcome" | "section2" | "section3" | "all";
+export type GuidebookSectionScope = "welcome" | "section2" | "section3" | "elementor1" | "all";
 
 /**
  * Section-by-section build mode:
  * - welcome: Section 1 only (no capture).
  * - section2: Sections 1 + 2 (login + dashboard capture only).
  * - section3: Sections 1 + 2 + 3.1 (entry method A capture).
+ * - elementor1: Section 4 Editor Overview only (12 el1 steps).
  * - all: full guidebook.
  */
 export function guidebookSectionScope(): GuidebookSectionScope {
   const v = process.env.GUIDEBOOK_SECTION_SCOPE;
   if (v === "section2") return "section2";
   if (v === "section3") return "section3";
+  if (v === "elementor1") return "elementor1";
   return v === "welcome" ? "welcome" : "all";
 }
 
@@ -856,6 +858,32 @@ export function generateDeterministicPlan(
       },
     ],
   });
+
+  if (guidebookSectionScope() === "elementor1") {
+    // Editor overview only: the 12 el1 steps, pointed at this site's editor.
+    const el1 = buildEl1Steps(1);
+    const editorUrl = context.elementorUrl || undefined;
+    for (const st of el1.steps) {
+      if (editorUrl) st.urlPath = editorUrl;
+    }
+    el1.steps.forEach((st, i) => {
+      st.stepNumber = i + 1;
+      st.figureCaption = st.figureCaption.replace(/^Figure\s+\d+/, `Figure ${i + 1}`);
+    });
+    return {
+      prompt,
+      guideTitle: `${context.siteTitle || "WordPress"} Website User Guide`,
+      summary: "Section 4 only: Elementor editor overview.",
+      targetAudience: "Client content managers",
+      sections: [
+        {
+          title: "4. Elementor Editor Overview",
+          description: "Tour of the Elementor editor: top bar, panel, canvas.",
+          steps: el1.steps,
+        },
+      ],
+    };
+  }
 
   if (guidebookSectionScope() === "section2" || guidebookSectionScope() === "section3") {
     // Section-by-section mode: the scoped plan is composed directly from the
