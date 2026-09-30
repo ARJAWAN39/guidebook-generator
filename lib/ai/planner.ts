@@ -6,6 +6,7 @@ import {
 } from "../sections/frontend-entry";
 import { buildDashboardStep, pinDashboardHighlights, section2 } from "../sections/section-2";
 import { section3 } from "../sections/section-3-entry";
+import { elementorTasksExtra } from "../sections/types";
 import { buildEl1Steps } from "../sections/section-3-elementor-1";
 import { buildEl2Steps } from "../sections/section-3-elementor-2";
 import { buildEl3Steps } from "../sections/section-3-elementor-3";
@@ -870,11 +871,16 @@ export function generateDeterministicPlan(
   });
 
   if (guidebookSectionScope() === "elementor-tasks") {
-    // Editing tasks only: el2–el9 in checklist order, pointed at this site's
-    // editor, figures renumbered continuous.
+    // Editing tasks: el2 always; el3–el9 only when ELEMENTOR_TASKS_EXTRA=1.
+    // Steps pointed at this site's editor, figures renumbered continuous.
     const builders = [
-      buildEl2Steps, buildEl3Steps, buildEl4Steps, buildEl5Steps,
-      buildEl6Steps, buildEl7Steps, buildEl8Steps, buildEl9Steps,
+      buildEl2Steps,
+      ...(elementorTasksExtra()
+        ? [
+            buildEl3Steps, buildEl4Steps, buildEl5Steps,
+            buildEl6Steps, buildEl7Steps, buildEl8Steps, buildEl9Steps,
+          ]
+        : []),
     ];
     const steps: PlanStep[] = [];
     const editorUrl = context.elementorUrl || undefined;

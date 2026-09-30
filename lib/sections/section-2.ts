@@ -144,7 +144,9 @@ export async function annotateDashboardControls(page: Page): Promise<DashboardAn
         document.head.appendChild(styleEl);
       }
     })
-    .catch(() => undefined);
+    .catch(() => {
+      process.stdout.write("[section-2:annotate:dashboard] notice-cleaner injection failed\n");
+    });
 
   return page.evaluate(() => {
     // NOTE: no nested named functions/arrows in here — the bundler wraps
@@ -257,6 +259,7 @@ export async function captureDashboardScreenshot(page: Page, mask?: Locator[]): 
     try {
       return await page.screenshot({ type: "png", fullPage: false, animations: "disabled", timeout: 6000 });
     } catch {
+      process.stdout.write("[section-2:capture:dashboard] all capture attempts failed\n");
       return null;
     }
   }

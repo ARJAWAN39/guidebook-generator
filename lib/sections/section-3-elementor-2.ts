@@ -75,16 +75,15 @@ export const buildEl2Steps = (startIndex: number): { steps: PlanStep[]; nextInde
 };
 
 export async function waitForEl2Stable(page: Page): Promise<void> {
-  try {
-    await page.waitForFunction(
-      () => document.querySelectorAll("#elementor-navigator, .elementor-navigator__element").length > 0
-        || document.querySelectorAll(".elementor-element-wrapper").length > 5,
-      { timeout: 20000 },
-    ).catch(() => undefined);
-    await page.waitForTimeout(800);
-  } catch {
-    // Non-fatal.
-  }
+  const tag = "section-3-elementor-2:stability";
+  await page.waitForFunction(
+    () => document.querySelectorAll("#elementor-navigator, .elementor-navigator__element").length > 0
+      || document.querySelectorAll(".elementor-element-wrapper").length > 5,
+    { timeout: 20000 },
+  ).catch(() => {
+    process.stdout.write(`[${tag}] navigator/panel not ready in 20s, proceeding\n`);
+  });
+  await page.waitForTimeout(800);
 }
 
 /** Interactive setup: open panel / expand first row as the step needs. */
@@ -115,22 +114,86 @@ export async function prepareEl2Step(page: Page, stepKey: string): Promise<void>
       // row itself is the stable interaction area — no forced clicks.
       await page.waitForTimeout(300);
     }
-  } catch {
-    // Non-fatal: annotation records what is actually visible.
+    if (stepKey === "select-widget" && (await panelOpen())) {
+      const row = page.locator("#elementor-navigator .elementor-navigator__element-widget").first();
+      await row.click({ force: true, timeout: 5000 }).catch(() => undefined);
+      await page.waitForTimeout(400);
+      const dataId = await page.evaluate(() => {
+        const frame = document.querySelector("#elementor-preview-iframe") as HTMLIFrameElement | null;
+        const doc = frame?.contentDocument;
+        if (!doc) return null;
+        const els = doc.querySelectorAll("[class*='-active']");
+        for (let i = 0; i < els.length; i++) {
+          const h = els[i] as HTMLElement;
+          if (h.hasAttribute("data-id")) return h.getAttribute("data-id");
+        }
+        return null;
+      }).catch(() => null);
+      if (dataId) selectedByPage.set(page, dataId);
+    }
+  } catch (error) {
+    // Logged, not silent: annotation downstream records actual visibility.
+    const detail = error instanceof Error ? error.message : String(error);
+    process.stdout.write(`[section-3-elementor-2:prepare:${stepKey}] setup failed (${detail}), annotating current state\n`);
   }
 }
 
-/** Restore neutral state: panel closed. */
-export async function restoreEl2Step(page: Page, _stepKey: string): Promise<void> {
+/** data-id of the canvas element our select-widget step selected, per page.
+ * WeakMap so concurrent scans never cross-talk. */
+const selectedByPage = new WeakMap<object, string>();
+
+/** Restore neutral state: panel closed (verified) + our selection cleared (verified). */
+export async function restoreEl2Step(page: Page, stepKey: string): Promise<void> {
+  const tag = `section-3-elementor-2:restore:${stepKey}`;
   try {
     const open = await page.$("#elementor-navigator");
     if (open && (await open.isVisible().catch(() => false))) {
       await page.click("button[aria-label*='Structure' i]");
       await page.waitForTimeout(300);
     }
-  } catch {
-    // Non-fatal.
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new Error(`${tag}: panel close failed (${detail})`);
   }
+  const dataId = selectedByPage.get(page);
+  if (!dataId) return;
+  await page.keyboard.press("Escape").catch(() => {
+    process.stdout.write(`[${tag}] Escape keypress failed, verifying state anyway\n`);
+  });
+  await page.waitForTimeout(300);
+  const stillActive = await page.evaluate((id) => {
+    const frame = document.querySelector("#elementor-preview-iframe") as HTMLIFrameElement | null;
+    const doc = frame?.contentDocument;
+    if (!doc) return null;
+    const el = doc.querySelector(`[data-id="${id}"]`);
+    if (!el) return false;
+    return (el.className || "").toString().indexOf("-active") !== -1;
+  }, dataId).catch(() => null);
+  if (stillActive === null) {
+    throw new Error(`${tag}: could not verify deselect (Widget Row)`);
+  }
+  if (stillActive) {
+    // Last resort: focus neutral panel chrome, then re-check.
+    const header = await page.$("#elementor-navigator__header").catch(() => null);
+    if (header) {
+      await header.click({ force: true }).catch(() => {
+        process.stdout.write(`[${tag}] neutral-focus click failed, re-checking anyway\n`);
+      });
+    }
+    await page.waitForTimeout(300);
+    const again = await page.evaluate((id) => {
+      const frame = document.querySelector("#elementor-preview-iframe") as HTMLIFrameElement | null;
+      const doc = frame?.contentDocument;
+      if (!doc) return null;
+      const el = doc.querySelector(`[data-id="${id}"]`);
+      if (!el) return false;
+      return (el.className || "").toString().indexOf("-active") !== -1;
+    }, dataId).catch(() => null);
+    if (again !== false) {
+      throw new Error(`${tag}: element still selected after deselect (Widget Row)`);
+    }
+  }
+  selectedByPage.delete(page);
 }
 
 export interface El2AnnotationResult {
@@ -241,6 +304,7 @@ export async function captureEl2Screenshot(page: Page, mask?: Locator[]): Promis
       await page.waitForTimeout(1000).catch(() => undefined);
     }
   }
+  process.stdout.write(`[section-3-elementor-2:capture] all capture attempts failed\n`);
   return null;
 }
 

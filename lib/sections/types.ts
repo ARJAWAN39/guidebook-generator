@@ -11,6 +11,15 @@ export function publicSiteOrigin(siteUrl: string): string {
 }
 
 /**
+ * Freeze gate for editing-task sections el3–el9. Default off: scans run
+ * entry, elementor-1 and elementor-2 only. Set ELEMENTOR_TASKS_EXTRA=1
+ * (web + worker env, then restart) to enable.
+ */
+export function elementorTasksExtra(): boolean {
+  return process.env.ELEMENTOR_TASKS_EXTRA === "1";
+}
+
+/**
  * A section module owns everything about one guidebook section in a single
  * place: how its plan steps are built (selectors + labels), how its executed
  * steps are recognised, and which section id progress/retry checkpoints use.

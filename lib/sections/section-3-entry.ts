@@ -82,7 +82,9 @@ export interface EntryMethodAAnnotationResult {
 export async function annotateEntryMethodA(page: Page): Promise<EntryMethodAAnnotationResult> {
   await page
     .hover("#wp-admin-bar-site-name > a, #wp-admin-bar-site-name")
-    .catch(() => undefined);
+    .catch(() => {
+      process.stdout.write("[section-3-entry:annotate:visit-site] hover failed, forcing submenu open\n");
+    });
   await page.waitForTimeout(350).catch(() => undefined);
 
   return page.evaluate(() => {
@@ -332,7 +334,9 @@ export interface EntryMethodBAnnotationResult {
 export async function annotateEntryMethodB(page: Page): Promise<EntryMethodBAnnotationResult> {
   await page
     .hover("#the-list tr .row-title, #the-list tr:first-child")
-    .catch(() => undefined);
+    .catch(() => {
+      process.stdout.write("[section-3-entry:annotate:pages-row] hover failed, forcing row actions open\n");
+    });
   await page.waitForTimeout(350).catch(() => undefined);
 
   return page.evaluate(() => {

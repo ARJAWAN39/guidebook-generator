@@ -1,5 +1,9 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
+import type { Page } from "playwright";
+import { readFileSync } from "node:fs";
 import { section2, buildDashboardStep } from "./section-2";
+import { restoreEl1Step } from "./section-3-elementor-1";
+import { prepareEl2Step, restoreEl2Step } from "./section-3-elementor-2";
 import {
   frontendEntrySection,
   frontendEntryMatchers,
@@ -99,7 +103,7 @@ describe("section registry", () => {
     expect(sectionIdForPlanStep(buildDashboardStep(1))).toBe("section-2");
     expect(
       SECTION_REGISTRY.map((m) => m.id).sort(),
-    ).toEqual(["frontend-entry", "section-2", "section-3", "section-3-elementor-1", "section-3-elementor-2", "section-3-elementor-3", "section-3-elementor-4", "section-3-elementor-5", "section-3-elementor-6", "section-3-elementor-7", "section-3-elementor-8", "section-3-elementor-9"]);
+    ).toEqual(["frontend-entry", "section-2", "section-3", "section-3-elementor-1", "section-3-elementor-2"]);
     expect(frontendEntrySection.buildSteps({ siteUrl: "https://s", adminUrl: "https://s/wp-admin/", adminMenus: [], detectedComponents: ["elementor"], postTypes: [] }, 1).steps).toHaveLength(3);
   });
 
@@ -268,9 +272,42 @@ describe("section registry", () => {
     }
   });
 
-  it("elementor-tasks scope plans el2–el9 and renders the 8 task sections", async () => {
+  it("elementor-tasks scope plans el2 only by default (el3–el9 frozen)", async () => {
     const prev = process.env.GUIDEBOOK_SECTION_SCOPE;
+    const prevExtra = process.env.ELEMENTOR_TASKS_EXTRA;
     process.env.GUIDEBOOK_SECTION_SCOPE = "elementor-tasks";
+    delete process.env.ELEMENTOR_TASKS_EXTRA;
+    try {
+      const ctx = {
+        siteUrl: "https://tasks.test/wp-admin",
+        adminUrl: "https://tasks.test/wp-admin/",
+        adminMenus: [],
+        detectedComponents: ["elementor"],
+        postTypes: [],
+      };
+      const plan = generateDeterministicPlan("test", ctx);
+      const steps = plan.sections.flatMap((s) => s.steps);
+      expect(steps).toHaveLength(4);
+      expect(steps[0].id).toBe("el2-open-structure");
+      expect(steps[steps.length - 1].id).toBe("el2-close-structure");
+      const book = await synthesizeGuidebook(plan, [], ctx);
+      expect(book.markdown).toContain("## 5. Structure Navigator");
+      expect(book.markdown).not.toContain("## 6. Edit Text Inline");
+      expect(book.markdown).not.toContain("## 4. Elementor Editor Overview");
+      expect(book.sections).toHaveLength(1);
+    } finally {
+      if (prev === undefined) delete process.env.GUIDEBOOK_SECTION_SCOPE;
+      else process.env.GUIDEBOOK_SECTION_SCOPE = prev;
+      if (prevExtra === undefined) delete process.env.ELEMENTOR_TASKS_EXTRA;
+      else process.env.ELEMENTOR_TASKS_EXTRA = prevExtra;
+    }
+  });
+
+  it("elementor-tasks scope plans el2–el9 when ELEMENTOR_TASKS_EXTRA=1", async () => {
+    const prev = process.env.GUIDEBOOK_SECTION_SCOPE;
+    const prevExtra = process.env.ELEMENTOR_TASKS_EXTRA;
+    process.env.GUIDEBOOK_SECTION_SCOPE = "elementor-tasks";
+    process.env.ELEMENTOR_TASKS_EXTRA = "1";
     try {
       const ctx = {
         siteUrl: "https://tasks.test/wp-admin",
@@ -287,11 +324,18 @@ describe("section registry", () => {
       const book = await synthesizeGuidebook(plan, [], ctx);
       expect(book.markdown).toContain("## 5. Structure Navigator");
       expect(book.markdown).toContain("## 12. Revision History and Undo");
-      expect(book.markdown).not.toContain("## 4. Elementor Editor Overview");
       expect(book.sections).toHaveLength(8);
+      // Registry is load-time gated: fresh modules under EXTRA=1 resolve all.
+      vi.resetModules();
+      const reloaded = await import("./registry");
+      expect(reloaded.SECTION_REGISTRY.map((m) => m.id)).toContain("section-3-elementor-9");
+      expect(reloaded.SECTION_REGISTRY.map((m) => m.id)).toContain("section-3-elementor-2");
+      vi.resetModules();
     } finally {
       if (prev === undefined) delete process.env.GUIDEBOOK_SECTION_SCOPE;
       else process.env.GUIDEBOOK_SECTION_SCOPE = prev;
+      if (prevExtra === undefined) delete process.env.ELEMENTOR_TASKS_EXTRA;
+      else process.env.ELEMENTOR_TASKS_EXTRA = prevExtra;
     }
   });
 
@@ -388,6 +432,81 @@ describe("section registry", () => {
     } finally {
       if (prev === undefined) delete process.env.GUIDEBOOK_SECTION_SCOPE;
       else process.env.GUIDEBOOK_SECTION_SCOPE = prev;
+    }
+  });
+
+  it("el1 search restore verifies the Widgets tab and throws with context", async () => {
+    const activeWidgetsPage = {
+      click: async () => undefined,
+      waitForTimeout: async () => undefined,
+      fill: async () => undefined,
+      $eval: async () => "",
+      evaluate: async () => true,
+    } as unknown as Page;
+    await expect(restoreEl1Step(activeWidgetsPage, "search")).resolves.toBeUndefined();
+    const stuckPage = {
+      click: async () => undefined,
+      waitForTimeout: async () => undefined,
+      fill: async () => undefined,
+      $eval: async () => "",
+      evaluate: async () => false,
+    } as unknown as Page;
+    await expect(restoreEl1Step(stuckPage, "search")).rejects.toThrow(
+      "section-3-elementor-1:restore:search",
+    );
+  });
+
+  it("el2 restore deselects our selection and throws with context", async () => {
+    let active = true;
+    const selectablePage = {
+      $: async (sel: unknown) => String(sel).includes("header")
+        ? null
+        : { boundingBox: async () => ({ width: 200, height: 200 }), isVisible: async () => true },
+      click: async () => undefined,
+      waitForTimeout: async () => undefined,
+      waitForFunction: async () => undefined,
+      fill: async () => undefined,
+      keyboard: { press: async () => undefined },
+      locator: () => ({ first: () => ({ click: async () => undefined }) }),
+      evaluate: async (fn: unknown, arg?: unknown) => {
+        if (typeof fn !== "function") return null;
+        if (arg === undefined) return "widget-abc";
+        active = false;
+        return active;
+      },
+    } as unknown as Page;
+    await prepareEl2Step(selectablePage, "select-widget");
+    await expect(restoreEl2Step(selectablePage, "select-widget")).resolves.toBeUndefined();
+    const stuckPage = {
+      $: async (sel: unknown) => String(sel).includes("header")
+        ? null
+        : { boundingBox: async () => ({ width: 200, height: 200 }), isVisible: async () => true },
+      click: async () => undefined,
+      waitForTimeout: async () => undefined,
+      waitForFunction: async () => undefined,
+      keyboard: { press: async () => undefined },
+      locator: () => ({ first: () => ({ click: async () => undefined }) }),
+      evaluate: async (fn: unknown, arg?: unknown) => {
+        if (typeof fn !== "function") return null;
+        if (arg === undefined) return "widget-stuck";
+        return true;
+      },
+    } as unknown as Page;
+    await prepareEl2Step(stuckPage, "select-widget");
+    await expect(restoreEl2Step(stuckPage, "select-widget")).rejects.toThrow(
+      "section-3-elementor-2:restore:select-widget",
+    );
+  });
+
+  it("section restores never swallow errors silently", () => {
+    for (const file of ["section-3-elementor-1.ts", "section-3-elementor-2.ts"]) {
+      const src = readFileSync(new URL(`./${file}`, import.meta.url), "utf-8");
+      const restoreBody = src.slice(src.indexOf("export async function restoreEl"));
+      const restoreEnd = restoreBody.indexOf("\nexport ");
+      const body = restoreEnd === -1 ? restoreBody : restoreBody.slice(0, restoreEnd);
+      // Silent swallows forbidden; value probes (.catch(() => false/null)) allowed.
+      expect(body).not.toContain(".catch(() => undefined)");
+      expect(body).toContain("throw new Error");
     }
   });
 });

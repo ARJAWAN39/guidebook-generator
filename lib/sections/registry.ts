@@ -11,15 +11,19 @@ import { el7Section } from "./section-3-elementor-7";
 import { el8Section } from "./section-3-elementor-8";
 import { el9Section } from "./section-3-elementor-9";
 import type { SectionModule } from "./types";
+import { elementorTasksExtra } from "./types";
 import type { PlanStep } from "../ai/planner";
 
 /** Ordered section registry. Execution, progress and retry all follow this order. */
-export const SECTION_REGISTRY: SectionModule[] = [
+const BASE_SECTIONS: SectionModule[] = [
   section2,
   section3,
   frontendEntrySection,
   el1Section,
   el2Section,
+];
+
+const EXTRA_SECTIONS: SectionModule[] = [
   el3Section,
   el4Section,
   el5Section,
@@ -27,6 +31,11 @@ export const SECTION_REGISTRY: SectionModule[] = [
   el7Section,
   el8Section,
   el9Section,
+];
+
+export const SECTION_REGISTRY: SectionModule[] = [
+  ...BASE_SECTIONS,
+  ...(elementorTasksExtra() ? EXTRA_SECTIONS : []),
 ];
 
 export function sectionForPlanStep(step: PlanStep): SectionModule | undefined {

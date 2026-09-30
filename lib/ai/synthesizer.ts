@@ -1,6 +1,7 @@
 import { callLlm, detectLlmConfig } from "./provider";
 import type { AutomationPlan, PlanStep, SiteDiscoveryContext } from "./planner";
 import { guidebookSectionScope } from "./planner";
+import { elementorTasksExtra } from "../sections/types";
 import { detectWebsiteArchetype, ARCHETYPE_BLUEPRINTS } from "./archetypes";
 import type { SiteSystemUnderstanding } from "./system-understanding";
 import type { VisualReview } from "./visual-review";
@@ -1304,15 +1305,17 @@ function synthesizeBeginnerGuidebook(
     ? guideSteps.filter((s) => !assignedStepIds.has(s.step.id) && isEl1Step(s.step))
     : [];
   el1Claimed.forEach((s) => assignedStepIds.add(s.step.id));
-  // In tasks scope, claim ALL section-owned steps up front so no generic
+  // In tasks scope, claim section-owned steps up front so no generic
   // take below can steal them (a stolen step renders as "Screenshot missing"
   // with zero findings — e.g. stepElementorNavigator claimed el2 steps via
-  // "Structure … tree" in their instructions).
+  // "Structure … tree" in their instructions). el2 always; el3–el9 only when
+  // ELEMENTOR_TASKS_EXTRA=1.
+  const taskMatchers = elementorTasksExtra() ? TASK_MATCHERS : [isEl2Step];
   const taskClaimed: ExecutedStep[] =
     scopeForTakes === "elementor-tasks"
       ? guideSteps.filter((s) => {
           if (assignedStepIds.has(s.step.id)) return false;
-          const owned = TASK_MATCHERS.some((m) => m(s.step));
+          const owned = taskMatchers.some((m) => m(s.step));
           if (owned) assignedStepIds.add(s.step.id);
           return owned;
         })
@@ -1417,13 +1420,15 @@ function synthesizeBeginnerGuidebook(
   if (tocScope === "elementor-tasks") {
     md += `\n**Elementor Editing Tasks**\n\n`;
     md += `- [5. Structure Navigator](#5-structure-navigator)\n`;
-    md += `- [6. Edit Text Inline](#6-edit-text-inline)\n`;
-    md += `- [7. Change Images](#7-change-images)\n`;
-    md += `- [8. Update Buttons and Links](#8-update-buttons-and-links)\n`;
-    md += `- [9. Add and Remove Sections](#9-add-and-remove-sections)\n`;
-    md += `- [10. Duplicate a Section](#10-duplicate-a-section)\n`;
-    md += `- [11. Save, Update, and Publish](#11-save-update-and-publish)\n`;
-    md += `- [12. Revision History and Undo](#12-revision-history-and-undo)\n`;
+    if (elementorTasksExtra()) {
+      md += `- [6. Edit Text Inline](#6-edit-text-inline)\n`;
+      md += `- [7. Change Images](#7-change-images)\n`;
+      md += `- [8. Update Buttons and Links](#8-update-buttons-and-links)\n`;
+      md += `- [9. Add and Remove Sections](#9-add-and-remove-sections)\n`;
+      md += `- [10. Duplicate a Section](#10-duplicate-a-section)\n`;
+      md += `- [11. Save, Update, and Publish](#11-save-update-and-publish)\n`;
+      md += `- [12. Revision History and Undo](#12-revision-history-and-undo)\n`;
+    }
   }
   if (tocScope === "all") {
     md += `\n**Part II — Elementor Visual Builder Masterclass**\n\n`;
@@ -1484,27 +1489,34 @@ function synthesizeBeginnerGuidebook(
     };
     const rs = (s?: ExecutedStep, t?: string, f?: string) => renderScreenshot(s, t, f);
     const mn = MISSING_SCREENSHOT_NOTE;
+    const extra = elementorTasksExtra();
     const summaries = [
       renderTask("5. Structure Navigator", ofType(isEl2Step), (steps) =>
         renderNavigatorSection({ domain, steps, renderScreenshot: rs, missingNote: mn })),
-      renderTask("6. Edit Text Inline", ofType(isEl3Step), (steps) =>
-        renderInlineTextSection({ domain, steps, renderScreenshot: rs, missingNote: mn })),
-      renderTask("7. Change Images", ofType(isEl4Step), (steps) =>
-        renderChangeImagesSection({ domain, steps, renderScreenshot: rs, missingNote: mn })),
-      renderTask("8. Update Buttons and Links", ofType(isEl5Step), (steps) =>
-        renderButtonsSection({ domain, steps, renderScreenshot: rs, missingNote: mn })),
-      renderTask("9. Add and Remove Sections", ofType(isEl6Step), (steps) =>
-        renderSectionsManage({ domain, steps, renderScreenshot: rs, missingNote: mn })),
-      renderTask("10. Duplicate a Section", ofType(isEl7Step), (steps) =>
-        renderDuplicateSection({ domain, steps, renderScreenshot: rs, missingNote: mn })),
-      renderTask("11. Save, Update, and Publish", ofType(isEl8Step), (steps) =>
-        renderSaveStatesSection({ domain, steps, renderScreenshot: rs, missingNote: mn })),
-      renderTask("12. Revision History and Undo", ofType(isEl9Step), (steps) =>
-        renderHistorySection({ domain, steps, renderScreenshot: rs, missingNote: mn })),
+      ...(extra
+        ? [
+            renderTask("6. Edit Text Inline", ofType(isEl3Step), (steps) =>
+              renderInlineTextSection({ domain, steps, renderScreenshot: rs, missingNote: mn })),
+            renderTask("7. Change Images", ofType(isEl4Step), (steps) =>
+              renderChangeImagesSection({ domain, steps, renderScreenshot: rs, missingNote: mn })),
+            renderTask("8. Update Buttons and Links", ofType(isEl5Step), (steps) =>
+              renderButtonsSection({ domain, steps, renderScreenshot: rs, missingNote: mn })),
+            renderTask("9. Add and Remove Sections", ofType(isEl6Step), (steps) =>
+              renderSectionsManage({ domain, steps, renderScreenshot: rs, missingNote: mn })),
+            renderTask("10. Duplicate a Section", ofType(isEl7Step), (steps) =>
+              renderDuplicateSection({ domain, steps, renderScreenshot: rs, missingNote: mn })),
+            renderTask("11. Save, Update, and Publish", ofType(isEl8Step), (steps) =>
+              renderSaveStatesSection({ domain, steps, renderScreenshot: rs, missingNote: mn })),
+            renderTask("12. Revision History and Undo", ofType(isEl9Step), (steps) =>
+              renderHistorySection({ domain, steps, renderScreenshot: rs, missingNote: mn })),
+          ]
+        : []),
     ];
     return {
       title: `Website Operations Handbook for ${domain} — Elementor Editing Tasks`,
-      summary: `Task-based Elementor editing guide for ${domain}: navigator through history.`,
+      summary: elementorTasksExtra()
+        ? `Task-based Elementor editing guide for ${domain}: navigator through history.`
+        : `Task-based Elementor editing guide for ${domain}: structure navigator.`,
       markdown: sanitizeGuidebookMarkdown(md),
       stepsCount: guideSteps.length,
       readTimeMinutes: Math.max(5, Math.ceil(md.split(/\s+/).length / 200)),

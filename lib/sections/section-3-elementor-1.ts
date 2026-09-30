@@ -123,24 +123,29 @@ export const buildEl1Steps = (startIndex: number): { steps: PlanStep[]; nextInde
 // ---------------------------------------------------------------------------
 
 export async function waitForEl1Stable(page: Page): Promise<void> {
-  try {
-    // Cold editor loads are heavy: wait for full load, then content.
-    await page.waitForLoadState("load", { timeout: 20000 }).catch(() => undefined);
-    await page.waitForFunction(
-      () => document.querySelectorAll(".elementor-element-wrapper").length > 5,
-      { timeout: 20000 },
-    ).catch(() => undefined);
-    const frameEl = await page.$("#elementor-preview-iframe");
-    if (frameEl) {
-      const frame = await frameEl.contentFrame().catch(() => null);
-      if (frame) {
-        await frame.waitForLoadState("domcontentloaded", { timeout: 10000 }).catch(() => undefined);
-      }
+  const tag = "section-3-elementor-1:stability";
+  // Cold editor loads are heavy: wait for full load, then content.
+  // Each wait logs on timeout (never silent) but never throws: capture
+  // proceeds and visual review judges the result.
+  await page.waitForLoadState("load", { timeout: 20000 }).catch(() => {
+    process.stdout.write(`[${tag}] page load state timed out, proceeding\n`);
+  });
+  await page.waitForFunction(
+    () => document.querySelectorAll(".elementor-element-wrapper").length > 5,
+    { timeout: 20000 },
+  ).catch(() => {
+    process.stdout.write(`[${tag}] widget tiles not hydrated in 20s, proceeding\n`);
+  });
+  const frameEl = await page.$("#elementor-preview-iframe");
+  if (frameEl) {
+    const frame = await frameEl.contentFrame().catch(() => null);
+    if (frame) {
+      await frame.waitForLoadState("domcontentloaded", { timeout: 10000 }).catch(() => {
+        process.stdout.write(`[${tag}] preview iframe not ready in 10s, proceeding\n`);
+      });
     }
-    await page.waitForTimeout(1500);
-  } catch {
-    // Non-fatal: capture proceeds; visual review judges the result.
   }
+  await page.waitForTimeout(1500);
 }
 
 // ---------------------------------------------------------------------------
@@ -165,23 +170,61 @@ export async function prepareEl1Step(page: Page, stepKey: string): Promise<void>
       await page.fill("#elementor-panel-elements-search-input", "Heading");
       await page.waitForTimeout(500);
     }
-  } catch {
-    // Non-fatal: annotation records what is actually visible.
+  } catch (error) {
+    // Logged, not silent: annotation downstream records actual visibility.
+    const detail = error instanceof Error ? error.message : String(error);
+    process.stdout.write(`[section-3-elementor-1:prepare:${stepKey}] setup failed (${detail}), annotating current state\n`);
   }
 }
 
-/** Restore neutral state after capture (tabs back, search cleared). */
+/** Restore neutral state after capture (tabs back, search cleared).
+ * Throws with section/step/label context when the grid is not back to a
+ * verified visible state — restores are never silent. */
 export async function restoreEl1Step(page: Page, stepKey: string): Promise<void> {
+  const tag = `section-3-elementor-1:restore:${stepKey}`;
+  if (stepKey !== "tabs" && stepKey !== "globals" && stepKey !== "search") return;
   try {
-    if (stepKey === "tabs" || stepKey === "globals") {
-      await page.click(".elementor-component-tab:has-text('Widgets')");
-      await page.waitForTimeout(300);
-    } else if (stepKey === "search") {
+    await page.click(".elementor-component-tab:has-text('Widgets')");
+    await page.waitForTimeout(400);
+    const widgetsActive = await page
+      .evaluate(() => {
+        const tabs = document.querySelectorAll(".elementor-component-tab");
+        for (let i = 0; i < tabs.length; i++) {
+          const h = tabs[i] as HTMLElement;
+          if ((h.innerText || "").trim() !== "Widgets") continue;
+          return h.className.indexOf("active") !== -1;
+        }
+        return false;
+      })
+      .catch(() => false);
+    if (!widgetsActive) {
+      throw new Error(`${tag}: Widgets tab did not activate after restore (Search Box)`);
+    }
+    if (stepKey === "search") {
       await page.fill("#elementor-panel-elements-search-input", "");
       await page.waitForTimeout(300);
+      const cleared = await page
+        .$eval("#elementor-panel-elements-search-input", (e) => (e as HTMLInputElement).value)
+        .catch(() => null);
+      if (cleared !== "") {
+        throw new Error(`${tag}: search box did not clear (Search Box)`);
+      }
     }
-  } catch {
-    // Non-fatal.
+    const gridVisible = await page.evaluate(() => {
+      const tiles = document.querySelectorAll(".elementor-element-wrapper");
+      for (let i = 0; i < tiles.length; i++) {
+        const r = (tiles[i] as HTMLElement).getBoundingClientRect();
+        if (r.width > 0 && r.height > 0) return true;
+      }
+      return false;
+    }).catch(() => false);
+    if (!gridVisible) {
+      throw new Error(`${tag}: widget grid not visible after restore (Search Box)`);
+    }
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith("section-3-elementor-1:restore:")) throw error;
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new Error(`${tag}: restore failed (${detail})`);
   }
 }
 
@@ -222,7 +265,86 @@ const EL1_TARGETS: Record<string, { selectors: string[]; texts: Array<string | n
   canvas: { selectors: ["#elementor-preview-iframe"], texts: [null], labels: ["Visual Canvas"] },
 };
 
+/** Canvas-only annotation via the preview frame + iframe offset. */
+async function annotateEl1Canvas(page: Page): Promise<El1AnnotationResult> {
+  const tag = "section-3-elementor-1:annotate:canvas";
+  const frameEl = await page.$("#elementor-preview-iframe");
+  const frame = frameEl ? await frameEl.contentFrame().catch(() => null) : null;
+  let box: { left: number; top: number; width: number; height: number } | null = null;
+  if (frame) {
+    const found = await frame.evaluate(() => {
+      const sels = ["[data-element_type='container']", "[data-element_type='section']"];
+      const seen: Array<{ left: number; top: number; width: number; height: number; hero: boolean }> = [];
+      for (let s = 0; s < sels.length; s++) {
+        const els = document.querySelectorAll(sels[s]);
+        for (let i = 0; i < els.length; i++) {
+          const h = els[i] as HTMLElement;
+          const style = window.getComputedStyle(h);
+          if (style.display === "none" || style.visibility === "hidden") continue;
+          const r = h.getBoundingClientRect();
+          if (r.width < 200 || r.height < 150) continue;
+          const hero = h.querySelector("h1, h2, h3") !== null;
+          seen.push({ left: r.left, top: r.top, width: r.width, height: r.height, hero });
+        }
+        if (seen.length > 0) break;
+      }
+      if (seen.length === 0) return null;
+      // Prefer the hero container (holds a heading); else the first content
+      // block. Never the page-root wrapper (it would box the whole canvas).
+      const heroBlock = seen.find((b) => b.hero);
+      if (heroBlock && heroBlock.height < window.innerHeight * 1.5) return heroBlock;
+      const content = seen.find((b) => b.height < window.innerHeight);
+      return content || seen[0];
+    }).catch(() => null);
+    if (found) {
+      const off = await page.evaluate(() => {
+        const f = document.querySelector("#elementor-preview-iframe") as HTMLElement | null;
+        if (!f) return null;
+        const b = f.getBoundingClientRect();
+        return { left: b.left, top: b.top };
+      }).catch(() => null);
+      if (off) {
+        box = { left: found.left + off.left, top: found.top + off.top, width: found.width, height: found.height };
+      }
+    }
+  }
+  if (!box && frameEl) {
+    const r = await frameEl.boundingBox().catch(() => null);
+    if (r && r.width > 0 && r.height > 0) {
+      box = { left: r.x, top: r.y, width: r.width, height: r.height };
+      process.stdout.write(`[${tag}] no container found; falling back to iframe rect\n`);
+    }
+  }
+  if (!box) {
+    throw new Error(`${tag}: no canvas target resolved (Visual Canvas)`);
+  }
+  const full = { left: box.left, top: box.top, width: box.width, height: box.height, right: box.left + box.width, bottom: box.top + box.height };
+  await page.evaluate(({ b }) => {
+    const existing = document.querySelectorAll(".guidebook-annotation-box, .guidebook-annotation-badge");
+    for (let i = 0; i < existing.length; i++) existing[i].remove();
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const boxEl = document.createElement("div");
+    boxEl.className = "guidebook-annotation-box";
+    boxEl.setAttribute("style", "position:fixed;top:" + Math.round(b.top - 2) + "px;left:" + Math.round(b.left - 2) + "px;width:" + Math.round(b.width + 4) + "px;height:" + Math.round(b.height + 4) + "px;border:2.5px solid #e11d48;border-radius:6px;background-color:rgba(225, 29, 72, 0.08);box-shadow:0 0 0 1px #ffffff, 0 4px 14px rgba(0, 0, 0, 0.25);pointer-events:none;z-index:999999;");
+    document.body.appendChild(boxEl);
+    const badge = document.createElement("div");
+    badge.className = "guidebook-annotation-badge";
+    badge.setAttribute("style", "position:fixed;top:" + Math.max(4, Math.min(Math.round(b.bottom - 15), vh - 34)) + "px;left:" + Math.max(4, Math.min(Math.round(b.right - 15), vw - 34)) + "px;width:30px;height:30px;background-color:#e11d48;color:#ffffff;font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;font-size:16px;font-weight:800;line-height:30px;text-align:center;border-radius:50%;box-shadow:0 0 0 2.5px #ffffff, 0 3px 10px rgba(0, 0, 0, 0.45);pointer-events:none;z-index:1000000;display:flex;align-items:center;justify-content:center;");
+    badge.textContent = "1";
+    document.body.appendChild(badge);
+  }, { b: full });
+  return { count: 1, labels: ["Visual Canvas"] };
+}
+
 export async function annotateEl1Step(page: Page, stepKey: string): Promise<El1AnnotationResult> {
+  // Canvas step: box the first tall container in the live frame (the editable
+  // unit), not the iframe chrome. Justification: the figure teaches "click
+  // anything to edit" — the box must sit on content, and iframe rects include
+  // browser-edge padding that misleads.
+  if (stepKey === "canvas") {
+    return annotateEl1Canvas(page);
+  }
   const target = EL1_TARGETS[stepKey];
   if (!target) throw new Error(`section-3-elementor-1: unknown step "${stepKey}"`);
   return page.evaluate(
@@ -316,6 +438,7 @@ export async function captureEl1Screenshot(page: Page, mask?: Locator[]): Promis
       await page.waitForTimeout(1000).catch(() => undefined);
     }
   }
+  process.stdout.write(`[section-3-elementor-1:capture] all capture attempts failed\n`);
   return null;
 }
 
