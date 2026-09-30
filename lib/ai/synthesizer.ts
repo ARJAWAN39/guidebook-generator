@@ -9,6 +9,14 @@ import { section2, renderControlRoomSection } from "../sections/section-2";
 import { renderWelcomeSection } from "../sections/section-1";
 import { findArrivalElementorExecutedStep, isEntryMethodB, renderArrivalElementor, renderEntryMethodA, renderEntryMethodB } from "../sections/section-3-entry";
 import { isEl1Step, renderEditorOverview } from "../sections/section-3-elementor-1";
+import { isEl2Step, renderNavigatorSection } from "../sections/section-3-elementor-2";
+import { isEl3Step, renderInlineTextSection } from "../sections/section-3-elementor-3";
+import { isEl4Step, renderChangeImagesSection } from "../sections/section-3-elementor-4";
+import { isEl5Step, renderButtonsSection } from "../sections/section-3-elementor-5";
+import { isEl6Step, renderSectionsManage } from "../sections/section-3-elementor-6";
+import { isEl7Step, renderDuplicateSection } from "../sections/section-3-elementor-7";
+import { isEl8Step, renderSaveStatesSection } from "../sections/section-3-elementor-8";
+import { isEl9Step, renderHistorySection } from "../sections/section-3-elementor-9";
 import { findSectionExecuted, frontendEntryMatchers } from "../sections/frontend-entry";
 
 export interface ExecutedStep {
@@ -1356,6 +1364,17 @@ function synthesizeBeginnerGuidebook(
   if (tocScope === "elementor1") {
     md += `- [4. Elementor Editor Overview](#4-elementor-editor-overview)\n`;
   }
+  if (tocScope === "elementor-tasks") {
+    md += `\n**Elementor Editing Tasks**\n\n`;
+    md += `- [5. Structure Navigator](#5-structure-navigator)\n`;
+    md += `- [6. Edit Text Inline](#6-edit-text-inline)\n`;
+    md += `- [7. Change Images](#7-change-images)\n`;
+    md += `- [8. Update Buttons and Links](#8-update-buttons-and-links)\n`;
+    md += `- [9. Add and Remove Sections](#9-add-and-remove-sections)\n`;
+    md += `- [10. Duplicate a Section](#10-duplicate-a-section)\n`;
+    md += `- [11. Save, Update, and Publish](#11-save-update-and-publish)\n`;
+    md += `- [12. Revision History and Undo](#12-revision-history-and-undo)\n`;
+  }
   if (tocScope === "all") {
     md += `\n**Part II — Elementor Visual Builder Masterclass**\n\n`;
     md += `- [3. Elementor Visual Builder: Entry Methods](#3-elementor-entry)\n`;
@@ -1395,6 +1414,55 @@ function synthesizeBeginnerGuidebook(
       sections: [
         { title: "4. Elementor Editor Overview", stepsCount: el1Claimed.filter((s) => s.screenshotUrl || s.fullPageScreenshotUrl).length },
       ],
+    };
+  }
+
+  // Editing-tasks-only mode: render el2–el9 sections, nothing else.
+  if (guidebookSectionScope() === "elementor-tasks") {
+    const takeTaskSteps = (match: (step: PlanStep) => boolean): ExecutedStep[] => {
+      const found = guideSteps.filter((s) => !assignedStepIds.has(s.step.id) && match(s.step));
+      found.forEach((s) => assignedStepIds.add(s.step.id));
+      return found;
+    };
+    const renderTask = (
+      title: string,
+      steps: ExecutedStep[],
+      render: (steps: ExecutedStep[]) => string,
+    ): { title: string; stepsCount: number } => {
+      md += render(steps);
+      return {
+        title,
+        stepsCount: steps.filter((s) => s.screenshotUrl || s.fullPageScreenshotUrl).length,
+      };
+    };
+    const rs = (s?: ExecutedStep, t?: string, f?: string) => renderScreenshot(s, t, f);
+    const mn = MISSING_SCREENSHOT_NOTE;
+    const summaries = [
+      renderTask("5. Structure Navigator", takeTaskSteps(isEl2Step), (steps) =>
+        renderNavigatorSection({ domain, steps, renderScreenshot: rs, missingNote: mn })),
+      renderTask("6. Edit Text Inline", takeTaskSteps(isEl3Step), (steps) =>
+        renderInlineTextSection({ domain, steps, renderScreenshot: rs, missingNote: mn })),
+      renderTask("7. Change Images", takeTaskSteps(isEl4Step), (steps) =>
+        renderChangeImagesSection({ domain, steps, renderScreenshot: rs, missingNote: mn })),
+      renderTask("8. Update Buttons and Links", takeTaskSteps(isEl5Step), (steps) =>
+        renderButtonsSection({ domain, steps, renderScreenshot: rs, missingNote: mn })),
+      renderTask("9. Add and Remove Sections", takeTaskSteps(isEl6Step), (steps) =>
+        renderSectionsManage({ domain, steps, renderScreenshot: rs, missingNote: mn })),
+      renderTask("10. Duplicate a Section", takeTaskSteps(isEl7Step), (steps) =>
+        renderDuplicateSection({ domain, steps, renderScreenshot: rs, missingNote: mn })),
+      renderTask("11. Save, Update, and Publish", takeTaskSteps(isEl8Step), (steps) =>
+        renderSaveStatesSection({ domain, steps, renderScreenshot: rs, missingNote: mn })),
+      renderTask("12. Revision History and Undo", takeTaskSteps(isEl9Step), (steps) =>
+        renderHistorySection({ domain, steps, renderScreenshot: rs, missingNote: mn })),
+    ];
+    return {
+      title: `Website Operations Handbook for ${domain} — Elementor Editing Tasks`,
+      summary: `Task-based Elementor editing guide for ${domain}: navigator through history.`,
+      markdown: sanitizeGuidebookMarkdown(md),
+      stepsCount: guideSteps.length,
+      readTimeMinutes: Math.max(5, Math.ceil(md.split(/\s+/).length / 200)),
+      archetype: blueprint.archetype,
+      sections: summaries,
     };
   }
 

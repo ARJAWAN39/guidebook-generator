@@ -7,6 +7,14 @@ import {
 import { buildDashboardStep, pinDashboardHighlights, section2 } from "../sections/section-2";
 import { section3 } from "../sections/section-3-entry";
 import { buildEl1Steps } from "../sections/section-3-elementor-1";
+import { buildEl2Steps } from "../sections/section-3-elementor-2";
+import { buildEl3Steps } from "../sections/section-3-elementor-3";
+import { buildEl4Steps } from "../sections/section-3-elementor-4";
+import { buildEl5Steps } from "../sections/section-3-elementor-5";
+import { buildEl6Steps } from "../sections/section-3-elementor-6";
+import { buildEl7Steps } from "../sections/section-3-elementor-7";
+import { buildEl8Steps } from "../sections/section-3-elementor-8";
+import { buildEl9Steps } from "../sections/section-3-elementor-9";
 export { pinDashboardHighlights };
 
 export interface PlanStep {
@@ -54,14 +62,15 @@ export interface SiteDiscoveryContext {
   elementorUrl?: string;
 }
 
-export type GuidebookSectionScope = "welcome" | "section2" | "section3" | "elementor1" | "all";
+export type GuidebookSectionScope = "welcome" | "section2" | "section3" | "elementor1" | "elementor-tasks" | "all";
 
 /**
  * Section-by-section build mode:
  * - welcome: Section 1 only (no capture).
  * - section2: Sections 1 + 2 (login + dashboard capture only).
- * - section3: Sections 1 + 2 + 3.1 (entry method A capture).
- * - elementor1: Section 4 Editor Overview only (12 el1 steps).
+ * - section3: Sections 1–3.2 + editor overview.
+ * - elementor1: Section 4 Editor Overview only (11 el1 steps).
+ * - elementor-tasks: editing tasks only (el2–el9, navigator through history).
  * - all: full guidebook.
  */
 export function guidebookSectionScope(): GuidebookSectionScope {
@@ -69,6 +78,7 @@ export function guidebookSectionScope(): GuidebookSectionScope {
   if (v === "section2") return "section2";
   if (v === "section3") return "section3";
   if (v === "elementor1") return "elementor1";
+  if (v === "elementor-tasks") return "elementor-tasks";
   return v === "welcome" ? "welcome" : "all";
 }
 
@@ -858,6 +868,41 @@ export function generateDeterministicPlan(
       },
     ],
   });
+
+  if (guidebookSectionScope() === "elementor-tasks") {
+    // Editing tasks only: el2–el9 in checklist order, pointed at this site's
+    // editor, figures renumbered continuous.
+    const builders = [
+      buildEl2Steps, buildEl3Steps, buildEl4Steps, buildEl5Steps,
+      buildEl6Steps, buildEl7Steps, buildEl8Steps, buildEl9Steps,
+    ];
+    const steps: PlanStep[] = [];
+    const editorUrl = context.elementorUrl || undefined;
+    for (const build of builders) {
+      const part = build(steps.length + 1);
+      for (const st of part.steps) {
+        if (editorUrl) st.urlPath = editorUrl;
+      }
+      steps.push(...part.steps);
+    }
+    steps.forEach((st, i) => {
+      st.stepNumber = i + 1;
+      st.figureCaption = st.figureCaption.replace(/^Figure\s+\d+/, `Figure ${i + 1}`);
+    });
+    return {
+      prompt,
+      guideTitle: `${context.siteTitle || "WordPress"} Website User Guide`,
+      summary: "Elementor editing tasks only: navigator through history.",
+      targetAudience: "Client content managers",
+      sections: [
+        {
+          title: "Elementor Editing Tasks",
+          description: "Task-based Elementor workflows with annotated screenshots.",
+          steps,
+        },
+      ],
+    };
+  }
 
   if (guidebookSectionScope() === "elementor1") {
     // Editor overview only: the 12 el1 steps, pointed at this site's editor.

@@ -1,11 +1,33 @@
 import { section2 } from "./section-2";
 import { section3 } from "./section-3-entry";
 import { frontendEntrySection } from "./frontend-entry";
+import { el1Section } from "./section-3-elementor-1";
+import { el2Section } from "./section-3-elementor-2";
+import { el3Section } from "./section-3-elementor-3";
+import { el4Section } from "./section-3-elementor-4";
+import { el5Section } from "./section-3-elementor-5";
+import { el6Section } from "./section-3-elementor-6";
+import { el7Section } from "./section-3-elementor-7";
+import { el8Section } from "./section-3-elementor-8";
+import { el9Section } from "./section-3-elementor-9";
 import type { SectionModule } from "./types";
 import type { PlanStep } from "../ai/planner";
 
 /** Ordered section registry. Execution, progress and retry all follow this order. */
-export const SECTION_REGISTRY: SectionModule[] = [section2, section3, frontendEntrySection];
+export const SECTION_REGISTRY: SectionModule[] = [
+  section2,
+  section3,
+  frontendEntrySection,
+  el1Section,
+  el2Section,
+  el3Section,
+  el4Section,
+  el5Section,
+  el6Section,
+  el7Section,
+  el8Section,
+  el9Section,
+];
 
 export function sectionForPlanStep(step: PlanStep): SectionModule | undefined {
   return SECTION_REGISTRY.find((m) => m.ownsPlanStep(step));

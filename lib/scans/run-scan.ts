@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { chromium, type BrowserContextOptions, type Page } from "playwright";
+import { chromium, type BrowserContextOptions, type Locator, type Page } from "playwright";
 import { authenticateWordPress, AuthenticationBlockedError } from "./authenticate";
 import { installBrowserGuards } from "./browser-guards";
 import {
@@ -40,6 +40,62 @@ import {
   restoreEl1Step,
 } from "../sections/section-3-elementor-1";
 import {
+  annotateEl2Step,
+  captureEl2Screenshot,
+  isEl2Step,
+  prepareEl2Step,
+  restoreEl2Step,
+} from "../sections/section-3-elementor-2";
+import {
+  annotateEl3Step,
+  captureEl3Screenshot,
+  isEl3Step,
+  prepareEl3Step,
+  restoreEl3Step,
+} from "../sections/section-3-elementor-3";
+import {
+  annotateEl4Step,
+  captureEl4Screenshot,
+  isEl4Step,
+  prepareEl4Step,
+  restoreEl4Step,
+} from "../sections/section-3-elementor-4";
+import {
+  annotateEl5Step,
+  captureEl5Screenshot,
+  isEl5Step,
+  prepareEl5Step,
+  restoreEl5Step,
+} from "../sections/section-3-elementor-5";
+import {
+  annotateEl6Step,
+  captureEl6Screenshot,
+  isEl6Step,
+  prepareEl6Step,
+  restoreEl6Step,
+} from "../sections/section-3-elementor-6";
+import {
+  annotateEl7Step,
+  captureEl7Screenshot,
+  isEl7Step,
+  prepareEl7Step,
+  restoreEl7Step,
+} from "../sections/section-3-elementor-7";
+import {
+  annotateEl8Step,
+  captureEl8Screenshot,
+  isEl8Step,
+  prepareEl8Step,
+  restoreEl8Step,
+} from "../sections/section-3-elementor-8";
+import {
+  annotateEl9Step,
+  captureEl9Screenshot,
+  isEl9Step,
+  prepareEl9Step,
+  restoreEl9Step,
+} from "../sections/section-3-elementor-9";
+import {
   annotateArrivalElementor,
   annotateEntryMethodA,
   annotateEntryMethodB,
@@ -50,7 +106,7 @@ import {
   isEntryMethodA,
   isEntryMethodB,
 } from "../sections/section-3-entry";
-import { generateAutomationPlan, type AutomationPlan, type SiteDiscoveryContext } from "../ai/planner";
+import { generateAutomationPlan, type AutomationPlan, type PlanStep, type SiteDiscoveryContext } from "../ai/planner";
 import { synthesizeGuidebook, synthesizeWithBlueprint, type ExecutedStep, type GuidebookOutput } from "../ai/synthesizer";
 import { detectWebsiteArchetype, ARCHETYPE_BLUEPRINTS } from "../ai/archetypes";
 import { clearVisualAnnotations, injectVisualAnnotations, restoreAdminPageAfterScreenshot } from "./visual-annotator";
@@ -61,6 +117,36 @@ import { reviewGuidebookQuality, type GuideQualityReport } from "../ai/quality-r
 
 class CancelledError extends Error {
   code = "cancelled";
+}
+
+/**
+ * Section-owned task handlers (el2–el9): prepare → annotate → capture →
+ * restore, all implemented in the section file. The runner only dispatches.
+ */
+interface SectionTaskOwner {
+  prefix: string;
+  owns: (step: PlanStep) => boolean;
+  prepare: (page: Page, key: string) => Promise<void>;
+  annotate: (page: Page, key: string) => Promise<{ count: number; labels: string[] }>;
+  capture: (page: Page, mask?: Locator[]) => Promise<Buffer | null>;
+  restore: (page: Page, key: string) => Promise<void>;
+}
+
+const TASK_OWNERS: SectionTaskOwner[] = [
+  { prefix: "el2-", owns: isEl2Step, prepare: prepareEl2Step, annotate: annotateEl2Step, capture: captureEl2Screenshot, restore: restoreEl2Step },
+  { prefix: "el3-", owns: isEl3Step, prepare: prepareEl3Step, annotate: annotateEl3Step, capture: captureEl3Screenshot, restore: restoreEl3Step },
+  { prefix: "el4-", owns: isEl4Step, prepare: prepareEl4Step, annotate: annotateEl4Step, capture: captureEl4Screenshot, restore: restoreEl4Step },
+  { prefix: "el5-", owns: isEl5Step, prepare: prepareEl5Step, annotate: annotateEl5Step, capture: captureEl5Screenshot, restore: restoreEl5Step },
+  { prefix: "el6-", owns: isEl6Step, prepare: prepareEl6Step, annotate: annotateEl6Step, capture: captureEl6Screenshot, restore: restoreEl6Step },
+  { prefix: "el7-", owns: isEl7Step, prepare: prepareEl7Step, annotate: annotateEl7Step, capture: captureEl7Screenshot, restore: restoreEl7Step },
+  { prefix: "el8-", owns: isEl8Step, prepare: prepareEl8Step, annotate: annotateEl8Step, capture: captureEl8Screenshot, restore: restoreEl8Step },
+  { prefix: "el9-", owns: isEl9Step, prepare: prepareEl9Step, annotate: annotateEl9Step, capture: captureEl9Screenshot, restore: restoreEl9Step },
+];
+
+function taskOwnerFor(step: PlanStep): { owner: SectionTaskOwner; key: string } | null {
+  const owner = TASK_OWNERS.find((t) => step.id.startsWith(t.prefix) || t.owns(step));
+  if (!owner) return null;
+  return { owner, key: step.id.startsWith(owner.prefix) ? step.id.slice(owner.prefix.length) : step.id };
 }
 
 async function settlePage(page: Page) {
@@ -806,6 +892,10 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
         if (isEl1Owned) {
           await prepareEl1Step(targetPage, planStep.id.replace("el1-", ""));
         }
+        const task = taskOwnerFor(planStep);
+        if (task) {
+          await task.owner.prepare(targetPage, task.key);
+        }
         const annotationResult = isDashboardOwned
           ? await annotateDashboardControls(targetPage)
           : isEntryMethodAOwned
@@ -816,7 +906,9 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
                 ? await annotateEntryMethodB(targetPage)
                 : isEl1Owned
                   ? await annotateEl1Step(targetPage, planStep.id.replace("el1-", ""))
-                  : await injectVisualAnnotations(targetPage, {
+                  : task
+                    ? await task.owner.annotate(targetPage, task.key)
+                    : await injectVisualAnnotations(targetPage, {
                 stepNumber: stepNum,
                 highlightSelectors: highlightSelectors.length > 0 ? highlightSelectors : ["#elementor-panel, .page-title-action, #the-list, #wpbody-content"],
                 calloutText: planStep.title,
@@ -891,6 +983,9 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
         } else if (isEl1Owned) {
           viewport = await captureEl1Screenshot(targetPage, [piiMask]);
           await restoreEl1Step(targetPage, planStep.id.replace("el1-", ""));
+        } else if (task) {
+          viewport = await task.owner.capture(targetPage, [piiMask]);
+          await task.owner.restore(targetPage, task.key);
         } else {
           try {
             viewport = await targetPage.screenshot({

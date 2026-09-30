@@ -1,0 +1,233 @@
+import type { Locator, Page } from "playwright";
+import type { PlanStep, SiteDiscoveryContext } from "../ai/planner";
+import type { ExecutedStep } from "../ai/synthesizer";
+import type { SectionModule } from "./types";
+
+/**
+ * Section 3 Elementor 4 — Change images (section-3-elementor-4.ts).
+ * Select the hero image, open the media library, pick a replacement.
+ * No save is ever clicked; restore reloads to discard the unsaved change.
+ */
+
+export const EL4_SECTION_TITLE = "7. Change Images";
+
+function identityHaystack(step: PlanStep): string {
+  return `${step.urlPath} ${step.title} ${step.targetSelector || ""} ${(step.labels || []).join(" ")} ${(step.highlightSelectors || []).join(" ")}`;
+}
+
+export function isEl4Step(step: PlanStep): boolean {
+  if (step.id.startsWith("el4-")) return true;
+  const h = identityHaystack(step);
+  if (/wp-login|visit site|view site|live public website|edit\.php|upload\.php|nav-menus|editor overview|el1-|el2-|el3-|el5-|el6-|el7-|el8-|el9-/i.test(h)) return false;
+  return /change images|hero image|media library|pick.*image|choose image/i.test(`${step.title} ${step.sectionTitle}`);
+}
+
+function el4Step(id: string, stepNumber: number, title: string, instruction: string, action: PlanStep["action"],
+  highlightSelectors: string[], labels: string[], calloutNote: string): PlanStep {
+  return {
+    id: `el4-${id}`, stepNumber, sectionTitle: EL4_SECTION_TITLE, title, instruction,
+    urlPath: "post.php?post=24&action=elementor", action,
+    highlightSelectors, labels,
+    figureCaption: `Figure ${stepNumber} — ${title}`, calloutNote,
+  };
+}
+
+export const buildEl4Steps = (startIndex: number): { steps: PlanStep[]; nextIndex: number } => {
+  let i = startIndex;
+  const steps = [
+    el4Step("select-image", i++, "Select the Hero Image", "Click the large hero image [Hero Image] on the canvas to select it.",
+      "click", ["#elementor-preview-iframe"], ["Hero Image"], "The image toolbar appears above it."),
+    el4Step("open-library", i++, "Open the Media Library", "Click Choose Image [Media Library] in the side panel to browse uploaded photos.",
+      "click", ["#elementor-preview-iframe"], ["Media Library"], "Pick from existing uploads first."),
+    el4Step("pick-image", i++, "Pick a Replacement", "Click any thumbnail [Replacement Photo] to swap it in. Nothing saves until Publish.",
+      "click", ["#elementor-preview-iframe"], ["Replacement Photo"], "Reload discards the swap until you approve it."),
+  ];
+  return { steps, nextIndex: i };
+};
+
+async function editorFrame(page: Page) {
+  const el = await page.$("#elementor-preview-iframe");
+  if (!el) return null;
+  return el.contentFrame().catch(() => null);
+}
+
+export async function waitForEl4Stable(page: Page): Promise<void> {
+  try {
+    await page.waitForFunction(
+      () => document.querySelectorAll(".elementor-element-wrapper").length > 5,
+      { timeout: 20000 },
+    ).catch(() => undefined);
+    await page.waitForTimeout(1000);
+  } catch {
+    // Non-fatal.
+  }
+}
+
+export async function prepareEl4Step(page: Page, stepKey: string): Promise<void> {
+  await waitForEl4Stable(page);
+  try {
+    const frame = await editorFrame(page);
+    if (!frame) return;
+    if (stepKey === "select-image" || stepKey === "open-library") {
+      await frame.locator("img").first().click({ timeout: 5000 }).catch(() => undefined);
+      await page.waitForTimeout(400);
+    }
+    if (stepKey === "open-library" || stepKey === "pick-image") {
+      await page.locator("button:has-text('Choose Image')").first().click({ timeout: 5000 }).catch(() => undefined);
+      await page.waitForTimeout(800);
+    }
+    if (stepKey === "pick-image") {
+      await page.locator(".attachments-wrapper li.attachment").first().click({ timeout: 5000 }).catch(() => undefined);
+      await page.waitForTimeout(400);
+    }
+  } catch {
+    // Non-fatal.
+  }
+}
+
+/** Discard the unsaved swap by reloading the editor. */
+export async function restoreEl4Step(page: Page, stepKey: string): Promise<void> {
+  try {
+    if (stepKey === "pick-image") {
+      await page.keyboard.press("Escape").catch(() => undefined);
+      await page.reload({ waitUntil: "domcontentloaded", timeout: 20000 }).catch(() => undefined);
+      await waitForEl4Stable(page);
+    } else if (stepKey === "open-library") {
+      await page.keyboard.press("Escape").catch(() => undefined);
+      await page.waitForTimeout(300);
+    }
+  } catch {
+    // Non-fatal.
+  }
+}
+
+export interface El4AnnotationResult {
+  count: number;
+  labels: string[];
+}
+
+export async function annotateEl4Step(page: Page, stepKey: string): Promise<El4AnnotationResult> {
+  const labels: Record<string, string> = {
+    "select-image": "Hero Image",
+    "open-library": "Media Library",
+    "pick-image": "Replacement Photo",
+  };
+  const label = labels[stepKey];
+  if (!label) throw new Error(`section-3-elementor-4: unknown step "${stepKey}"`);
+  let box: { left: number; top: number; width: number; height: number } | null = null;
+  if (stepKey === "select-image") {
+    const frame = await editorFrame(page);
+    if (frame) {
+      const r = await frame.evaluate(() => {
+        const imgs = document.querySelectorAll("img");
+        for (let i = 0; i < imgs.length; i++) {
+          const h = imgs[i] as HTMLElement;
+          const b = h.getBoundingClientRect();
+          if (b.width > 200 && b.height > 100) return { left: b.left, top: b.top, width: b.width, height: b.height };
+        }
+        return null;
+      }).catch(() => null) as { left: number; top: number; width: number; height: number } | null;
+      if (r) {
+        const off = await page.evaluate(() => {
+          const f = document.querySelector("#elementor-preview-iframe") as HTMLElement | null;
+          if (!f) return null;
+          const b = f.getBoundingClientRect();
+          return { left: b.left, top: b.top };
+        }).catch(() => null);
+        if (off) box = { left: r.left + off.left, top: r.top + off.top, width: r.width, height: r.height };
+      }
+    }
+  } else {
+    const found = await page.evaluate(({ wantText }) => {
+      const btns = document.querySelectorAll("button");
+      for (let i = 0; i < btns.length; i++) {
+        const h = btns[i] as HTMLElement;
+        const style = window.getComputedStyle(h);
+        if (style.display === "none" || style.visibility === "hidden") continue;
+        if ((h.innerText || "").indexOf(wantText) === -1) continue;
+        const r = h.getBoundingClientRect();
+        if (r.width < 10 || r.height < 10) continue;
+        return { left: r.left, top: r.top, width: r.width, height: r.height };
+      }
+      const thumbs = document.querySelectorAll(".attachments-wrapper li.attachment");
+      if (thumbs.length > 0) {
+        const r = (thumbs[0] as HTMLElement).getBoundingClientRect();
+        if (r.width > 10 && r.height > 10) return { left: r.left, top: r.top, width: r.width, height: r.height };
+      }
+      return null;
+    }, { wantText: stepKey === "open-library" ? "Choose Image" : "Insert" }).catch(() => null);
+    box = found as { left: number; top: number; width: number; height: number } | null;
+  }
+  if (!box) return { count: 0, labels: [] };
+  const full = { left: box.left, top: box.top, width: box.width, height: box.height, right: box.left + box.width, bottom: box.top + box.height };
+  await page.evaluate(({ b }) => {
+    const existing = document.querySelectorAll(".guidebook-annotation-box, .guidebook-annotation-badge");
+    for (let i = 0; i < existing.length; i++) existing[i].remove();
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const boxEl = document.createElement("div");
+    boxEl.className = "guidebook-annotation-box";
+    boxEl.setAttribute("style", "position:fixed;top:" + Math.round(b.top - 2) + "px;left:" + Math.round(b.left - 2) + "px;width:" + Math.round(b.width + 4) + "px;height:" + Math.round(b.height + 4) + "px;border:2.5px solid #e11d48;border-radius:6px;background-color:rgba(225, 29, 72, 0.08);box-shadow:0 0 0 1px #ffffff, 0 4px 14px rgba(0, 0, 0, 0.25);pointer-events:none;z-index:999999;");
+    document.body.appendChild(boxEl);
+    const badge = document.createElement("div");
+    badge.className = "guidebook-annotation-badge";
+    badge.setAttribute("style", "position:fixed;top:" + Math.max(4, Math.min(Math.round(b.bottom - 15), vh - 34)) + "px;left:" + Math.max(4, Math.min(Math.round(b.right - 15), vw - 34)) + "px;width:30px;height:30px;background-color:#e11d48;color:#ffffff;font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;font-size:16px;font-weight:800;line-height:30px;text-align:center;border-radius:50%;box-shadow:0 0 0 2.5px #ffffff, 0 3px 10px rgba(0, 0, 0, 0.45);pointer-events:none;z-index:1000000;display:flex;align-items:center;justify-content:center;");
+    badge.textContent = "1";
+    document.body.appendChild(badge);
+  }, { b: full });
+  return { count: 1, labels: [label] };
+}
+
+export async function captureEl4Screenshot(page: Page, mask?: Locator[]): Promise<Buffer | null> {
+  const attempts = [15000, 10000, 8000];
+  for (let i = 0; i < attempts.length; i++) {
+    try {
+      return await page.screenshot({
+        type: "png", fullPage: false, animations: "disabled",
+        ...(mask && mask.length > 0 ? { mask, maskColor: "#64748b" } : {}),
+        timeout: attempts[i],
+      });
+    } catch {
+      await page.waitForTimeout(1000).catch(() => undefined);
+    }
+  }
+  return null;
+}
+
+export interface El4RenderArgs {
+  domain: string;
+  steps: ExecutedStep[];
+  renderScreenshot: (step?: ExecutedStep, captionTitle?: string, figureLabel?: string) => string;
+  missingNote: string;
+}
+
+export function renderChangeImagesSection(args: El4RenderArgs): string {
+  const { steps, renderScreenshot, missingNote } = args;
+  const byId = new Map(steps.map((s) => [s.step.id, s]));
+  let md = `## 7. Change Images\n\n`;
+  md += `Swap photos without touching layout: select, browse, replace.\n\n`;
+  const keys = ["select-image", "open-library", "pick-image"];
+  for (let i = 0; i < keys.length; i++) {
+    const step = byId.get(`el4-${keys[i]}`);
+    const label = step?.step.labels?.join(" + ") || keys[i];
+    md += `### 7.${i + 1} ${label}\n`;
+    md += `${step?.step.instruction || ""}\n\n`;
+    md += renderScreenshot(step, step?.step.title || label, `7.${i + 1}`) || missingNote;
+  }
+  return md;
+}
+
+export const el4Section: SectionModule = {
+  id: "section-3-elementor-4",
+  title: "Change Images",
+  buildSteps(_ctx: SiteDiscoveryContext, startIndex: number) {
+    const { steps } = buildEl4Steps(startIndex);
+    return { steps, nextIndex: startIndex + steps.length };
+  },
+  ownsPlanStep(step: PlanStep): boolean {
+    return isEl4Step(step);
+  },
+  findExecutedStep(steps: ExecutedStep[], usedIds: Set<string>): ExecutedStep | undefined {
+    return steps.find((s) => !usedIds.has(s.step.id) && isEl4Step(s.step));
+  },
+};

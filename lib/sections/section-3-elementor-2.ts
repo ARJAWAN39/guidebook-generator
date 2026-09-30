@@ -1,0 +1,265 @@
+import type { Locator, Page } from "playwright";
+import type { PlanStep, SiteDiscoveryContext } from "../ai/planner";
+import type { ExecutedStep } from "../ai/synthesizer";
+import type { SectionModule } from "./types";
+
+/**
+ * Section 3 Elementor 2 — Structure Navigator (section-3-elementor-2.ts).
+ *
+ * Open the Structure panel, expand a Container row, select a widget from the
+ * tree, close the panel. Mirrors section-3-elementor-1.ts: builders,
+ * matchers, flat-evaluate annotation with fixed boxes, capture with PII
+ * masking, render, section module. Selectors verified against the LIVE
+ * gx.site editor (toggle [aria-label*='Structure'], panel
+ * #elementor-navigator, rows .elementor-navigator__element).
+ */
+
+export const EL2_SECTION_TITLE = "5. Structure Navigator";
+
+function identityHaystack(step: PlanStep): string {
+  return `${step.urlPath} ${step.title} ${step.targetSelector || ""} ${(step.labels || []).join(" ")} ${(step.highlightSelectors || []).join(" ")}`;
+}
+
+/** Section membership: navigator steps only (id prefix wins, title fallback). */
+export function isEl2Step(step: PlanStep): boolean {
+  if (step.id.startsWith("el2-")) return true;
+  const h = identityHaystack(step);
+  if (/wp-login|visit site|view site|live public website|edit\.php|upload\.php|nav-menus|editor overview|el1-|el3-|el4-|el5-|el6-|el7-|el8-|el9-/i.test(h)) return false;
+  return /structure panel|navigator|container row/i.test(`${step.title} ${step.sectionTitle}`);
+}
+
+function el2Step(
+  id: string,
+  stepNumber: number,
+  title: string,
+  instruction: string,
+  action: PlanStep["action"],
+  targetSelector: string | undefined,
+  highlightSelectors: string[],
+  labels: string[],
+  calloutNote: string,
+): PlanStep {
+  return {
+    id: `el2-${id}`,
+    stepNumber,
+    sectionTitle: EL2_SECTION_TITLE,
+    title,
+    instruction,
+    urlPath: "post.php?post=24&action=elementor",
+    action,
+    targetSelector,
+    highlightSelectors,
+    labels,
+    figureCaption: `Figure ${stepNumber} — ${title}`,
+    calloutNote,
+  };
+}
+
+export const buildEl2Steps = (startIndex: number): { steps: PlanStep[]; nextIndex: number } => {
+  let i = startIndex;
+  const steps = [
+    el2Step("open-structure", i++, "Open the Structure Panel", "Click the Structure icon [Structure Panel] in the top bar to open the page outline tree on the right.",
+      "click", "button[aria-label*='Structure' i]",
+      ["button[aria-label*='Structure' i]"], ["Structure Panel"], "The map of every section on the page."),
+    el2Step("expand-container", i++, "Expand a Container Row", "Click the arrow on the first Container row [Container Row] to reveal the widgets nested inside it.",
+      "click", "#elementor-navigator .elementor-navigator__element__toggle",
+      ["#elementor-navigator .elementor-navigator__element"], ["Container Row"], "Drill into sections without hunting on canvas."),
+    el2Step("select-widget", i++, "Select a Widget from the Tree", "Click any widget row [Widget Row] in the tree. The canvas jumps to it and the side panel shows its settings.",
+      "click", "#elementor-navigator .elementor-navigator__element",
+      ["#elementor-navigator .elementor-navigator__element"], ["Widget Row"], "Selects nested items impossible to click on canvas."),
+    el2Step("close-structure", i++, "Close the Structure Panel", "Click the Structure icon again [Close Panel] to reclaim the full canvas width.",
+      "click", "button[aria-label*='Structure' i]",
+      ["button[aria-label*='Structure' i]"], ["Close Panel"], "Toggle closed when done navigating."),
+  ];
+  return { steps, nextIndex: i };
+};
+
+export async function waitForEl2Stable(page: Page): Promise<void> {
+  try {
+    await page.waitForFunction(
+      () => document.querySelectorAll("#elementor-navigator, .elementor-navigator__element").length > 0
+        || document.querySelectorAll(".elementor-element-wrapper").length > 5,
+      { timeout: 20000 },
+    ).catch(() => undefined);
+    await page.waitForTimeout(800);
+  } catch {
+    // Non-fatal.
+  }
+}
+
+/** Interactive setup: open panel / expand first row as the step needs. */
+export async function prepareEl2Step(page: Page, stepKey: string): Promise<void> {
+  await waitForEl2Stable(page);
+  try {
+    const panelOpen = async (): Promise<boolean> => {
+      const nav = await page.$("#elementor-navigator");
+      if (!nav) return false;
+      const box = await nav.boundingBox().catch(() => null);
+      return !!box && box.width > 10 && box.height > 10;
+    };
+    if (stepKey !== "close-structure" && !(await panelOpen())) {
+      await page.locator("button[aria-label*='Structure' i]").first().click({ timeout: 5000 }).catch(() => undefined);
+      await page.waitForTimeout(600);
+    }
+    if (stepKey !== "close-structure" && !(await panelOpen())) {
+      // Fallback: legacy footer tool opens the same panel.
+      await page.locator("#elementor-panel-footer-navigator").click({ timeout: 5000 }).catch(() => undefined);
+      await page.waitForTimeout(600);
+    }
+    if (stepKey === "close-structure" && (await panelOpen())) {
+      await page.locator("button[aria-label*='Structure' i]").first().click({ timeout: 5000 }).catch(() => undefined);
+      await page.waitForTimeout(500);
+    }
+    if ((stepKey === "expand-container" || stepKey === "select-widget") && (await panelOpen())) {
+      // Row toggles reveal on hover and are often covered by overlays; the
+      // row itself is the stable interaction area — no forced clicks.
+      await page.waitForTimeout(300);
+    }
+  } catch {
+    // Non-fatal: annotation records what is actually visible.
+  }
+}
+
+/** Restore neutral state: panel closed. */
+export async function restoreEl2Step(page: Page, _stepKey: string): Promise<void> {
+  try {
+    const open = await page.$("#elementor-navigator");
+    if (open && (await open.isVisible().catch(() => false))) {
+      await page.click("button[aria-label*='Structure' i]");
+      await page.waitForTimeout(300);
+    }
+  } catch {
+    // Non-fatal.
+  }
+}
+
+export interface El2AnnotationResult {
+  count: number;
+  labels: string[];
+}
+
+const EL2_TARGETS: Record<string, { selectors: string[]; texts: Array<string | null>; labels: string[] }> = {
+  "open-structure": { selectors: ["button[aria-label*='Structure' i]"], texts: [null], labels: ["Structure Panel"] },
+  "expand-container": { selectors: ["#elementor-navigator .elementor-navigator__element-container"], texts: ["Container"], labels: ["Container Row"] },
+  "select-widget": { selectors: ["#elementor-navigator .elementor-navigator__element-widget", "#elementor-navigator .elementor-navigator__element"], texts: [null, null], labels: ["Widget Row"] },
+  "close-structure": { selectors: ["button[aria-label*='Structure' i]"], texts: [null], labels: ["Close Panel"] },
+};
+
+export async function annotateEl2Step(page: Page, stepKey: string): Promise<El2AnnotationResult> {
+  const target = EL2_TARGETS[stepKey];
+  if (!target) throw new Error(`section-3-elementor-2: unknown step "${stepKey}"`);
+  return page.evaluate(
+    ({ selectors, texts, labels }) => {
+      const existing = document.querySelectorAll(".guidebook-annotation-box, .guidebook-annotation-badge");
+      for (let i = 0; i < existing.length; i++) existing[i].remove();
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const drawn: string[] = [];
+      for (let s = 0; s < selectors.length; s++) {
+        const els = document.querySelectorAll(selectors[s]);
+        let el: HTMLElement | null = null;
+        for (let e = 0; e < els.length && !el; e++) {
+          const h = els[e] as HTMLElement;
+          const style = window.getComputedStyle(h);
+          if (style.display === "none" || style.visibility === "hidden" || style.opacity === "0") continue;
+          const r = h.getBoundingClientRect();
+          if (r.width === 0 || r.height === 0) continue;
+          const want = texts[s];
+          if (want && (h.innerText || "").indexOf(want) === -1) continue;
+          el = h;
+        }
+        if (!el) continue;
+        const r = el.getBoundingClientRect();
+        const box = document.createElement("div");
+        box.className = "guidebook-annotation-box";
+        box.setAttribute(
+          "style",
+          "position:fixed;" +
+            "top:" + Math.round(r.top - 2) + "px;" +
+            "left:" + Math.round(r.left - 2) + "px;" +
+            "width:" + Math.round(r.width + 4) + "px;" +
+            "height:" + Math.round(r.height + 4) + "px;" +
+            "border:2.5px solid #e11d48;border-radius:6px;" +
+            "background-color:rgba(225, 29, 72, 0.08);" +
+            "box-shadow:0 0 0 1px #ffffff, 0 4px 14px rgba(0, 0, 0, 0.25);" +
+            "pointer-events:none;z-index:999999;",
+        );
+        document.body.appendChild(box);
+        const badge = document.createElement("div");
+        badge.className = "guidebook-annotation-badge";
+        badge.setAttribute(
+          "style",
+          "position:fixed;" +
+            "top:" + Math.max(4, Math.min(Math.round(r.bottom - 15), vh - 34)) + "px;" +
+            "left:" + Math.max(4, Math.min(Math.round(r.right - 15), vw - 34)) + "px;" +
+            "width:30px;height:30px;background-color:#e11d48;color:#ffffff;" +
+            "font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;" +
+            "font-size:16px;font-weight:800;line-height:30px;text-align:center;border-radius:50%;" +
+            "box-shadow:0 0 0 2.5px #ffffff, 0 3px 10px rgba(0, 0, 0, 0.45);" +
+            "pointer-events:none;z-index:1000000;display:flex;align-items:center;justify-content:center;",
+        );
+        badge.textContent = `${drawn.length + 1}`;
+        document.body.appendChild(badge);
+        drawn.push(labels[Math.min(s, labels.length - 1)]);
+      }
+      return { count: drawn.length, labels: drawn };
+    },
+    { selectors: target.selectors, texts: target.texts, labels: target.labels },
+  );
+}
+
+export async function captureEl2Screenshot(page: Page, mask?: Locator[]): Promise<Buffer | null> {
+  const attempts = [15000, 10000, 8000];
+  for (let i = 0; i < attempts.length; i++) {
+    try {
+      return await page.screenshot({
+        type: "png",
+        fullPage: false,
+        animations: "disabled",
+        ...(mask && mask.length > 0 ? { mask, maskColor: "#64748b" } : {}),
+        timeout: attempts[i],
+      });
+    } catch {
+      await page.waitForTimeout(1000).catch(() => undefined);
+    }
+  }
+  return null;
+}
+
+export interface El2RenderArgs {
+  domain: string;
+  steps: ExecutedStep[];
+  renderScreenshot: (step?: ExecutedStep, captionTitle?: string, figureLabel?: string) => string;
+  missingNote: string;
+}
+
+export function renderNavigatorSection(args: El2RenderArgs): string {
+  const { steps, renderScreenshot, missingNote } = args;
+  const byId = new Map(steps.map((s) => [s.step.id, s]));
+  let md = `## 5. Structure Navigator\n\n`;
+  md += `Lost inside nested containers? The Structure panel is the map of the whole page.\n\n`;
+  const keys = ["open-structure", "expand-container", "select-widget", "close-structure"];
+  for (let i = 0; i < keys.length; i++) {
+    const step = byId.get(`el2-${keys[i]}`);
+    const label = step?.step.labels?.join(" + ") || keys[i];
+    md += `### 5.${i + 1} ${label}\n`;
+    md += `${step?.step.instruction || ""}\n\n`;
+    md += renderScreenshot(step, step?.step.title || label, `5.${i + 1}`) || missingNote;
+  }
+  return md;
+}
+
+export const el2Section: SectionModule = {
+  id: "section-3-elementor-2",
+  title: "Structure Navigator",
+  buildSteps(_ctx: SiteDiscoveryContext, startIndex: number) {
+    const { steps } = buildEl2Steps(startIndex);
+    return { steps, nextIndex: startIndex + steps.length };
+  },
+  ownsPlanStep(step: PlanStep): boolean {
+    return isEl2Step(step);
+  },
+  findExecutedStep(steps: ExecutedStep[], usedIds: Set<string>): ExecutedStep | undefined {
+    return steps.find((s) => !usedIds.has(s.step.id) && isEl2Step(s.step));
+  },
+};

@@ -100,7 +100,7 @@ describe("section registry", () => {
     expect(sectionIdForPlanStep(buildDashboardStep(1))).toBe("section-2");
     expect(
       SECTION_REGISTRY.map((m) => m.id).sort(),
-    ).toEqual(["frontend-entry", "section-2", "section-3"]);
+    ).toEqual(["frontend-entry", "section-2", "section-3", "section-3-elementor-1", "section-3-elementor-2", "section-3-elementor-3", "section-3-elementor-4", "section-3-elementor-5", "section-3-elementor-6", "section-3-elementor-7", "section-3-elementor-8", "section-3-elementor-9"]);
     expect(frontendEntrySection.buildSteps({ siteUrl: "https://s", adminUrl: "https://s/wp-admin/", adminMenus: [], detectedComponents: ["elementor"], postTypes: [] }, 1).steps).toHaveLength(3);
   });
 
@@ -263,6 +263,33 @@ describe("section registry", () => {
       expect(book.markdown).not.toContain("## 1. Welcome");
       expect(book.markdown).not.toContain("## 2. System Access");
       expect(book.sections).toHaveLength(1);
+    } finally {
+      if (prev === undefined) delete process.env.GUIDEBOOK_SECTION_SCOPE;
+      else process.env.GUIDEBOOK_SECTION_SCOPE = prev;
+    }
+  });
+
+  it("elementor-tasks scope plans el2–el9 and renders the 8 task sections", async () => {
+    const prev = process.env.GUIDEBOOK_SECTION_SCOPE;
+    process.env.GUIDEBOOK_SECTION_SCOPE = "elementor-tasks";
+    try {
+      const ctx = {
+        siteUrl: "https://tasks.test/wp-admin",
+        adminUrl: "https://tasks.test/wp-admin/",
+        adminMenus: [],
+        detectedComponents: ["elementor"],
+        postTypes: [],
+      };
+      const plan = generateDeterministicPlan("test", ctx);
+      const steps = plan.sections.flatMap((s) => s.steps);
+      expect(steps).toHaveLength(25);
+      expect(steps[0].id).toBe("el2-open-structure");
+      expect(steps[steps.length - 1].id).toBe("el9-revisions-tab");
+      const book = await synthesizeGuidebook(plan, [], ctx);
+      expect(book.markdown).toContain("## 5. Structure Navigator");
+      expect(book.markdown).toContain("## 12. Revision History and Undo");
+      expect(book.markdown).not.toContain("## 4. Elementor Editor Overview");
+      expect(book.sections).toHaveLength(8);
     } finally {
       if (prev === undefined) delete process.env.GUIDEBOOK_SECTION_SCOPE;
       else process.env.GUIDEBOOK_SECTION_SCOPE = prev;
