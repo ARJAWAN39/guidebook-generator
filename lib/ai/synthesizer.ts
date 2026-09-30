@@ -1240,10 +1240,28 @@ function synthesizeBeginnerGuidebook(
   else if (compStr.includes("w3") || menuStr.includes("w3tc")) cachePluginName = "W3 Total Cache";
 
   const assignedStepIds = new Set<string>();
+  const describeStep = (s: ExecutedStep): string =>
+    `${s.step.id} (${s.step.sectionTitle} #${s.step.stepNumber} ${s.step.title})`;
   const takeStep = (pattern: RegExp, exclude?: RegExp, scope: "full" | "identity" = "full"): ExecutedStep | undefined => {
     const step = findGuideStep(guideSteps, assignedStepIds, pattern, exclude, scope);
-    if (step) assignedStepIds.add(step.step.id);
-    return step;
+    if (step) {
+      assignedStepIds.add(step.step.id);
+      return step;
+    }
+    const stolen = guideSteps.find((s) => {
+      if (!assignedStepIds.has(s.step.id)) return false;
+      try {
+        return findGuideStep([s], new Set<string>(), pattern, exclude, scope) !== undefined;
+      } catch {
+        return false;
+      }
+    });
+    if (stolen) {
+      process.stdout.write(`[synthesis] slot ${pattern} empty: ${describeStep(stolen)} already claimed by another slot\n`);
+    } else {
+      process.stdout.write(`[synthesis] slot ${pattern} empty: no matching executed step\n`);
+    }
+    return undefined;
   };
 
   const stepLogin = takeStep(/login|wp-login/i);
@@ -1251,26 +1269,35 @@ function synthesizeBeginnerGuidebook(
   // steps owned by its section module — a Posts step can never win Figure 2.
   // A wrong step here is what once rendered Add New Post/Page badges under a
   // Control Room caption.
-  const takeSectionStep = (match: (step: PlanStep) => boolean): ExecutedStep | undefined => {
+  const takeSectionStep = (match: (step: PlanStep) => boolean, slot: string): ExecutedStep | undefined => {
     const step = findSectionExecuted(guideSteps, assignedStepIds, match);
-    if (step) assignedStepIds.add(step.step.id);
-    return step;
+    if (step) {
+      assignedStepIds.add(step.step.id);
+      return step;
+    }
+    const stolen = guideSteps.find((s) => assignedStepIds.has(s.step.id) && match(s.step));
+    if (stolen) {
+      process.stdout.write(`[synthesis] section slot "${slot}" empty: ${describeStep(stolen)} already claimed by another slot\n`);
+    } else {
+      process.stdout.write(`[synthesis] section slot "${slot}" empty: no matching executed step\n`);
+    }
+    return undefined;
   };
-  const stepDashboard = takeSectionStep((s) => section2.ownsPlanStep(s));
+  const stepDashboard = takeSectionStep((s) => section2.ownsPlanStep(s), "dashboard");
   // Take the top-bar Elementor shortcut first so the broader
   // frontend pattern below cannot steal it, and vice versa.
-  const stepTopBarElementor = takeSectionStep(frontendEntryMatchers.isTopBarElementor);
+  const stepTopBarElementor = takeSectionStep(frontendEntryMatchers.isTopBarElementor, "topbar-elementor");
   // NOTE: no bare "view site" token — the cache step's "View Live Site" label
   // would otherwise be mistaken for the Visit Site shortcut.
-  const stepFrontend = takeSectionStep(frontendEntryMatchers.isVisitSite);
+  const stepFrontend = takeSectionStep(frontendEntryMatchers.isVisitSite, "visit-site");
   // Clean homepage arrival shot (no hover): taken after the Visit Site step so
   // the click path reads picture-by-picture.
-  const stepArrival = takeSectionStep(frontendEntryMatchers.isArrival);
+  const stepArrival = takeSectionStep(frontendEntryMatchers.isArrival, "arrival");
   // Section-owned takes, claimed early in section3 scope so the broad
   // stepPages/stepPosts patterns below cannot steal them (a stolen step
   // renders as "Screenshot missing" with zero findings).
   const stepEntryMethodB = guidebookSectionScope() === "section3"
-    ? takeSectionStep(isEntryMethodB)
+    ? takeSectionStep(isEntryMethodB, "entry-method-b")
     : undefined;
   const scopeForTakes = guidebookSectionScope();
   const el1Claimed = scopeForTakes === "section3" || scopeForTakes === "elementor1"
@@ -1320,7 +1347,14 @@ function synthesizeBeginnerGuidebook(
     `Re-run the scan and check the scan findings log for \`screenshot_excluded\` or \`visual_evidence_rejected\` entries for this workflow.\n\n`;
   const renderScreenshot = (step?: ExecutedStep, captionTitle?: string, figureLabel?: string): string => {
     const imgUrl = step?.screenshotUrl || step?.fullPageScreenshotUrl;
-    if (!step || !imgUrl || usedStepIds.has(step.step.id)) return "";
+    if (!step || !imgUrl || usedStepIds.has(step.step.id)) {
+      if (step && !imgUrl) {
+        process.stdout.write(
+          `[synthesis] missing figure: section "${step.step.sectionTitle}" step #${step.step.stepNumber} (${step.step.title}): no screenshot URL\n`,
+        );
+      }
+      return "";
+    }
     usedStepIds.add(step.step.id);
     const currentFigNum = figureIndex++;
     const figTag = figureLabel || `${currentFigNum}`;

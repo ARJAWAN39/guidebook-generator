@@ -7,10 +7,9 @@ import {
 } from "./frontend-entry";
 import { SECTION_REGISTRY, sectionIdForPlanStep } from "./registry";
 import { publicSiteOrigin } from "./types";
-import { guidebookSectionScope, generateDeterministicPlan } from "../ai/planner";
+import { guidebookSectionScope, generateDeterministicPlan, type PlanStep } from "../ai/planner";
 import { synthesizeGuidebook } from "../ai/synthesizer";
 import { dedupeExecutedSteps } from "../ai/system-understanding";
-import type { PlanStep } from "../ai/planner";
 import type { ExecutedStep } from "../ai/synthesizer";
 
 function planStep(overrides: Partial<PlanStep>): PlanStep {
@@ -290,6 +289,102 @@ describe("section registry", () => {
       expect(book.markdown).toContain("## 12. Revision History and Undo");
       expect(book.markdown).not.toContain("## 4. Elementor Editor Overview");
       expect(book.sections).toHaveLength(8);
+    } finally {
+      if (prev === undefined) delete process.env.GUIDEBOOK_SECTION_SCOPE;
+      else process.env.GUIDEBOOK_SECTION_SCOPE = prev;
+    }
+  });
+
+  it("section-owned steps survive generic takes in tasks scope (steal repro)", async () => {
+    const prev = process.env.GUIDEBOOK_SECTION_SCOPE;
+    process.env.GUIDEBOOK_SECTION_SCOPE = "elementor-tasks";
+    try {
+      const ctx = {
+        siteUrl: "https://steal.test/wp-admin",
+        adminUrl: "https://steal.test/wp-admin/",
+        adminMenus: [],
+        detectedComponents: ["elementor"],
+        postTypes: [],
+      };
+      const plan = generateDeterministicPlan("test", ctx);
+      const withEvidence = plan.sections.flatMap((s) => s.steps).map((st, i) => ({
+        step: st,
+        success: true,
+        screenshotUrl: `https://img/${i}.png`,
+        pageTitle: st.title,
+        currentUrl: st.urlPath,
+        evidence: { buttons: ["B"], headings: ["H"], tableRows: [] as string[], tabs: [] as string[] },
+      }));
+      const book = await synthesizeGuidebook(plan, withEvidence, ctx);
+      // The generic stepElementorNavigator take (/structure.*tree/) matches
+      // el2 instructions — pre-claim must win so these figures render.
+      expect(book.markdown).toContain("Figure 5.1 —");
+      expect(book.markdown).toContain("Figure 5.2 —");
+      expect(book.markdown).toContain("Figure 5.3 —");
+      expect(book.markdown).toContain("Figure 5.4 —");
+    } finally {
+      if (prev === undefined) delete process.env.GUIDEBOOK_SECTION_SCOPE;
+      else process.env.GUIDEBOOK_SECTION_SCOPE = prev;
+    }
+  });
+
+  it("slots and numbering for sections 1, 2, 3-entry, elementor-1 are unchanged", async () => {
+    const prev = process.env.GUIDEBOOK_SECTION_SCOPE;
+    delete process.env.GUIDEBOOK_SECTION_SCOPE;
+    try {
+      const ctx = {
+        siteUrl: "https://stable.test/wp-admin",
+        adminUrl: "https://stable.test/wp-admin/",
+        adminMenus: [],
+        detectedComponents: ["elementor"],
+        postTypes: [],
+      };
+      const mk = (step: PlanStep, i: number): ExecutedStep => ({
+        step,
+        success: true,
+        screenshotUrl: `https://img/${i}.png`,
+        pageTitle: step.title,
+        currentUrl: step.urlPath,
+        evidence: { buttons: ["B"], headings: ["H"], tableRows: [] as string[], tabs: [] as string[] },
+      });
+      const login = {
+        id: "login", stepNumber: 1, sectionTitle: "2. System Access", title: "WordPress Admin Login Portal",
+        instruction: "Log in.", urlPath: "wp-login.php", action: "navigate" as const,
+        highlightSelectors: ["#user_login"], labels: ["Username"], figureCaption: "Figure 1 — Login",
+      };
+      const dashboard = {
+        id: "dash", stepNumber: 2, sectionTitle: "3. WordPress Dashboard", title: "Main WordPress Dashboard Overview",
+        instruction: "Use the sidebar [Navigation Sidebar] and top bar [Top Admin Toolbar].",
+        urlPath: "index.php", action: "navigate" as const,
+        highlightSelectors: ["#adminmenu", "#wpadminbar"], labels: ["Navigation Sidebar", "Top Admin Toolbar"],
+        figureCaption: "Figure 2 — Dashboard",
+      };
+      // Decoy mentions "dashboard" in passing but is a posts step.
+      const decoy = {
+        id: "decoy", stepNumber: 3, sectionTitle: "8. News", title: "News Articles & Posts Management",
+        instruction: "Open the dashboard sidebar and click Add New Post.",
+        urlPath: "edit.php", action: "navigate" as const,
+        highlightSelectors: ["#the-list"], labels: ["Articles List"],
+        figureCaption: "Figure 3 — Posts",
+      };
+      const visit = {
+        id: "visit", stepNumber: 4, sectionTitle: "3. Elementor", title: "WordPress Admin Bar — Site Name & Visit Site Shortcut",
+        instruction: "Hover [Site Name], click [Visit Site Shortcut].",
+        urlPath: "index.php", action: "hover" as const, targetSelector: "#wp-admin-bar-site-name",
+        highlightSelectors: ["#wp-admin-bar-site-name"], labels: ["Site Name", "Visit Site Shortcut"],
+        figureCaption: "Figure 4 — Visit Site",
+      };
+      const plan = generateDeterministicPlan("test", ctx);
+      const book = await synthesizeGuidebook(
+        plan,
+        [login, dashboard, decoy, visit].map((s, i) => mk(s, i)),
+        ctx,
+      );
+      const md = book.markdown;
+      expect(md).toContain("Figure 1 — WordPress Administrator Login Gateway");
+      expect(md).toContain("Figure 2 — WordPress Admin Dashboard");
+      // Visit renders as Figure 3.1 (section-3 explicit label), not "Figure 3 —".
+      expect(md).toContain("Figure 3.1 — WordPress Admin Bar");
     } finally {
       if (prev === undefined) delete process.env.GUIDEBOOK_SECTION_SCOPE;
       else process.env.GUIDEBOOK_SECTION_SCOPE = prev;

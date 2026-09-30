@@ -896,24 +896,53 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
         if (task) {
           await task.owner.prepare(targetPage, task.key);
         }
-        const annotationResult = isDashboardOwned
-          ? await annotateDashboardControls(targetPage)
-          : isEntryMethodAOwned
-            ? await annotateEntryMethodA(targetPage)
-            : isArrivalElementorOwned
-              ? await annotateArrivalElementor(targetPage)
-              : isEntryMethodBOwned
-                ? await annotateEntryMethodB(targetPage)
-                : isEl1Owned
-                  ? await annotateEl1Step(targetPage, planStep.id.replace("el1-", ""))
-                  : task
-                    ? await task.owner.annotate(targetPage, task.key)
-                    : await injectVisualAnnotations(targetPage, {
-                stepNumber: stepNum,
-                highlightSelectors: highlightSelectors.length > 0 ? highlightSelectors : ["#elementor-panel, .page-title-action, #the-list, #wpbody-content"],
-                calloutText: planStep.title,
-                labels: highlightLabels.length > 0 ? highlightLabels : ["Main Action Area"],
-              });
+        const sectionTag = sectionIdForPlanStep(planStep) || "generic";
+        const stepTag = `step ${stepNum} (${planStep.title})`;
+        let annotationResult: { count: number; labels: string[] };
+        try {
+          annotationResult = isDashboardOwned
+            ? await annotateDashboardControls(targetPage)
+            : isEntryMethodAOwned
+              ? await annotateEntryMethodA(targetPage)
+              : isArrivalElementorOwned
+                ? await annotateArrivalElementor(targetPage)
+                : isEntryMethodBOwned
+                  ? await annotateEntryMethodB(targetPage)
+                  : isEl1Owned
+                    ? await annotateEl1Step(targetPage, planStep.id.replace("el1-", ""))
+                    : task
+                      ? await task.owner.annotate(targetPage, task.key)
+                      : await injectVisualAnnotations(targetPage, {
+                  stepNumber: stepNum,
+                  highlightSelectors: highlightSelectors.length > 0 ? highlightSelectors : ["#elementor-panel, .page-title-action, #the-list, #wpbody-content"],
+                  calloutText: planStep.title,
+                  labels: highlightLabels.length > 0 ? highlightLabels : ["Main Action Area"],
+                });
+        } catch (error) {
+          const reason = error instanceof Error ? error.message : String(error);
+          process.stdout.write(`[${tabName.toUpperCase()} Step ${stepNum}/${planSteps.length}] ${planStep.title} -> Annotation failed: ${reason}\n`);
+          await recordFinding({
+            scanId,
+            severity: "warning",
+            kind: "annotation_failed",
+            url: redactUrl(targetPage.url()),
+            message: `${sectionTag} ${stepTag}: annotation threw: ${reason}`,
+            metadata: { section: sectionTag, stepNumber: stepNum, title: planStep.title },
+          }).catch(() => undefined);
+          await clearVisualAnnotations(targetPage).catch(() => undefined);
+          annotationResult = { count: 0, labels: [] };
+        }
+        if (annotationResult.count === 0) {
+          process.stdout.write(`[${tabName.toUpperCase()} Step ${stepNum}/${planSteps.length}] ${planStep.title} -> Empty annotation: no boxes drawn\n`);
+          await recordFinding({
+            scanId,
+            severity: "info",
+            kind: "empty_annotation",
+            url: redactUrl(targetPage.url()),
+            message: `${sectionTag} ${stepTag}: annotator drew zero boxes (labels: ${(annotationResult.labels || []).join(", ") || "none"})`,
+            metadata: { section: sectionTag, stepNumber: stepNum, title: planStep.title },
+          }).catch(() => undefined);
+        }
 
         // Keep planStep labels synchronized with what was actually rendered on the image
         if (annotationResult.labels && annotationResult.labels.length > 0) {

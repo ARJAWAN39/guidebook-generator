@@ -138,23 +138,24 @@ export interface El2AnnotationResult {
   labels: string[];
 }
 
-const EL2_TARGETS: Record<string, { selectors: string[]; texts: Array<string | null>; labels: string[] }> = {
-  "open-structure": { selectors: ["button[aria-label*='Structure' i]"], texts: [null], labels: ["Structure Panel"] },
-  "expand-container": { selectors: ["#elementor-navigator .elementor-navigator__element-container", "#elementor-navigator .elementor-navigator__element"], texts: [null, null], labels: ["Section Row"] },
-  "select-widget": { selectors: ["#elementor-navigator .elementor-navigator__element-widget", "#elementor-navigator .elementor-navigator__element"], texts: [null, null], labels: ["Widget Row"] },
-  "close-structure": { selectors: ["button[aria-label*='Structure' i]"], texts: [null], labels: ["Close Panel"] },
+const EL2_TARGETS: Record<string, { selectors: string[]; texts: Array<string | null>; labels: string[]; inPanel: boolean }> = {
+  "open-structure": { selectors: ["button[aria-label*='Structure' i]"], texts: [null], labels: ["Structure Panel"], inPanel: false },
+  "expand-container": { selectors: ["#elementor-navigator .elementor-navigator__element"], texts: [null], labels: ["Section Row"], inPanel: true },
+  "select-widget": { selectors: ["#elementor-navigator .elementor-navigator__element-widget", "#elementor-navigator .elementor-navigator__element"], texts: [null, null], labels: ["Widget Row"], inPanel: true },
+  "close-structure": { selectors: ["button[aria-label*='Structure' i]"], texts: [null], labels: ["Close Panel"], inPanel: false },
 };
 
 export async function annotateEl2Step(page: Page, stepKey: string): Promise<El2AnnotationResult> {
   const target = EL2_TARGETS[stepKey];
   if (!target) throw new Error(`section-3-elementor-2: unknown step "${stepKey}"`);
   return page.evaluate(
-    ({ selectors, texts, labels }) => {
+    ({ selectors, texts, labels, inPanel, key, want }) => {
       const existing = document.querySelectorAll(".guidebook-annotation-box, .guidebook-annotation-badge");
       for (let i = 0; i < existing.length; i++) existing[i].remove();
       const vw = window.innerWidth;
       const vh = window.innerHeight;
       const drawn: string[] = [];
+      const drawnRects: Array<{ cx: number; cy: number }> = [];
       for (let s = 0; s < selectors.length; s++) {
         const els = document.querySelectorAll(selectors[s]);
         let el: HTMLElement | null = null;
@@ -164,8 +165,19 @@ export async function annotateEl2Step(page: Page, stepKey: string): Promise<El2A
           if (style.display === "none" || style.visibility === "hidden" || style.opacity === "0") continue;
           const r = h.getBoundingClientRect();
           if (r.width === 0 || r.height === 0) continue;
-          const want = texts[s];
-          if (want && (h.innerText || "").indexOf(want) === -1) continue;
+          const wantText = texts[s];
+          if (wantText && (h.innerText || "").indexOf(wantText) === -1) continue;
+          // Panel steps must resolve inside the Navigator panel.
+          if (inPanel && !h.closest("#elementor-navigator")) continue;
+          // Never overlap an already-drawn box: skip candidates covering one.
+          const cx = r.left + r.width / 2;
+          const cy = r.top + r.height / 2;
+          let covers = false;
+          for (let d = 0; d < drawnRects.length && !covers; d++) {
+            const dr = drawnRects[d];
+            if (dr.cx >= r.left && dr.cx <= r.right && dr.cy >= r.top && dr.cy <= r.bottom) covers = true;
+          }
+          if (covers) continue;
           el = h;
         }
         if (!el) continue;
@@ -201,10 +213,16 @@ export async function annotateEl2Step(page: Page, stepKey: string): Promise<El2A
         badge.textContent = `${drawn.length + 1}`;
         document.body.appendChild(badge);
         drawn.push(labels[Math.min(s, labels.length - 1)]);
+        drawnRects.push({ cx: r.left + r.width / 2, cy: r.top + r.height / 2 });
+      }
+      if (drawn.length === 0) {
+        throw new Error(
+          `section-3-elementor-2:${key}: no "${want}" target found${inPanel ? " inside #elementor-navigator" : ""} — reported, never silent`,
+        );
       }
       return { count: drawn.length, labels: drawn };
     },
-    { selectors: target.selectors, texts: target.texts, labels: target.labels },
+    { selectors: target.selectors, texts: target.texts, labels: target.labels, inPanel: target.inPanel, key: stepKey, want: target.labels[0] },
   );
 }
 
