@@ -61,9 +61,9 @@ export const buildEl2Steps = (startIndex: number): { steps: PlanStep[]; nextInde
     el2Step("open-structure", i++, "Open the Structure Panel", "Click the Structure icon [Structure Panel] in the top bar to open the page outline tree on the right.",
       "click", "button[aria-label*='Structure' i]",
       ["button[aria-label*='Structure' i]"], ["Structure Panel"], "The map of every section on the page."),
-    el2Step("expand-container", i++, "Expand a Container Row", "Click the arrow on the first Container row [Container Row] to reveal the widgets nested inside it.",
+    el2Step("expand-container", i++, "Expand a Section Row", "Click the arrow on the first section/Container row [Section Row] to reveal the widgets nested inside it.",
       "click", "#elementor-navigator .elementor-navigator__element__toggle",
-      ["#elementor-navigator .elementor-navigator__element"], ["Container Row"], "Drill into sections without hunting on canvas."),
+      ["#elementor-navigator .elementor-navigator__element"], ["Section Row"], "Drill into sections without hunting on canvas."),
     el2Step("select-widget", i++, "Select a Widget from the Tree", "Click any widget row [Widget Row] in the tree. The canvas jumps to it and the side panel shows its settings.",
       "click", "#elementor-navigator .elementor-navigator__element",
       ["#elementor-navigator .elementor-navigator__element"], ["Widget Row"], "Selects nested items impossible to click on canvas."),
@@ -140,7 +140,7 @@ export interface El2AnnotationResult {
 
 const EL2_TARGETS: Record<string, { selectors: string[]; texts: Array<string | null>; labels: string[] }> = {
   "open-structure": { selectors: ["button[aria-label*='Structure' i]"], texts: [null], labels: ["Structure Panel"] },
-  "expand-container": { selectors: ["#elementor-navigator .elementor-navigator__element-container"], texts: ["Container"], labels: ["Container Row"] },
+  "expand-container": { selectors: ["#elementor-navigator .elementor-navigator__element-container", "#elementor-navigator .elementor-navigator__element"], texts: [null, null], labels: ["Section Row"] },
   "select-widget": { selectors: ["#elementor-navigator .elementor-navigator__element-widget", "#elementor-navigator .elementor-navigator__element"], texts: [null, null], labels: ["Widget Row"] },
   "close-structure": { selectors: ["button[aria-label*='Structure' i]"], texts: [null], labels: ["Close Panel"] },
 };

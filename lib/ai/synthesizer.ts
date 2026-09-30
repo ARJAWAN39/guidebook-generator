@@ -17,6 +17,9 @@ import { isEl6Step, renderSectionsManage } from "../sections/section-3-elementor
 import { isEl7Step, renderDuplicateSection } from "../sections/section-3-elementor-7";
 import { isEl8Step, renderSaveStatesSection } from "../sections/section-3-elementor-8";
 import { isEl9Step, renderHistorySection } from "../sections/section-3-elementor-9";
+
+/** Section-owned task matchers el2–el9, claimed before any generic take. */
+const TASK_MATCHERS = [isEl2Step, isEl3Step, isEl4Step, isEl5Step, isEl6Step, isEl7Step, isEl8Step, isEl9Step];
 import { findSectionExecuted, frontendEntryMatchers } from "../sections/frontend-entry";
 
 export interface ExecutedStep {
@@ -1274,6 +1277,19 @@ function synthesizeBeginnerGuidebook(
     ? guideSteps.filter((s) => !assignedStepIds.has(s.step.id) && isEl1Step(s.step))
     : [];
   el1Claimed.forEach((s) => assignedStepIds.add(s.step.id));
+  // In tasks scope, claim ALL section-owned steps up front so no generic
+  // take below can steal them (a stolen step renders as "Screenshot missing"
+  // with zero findings — e.g. stepElementorNavigator claimed el2 steps via
+  // "Structure … tree" in their instructions).
+  const taskClaimed: ExecutedStep[] =
+    scopeForTakes === "elementor-tasks"
+      ? guideSteps.filter((s) => {
+          if (assignedStepIds.has(s.step.id)) return false;
+          const owned = TASK_MATCHERS.some((m) => m(s.step));
+          if (owned) assignedStepIds.add(s.step.id);
+          return owned;
+        })
+      : [];
   const stepMedia = takeStep(/upload\.php|media library/i);
   const stepPages = takeStep(/edit\.php\?post_type=page|all pages|pages list|pages directory|manage pages|pages management/i, /edit with elementor row|row shortcut|live public website/i);
   const stepPageEditor = takeStep(/post-new\.php\?post_type=page|page editor|page document|edit page/i);
@@ -1419,11 +1435,8 @@ function synthesizeBeginnerGuidebook(
 
   // Editing-tasks-only mode: render el2–el9 sections, nothing else.
   if (guidebookSectionScope() === "elementor-tasks") {
-    const takeTaskSteps = (match: (step: PlanStep) => boolean): ExecutedStep[] => {
-      const found = guideSteps.filter((s) => !assignedStepIds.has(s.step.id) && match(s.step));
-      found.forEach((s) => assignedStepIds.add(s.step.id));
-      return found;
-    };
+    const ofType = (match: (step: PlanStep) => boolean): ExecutedStep[] =>
+      taskClaimed.filter((s) => match(s.step));
     const renderTask = (
       title: string,
       steps: ExecutedStep[],
@@ -1438,21 +1451,21 @@ function synthesizeBeginnerGuidebook(
     const rs = (s?: ExecutedStep, t?: string, f?: string) => renderScreenshot(s, t, f);
     const mn = MISSING_SCREENSHOT_NOTE;
     const summaries = [
-      renderTask("5. Structure Navigator", takeTaskSteps(isEl2Step), (steps) =>
+      renderTask("5. Structure Navigator", ofType(isEl2Step), (steps) =>
         renderNavigatorSection({ domain, steps, renderScreenshot: rs, missingNote: mn })),
-      renderTask("6. Edit Text Inline", takeTaskSteps(isEl3Step), (steps) =>
+      renderTask("6. Edit Text Inline", ofType(isEl3Step), (steps) =>
         renderInlineTextSection({ domain, steps, renderScreenshot: rs, missingNote: mn })),
-      renderTask("7. Change Images", takeTaskSteps(isEl4Step), (steps) =>
+      renderTask("7. Change Images", ofType(isEl4Step), (steps) =>
         renderChangeImagesSection({ domain, steps, renderScreenshot: rs, missingNote: mn })),
-      renderTask("8. Update Buttons and Links", takeTaskSteps(isEl5Step), (steps) =>
+      renderTask("8. Update Buttons and Links", ofType(isEl5Step), (steps) =>
         renderButtonsSection({ domain, steps, renderScreenshot: rs, missingNote: mn })),
-      renderTask("9. Add and Remove Sections", takeTaskSteps(isEl6Step), (steps) =>
+      renderTask("9. Add and Remove Sections", ofType(isEl6Step), (steps) =>
         renderSectionsManage({ domain, steps, renderScreenshot: rs, missingNote: mn })),
-      renderTask("10. Duplicate a Section", takeTaskSteps(isEl7Step), (steps) =>
+      renderTask("10. Duplicate a Section", ofType(isEl7Step), (steps) =>
         renderDuplicateSection({ domain, steps, renderScreenshot: rs, missingNote: mn })),
-      renderTask("11. Save, Update, and Publish", takeTaskSteps(isEl8Step), (steps) =>
+      renderTask("11. Save, Update, and Publish", ofType(isEl8Step), (steps) =>
         renderSaveStatesSection({ domain, steps, renderScreenshot: rs, missingNote: mn })),
-      renderTask("12. Revision History and Undo", takeTaskSteps(isEl9Step), (steps) =>
+      renderTask("12. Revision History and Undo", ofType(isEl9Step), (steps) =>
         renderHistorySection({ domain, steps, renderScreenshot: rs, missingNote: mn })),
     ];
     return {
