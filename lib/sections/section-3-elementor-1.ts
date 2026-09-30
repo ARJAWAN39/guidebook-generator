@@ -124,18 +124,20 @@ export const buildEl1Steps = (startIndex: number): { steps: PlanStep[]; nextInde
 
 export async function waitForEl1Stable(page: Page): Promise<void> {
   try {
+    // Cold editor loads are heavy: wait for full load, then content.
+    await page.waitForLoadState("load", { timeout: 20000 }).catch(() => undefined);
     await page.waitForFunction(
       () => document.querySelectorAll(".elementor-element-wrapper").length > 5,
-      { timeout: 15000 },
+      { timeout: 20000 },
     ).catch(() => undefined);
     const frameEl = await page.$("#elementor-preview-iframe");
     if (frameEl) {
       const frame = await frameEl.contentFrame().catch(() => null);
       if (frame) {
-        await frame.waitForLoadState("domcontentloaded", { timeout: 8000 }).catch(() => undefined);
+        await frame.waitForLoadState("domcontentloaded", { timeout: 10000 }).catch(() => undefined);
       }
     }
-    await page.waitForTimeout(800);
+    await page.waitForTimeout(1500);
   } catch {
     // Non-fatal: capture proceeds; visual review judges the result.
   }
@@ -299,21 +301,22 @@ export async function annotateEl1Step(page: Page, stepKey: string): Promise<El1A
  * Section overview capture: viewport PNG with PII masking + retry fallback.
  */
 export async function captureEl1Screenshot(page: Page, mask?: Locator[]): Promise<Buffer | null> {
-  try {
-    return await page.screenshot({
-      type: "png",
-      fullPage: false,
-      animations: "disabled",
-      ...(mask && mask.length > 0 ? { mask, maskColor: "#64748b" } : {}),
-      timeout: 8000,
-    });
-  } catch {
+  // Editor pages are heavy on cold load: generous timeouts, then a settled retry.
+  const attempts = [15000, 10000, 8000];
+  for (let i = 0; i < attempts.length; i++) {
     try {
-      return await page.screenshot({ type: "png", fullPage: false, animations: "disabled", timeout: 6000 });
+      return await page.screenshot({
+        type: "png",
+        fullPage: false,
+        animations: "disabled",
+        ...(mask && mask.length > 0 ? { mask, maskColor: "#64748b" } : {}),
+        timeout: attempts[i],
+      });
     } catch {
-      return null;
+      await page.waitForTimeout(1000).catch(() => undefined);
     }
   }
+  return null;
 }
 
 export interface El1RenderArgs {
