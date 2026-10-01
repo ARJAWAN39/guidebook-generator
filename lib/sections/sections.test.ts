@@ -272,6 +272,44 @@ describe("section registry", () => {
     }
   });
 
+  it("entry scope plans 3 entry steps and renders entry only", async () => {
+    const prev = process.env.GUIDEBOOK_SECTION_SCOPE;
+    process.env.GUIDEBOOK_SECTION_SCOPE = "entry";
+    try {
+      expect(guidebookSectionScope()).toBe("entry");
+      const ctx = {
+        siteUrl: "https://entry.test/wp-admin",
+        adminUrl: "https://entry.test/wp-admin/",
+        adminMenus: [],
+        detectedComponents: ["elementor"],
+        postTypes: [],
+      };
+      const plan = generateDeterministicPlan("test", ctx);
+      const steps = plan.sections.flatMap((s) => s.steps);
+      expect(steps).toHaveLength(3);
+      expect(steps[0].id).toBe("section-frontend-visit-site");
+      const withEvidence = steps.map((st, i) => ({
+        step: st,
+        success: true,
+        screenshotUrl: `https://img/${i}.png`,
+        pageTitle: st.title,
+        currentUrl: st.urlPath,
+        evidence: { buttons: ["B"], headings: ["H"], tableRows: [] as string[], tabs: [] as string[] },
+      }));
+      const book = await synthesizeGuidebook(plan, withEvidence, ctx);
+      expect(book.markdown).toContain("Figure 3.1 —");
+      expect(book.markdown).toContain("Figure 3.2 —");
+      expect(book.markdown).toContain("Figure 3.3 —");
+      expect(book.markdown).not.toContain("## 1. Welcome");
+      expect(book.markdown).not.toContain("## 2. System Access");
+      expect(book.markdown).not.toContain("Screenshot missing");
+      expect(book.sections).toHaveLength(2);
+    } finally {
+      if (prev === undefined) delete process.env.GUIDEBOOK_SECTION_SCOPE;
+      else process.env.GUIDEBOOK_SECTION_SCOPE = prev;
+    }
+  });
+
   it("elementor-tasks scope plans el2 only by default (el3–el9 frozen)", async () => {
     const prev = process.env.GUIDEBOOK_SECTION_SCOPE;
     const prevExtra = process.env.ELEMENTOR_TASKS_EXTRA;

@@ -1297,7 +1297,7 @@ function synthesizeBeginnerGuidebook(
   // Section-owned takes, claimed early in section3 scope so the broad
   // stepPages/stepPosts patterns below cannot steal them (a stolen step
   // renders as "Screenshot missing" with zero findings).
-  const stepEntryMethodB = guidebookSectionScope() === "section3"
+  const stepEntryMethodB = guidebookSectionScope() === "section3" || guidebookSectionScope() === "entry"
     ? takeSectionStep(isEntryMethodB, "entry-method-b")
     : undefined;
   const scopeForTakes = guidebookSectionScope();
@@ -1398,14 +1398,17 @@ function synthesizeBeginnerGuidebook(
   md += `## Table of Contents\n\n`;
   md += `**Part I — Getting Started & Safety**\n\n`;
   const tocScope = guidebookSectionScope();
-  if (tocScope !== "elementor1") {
+  if (tocScope === "entry") {
+    md += `- [3.1 Entry Method A: From the Live Website](#3-elementor-entry)\n`;
+    md += `- [3.2 Entry Method B: From WordPress Backend](#3-entry-method-b)\n`;
+  } else if (tocScope !== "elementor1") {
     md += `- [1. Welcome, Purpose & The "DO NOT TOUCH" Red List Matrix](#1-welcome)\n`;
   } else {
     md += `- [4. Elementor Editor Overview](#4-elementor-editor-overview)\n`;
   }
   // Section-by-section mode: TOC lists only built sections; the rest stays
   // commented out until each section is built and verified in turn.
-  if (tocScope !== "welcome") {
+  if (tocScope !== "welcome" && tocScope !== "entry") {
     md += `- [2. System Access & WordPress Control Room](#2-access)\n`;
   }
   if (tocScope === "section3") {
@@ -1522,6 +1525,40 @@ function synthesizeBeginnerGuidebook(
       readTimeMinutes: Math.max(5, Math.ceil(md.split(/\s+/).length / 200)),
       archetype: blueprint.archetype,
       sections: summaries,
+    };
+  }
+
+  // Entry-only mode: section-3-entry.ts renders alone, nothing else.
+  if (guidebookSectionScope() === "entry") {
+    md += renderEntryMethodA({
+      domain,
+      stepEntryMethodA: stepFrontend,
+      renderScreenshot,
+      missingNote: MISSING_SCREENSHOT_NOTE,
+    });
+    const foundArrival = findArrivalElementorExecutedStep(guideSteps, assignedStepIds);
+    if (foundArrival) assignedStepIds.add(foundArrival.step.id);
+    md += renderArrivalElementor({
+      stepArrivalElementor: foundArrival,
+      renderScreenshot,
+      missingNote: MISSING_SCREENSHOT_NOTE,
+    });
+    md += renderEntryMethodB({
+      stepEntryMethodB,
+      renderScreenshot,
+      missingNote: MISSING_SCREENSHOT_NOTE,
+    });
+    return {
+      title: `Website Operations Handbook for ${domain} — Entry Methods`,
+      summary: `Entry methods only (section-3-entry.ts): visit site, live button, pages row for ${domain}.`,
+      markdown: sanitizeGuidebookMarkdown(md),
+      stepsCount: guideSteps.length,
+      readTimeMinutes: Math.max(5, Math.ceil(md.split(/\s+/).length / 200)),
+      archetype: blueprint.archetype,
+      sections: [
+        { title: "3.1 Entry Method A: From the Live Website", stepsCount: stepFrontend ? 1 : 0 },
+        { title: "3.2 Entry Method B: From WordPress Backend", stepsCount: stepEntryMethodB ? 1 : 0 },
+      ],
     };
   }
 
