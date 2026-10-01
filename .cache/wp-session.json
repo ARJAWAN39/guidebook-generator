@@ -1,0 +1,95 @@
+{
+  "cookies": [
+    {
+      "name": "wordpress_sec_060a654b6b60f929b8346e4d56165add",
+      "value": "admin%40gx%7C1790994313%7C8n8UEqBkgOMbAY7KCDXwRsh7xrEgFonvFerPEfZY9WR%7Cf4d03ae660b9534dce6b36635580c87eb61fc7c8ba7aca1502235aa850ab2ba8",
+      "domain": "gx.six.my",
+      "path": "/wp-content/plugins",
+      "expires": -1,
+      "httpOnly": true,
+      "secure": true,
+      "sameSite": "Lax"
+    },
+    {
+      "name": "wordpress_sec_060a654b6b60f929b8346e4d56165add",
+      "value": "admin%40gx%7C1790994313%7C8n8UEqBkgOMbAY7KCDXwRsh7xrEgFonvFerPEfZY9WR%7Cf4d03ae660b9534dce6b36635580c87eb61fc7c8ba7aca1502235aa850ab2ba8",
+      "domain": "gx.six.my",
+      "path": "/wp-admin",
+      "expires": -1,
+      "httpOnly": true,
+      "secure": true,
+      "sameSite": "Lax"
+    },
+    {
+      "name": "wordpress_test_cookie",
+      "value": "WP%20Cookie%20check",
+      "domain": "gx.six.my",
+      "path": "/",
+      "expires": -1,
+      "httpOnly": true,
+      "secure": true,
+      "sameSite": "Lax"
+    },
+    {
+      "name": "_lscache_vary",
+      "value": "0b294f86762f0ec15fb3b3cf3df8794e",
+      "domain": "gx.six.my",
+      "path": "/",
+      "expires": 1790994314.764709,
+      "httpOnly": true,
+      "secure": true,
+      "sameSite": "Lax"
+    },
+    {
+      "name": "wordpress_logged_in_060a654b6b60f929b8346e4d56165add",
+      "value": "admin%40gx%7C1790994313%7C8n8UEqBkgOMbAY7KCDXwRsh7xrEgFonvFerPEfZY9WR%7Cb1f5303da5a1296f69f50811c7759538651f5080e17d65e8f99402f180a4d715",
+      "domain": "gx.six.my",
+      "path": "/",
+      "expires": -1,
+      "httpOnly": true,
+      "secure": true,
+      "sameSite": "Lax"
+    },
+    {
+      "name": "wp-jetbackup-nonce",
+      "value": "dcb857b2f95b",
+      "domain": "gx.six.my",
+      "path": "/",
+      "expires": 1790828717.574188,
+      "httpOnly": true,
+      "secure": true,
+      "sameSite": "Lax"
+    },
+    {
+      "name": "wp-jetbackup-user-language",
+      "value": "en_US",
+      "domain": "gx.six.my",
+      "path": "/",
+      "expires": 1790828717.57428,
+      "httpOnly": true,
+      "secure": true,
+      "sameSite": "Lax"
+    },
+    {
+      "name": "wp-settings-1",
+      "value": "editor%3Dtinymce",
+      "domain": "gx.six.my",
+      "path": "/",
+      "expires": 1822357517.574322,
+      "httpOnly": false,
+      "secure": true,
+      "sameSite": "Lax"
+    },
+    {
+      "name": "wp-settings-time-1",
+      "value": "1790821514",
+      "domain": "gx.six.my",
+      "path": "/",
+      "expires": 1822357517.574377,
+      "httpOnly": false,
+      "secure": true,
+      "sameSite": "Lax"
+    }
+  ],
+  "origins": []
+}

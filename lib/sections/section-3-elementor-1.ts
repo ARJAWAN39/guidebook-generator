@@ -235,10 +235,10 @@ export interface El1AnnotationResult {
 
 /** Per-step target definitions: CSS-only selectors (querySelectorAll cannot
  * use Playwright :has-text) plus optional visible-text match per selector. */
-const EL1_TARGETS: Record<string, { selectors: string[]; texts: Array<string | null>; labels: string[] }> = {
+const EL1_TARGETS: Record<string, { selectors: string[]; texts: Array<string | null>; labels: string[]; nonEmptyText?: boolean }> = {
   add: { selectors: ["header button[aria-label='Add Element']"], texts: [null], labels: ["Add Element"] },
   history: { selectors: ["header button[aria-label='History']"], texts: [null], labels: ["History"] },
-  switcher: { selectors: ["header button"], texts: ["Home"], labels: ["Document Switcher"] },
+  switcher: { selectors: ["header button"], texts: [null], labels: ["Document Switcher"], nonEmptyText: true },
   devices: {
     selectors: [
       "header button[aria-label='Desktop']",
@@ -348,7 +348,7 @@ export async function annotateEl1Step(page: Page, stepKey: string): Promise<El1A
   const target = EL1_TARGETS[stepKey];
   if (!target) throw new Error(`section-3-elementor-1: unknown step "${stepKey}"`);
   return page.evaluate(
-    ({ selectors, texts, labels }) => {
+    ({ selectors, texts, labels, nonEmptyText }) => {
       const existing = document.querySelectorAll(".guidebook-annotation-box, .guidebook-annotation-badge");
       for (let i = 0; i < existing.length; i++) existing[i].remove();
       const vw = window.innerWidth;
@@ -366,6 +366,7 @@ export async function annotateEl1Step(page: Page, stepKey: string): Promise<El1A
           if (r.width === 0 || r.height === 0) continue;
           const want = texts[s];
           if (want && (h.innerText || "").indexOf(want) === -1) continue;
+          if (nonEmptyText && (h.innerText || "").trim().length === 0) continue;
           // Skip broad fallbacks when a precise box is already drawn inside
           // them (e.g. panel wrapper after the Heading tile).
           let coversDrawn = false;
@@ -415,7 +416,7 @@ export async function annotateEl1Step(page: Page, stepKey: string): Promise<El1A
       }
       return { count: drawn.length, labels: drawn };
     },
-    { selectors: target.selectors, texts: target.texts, labels: target.labels },
+    { selectors: target.selectors, texts: target.texts, labels: target.labels, nonEmptyText: target.nonEmptyText === true },
   );
 }
 
@@ -482,3 +483,136 @@ export const el1Section: SectionModule = {
     return steps.find((s) => !usedIds.has(s.step.id) && isEl1Step(s.step));
   },
 };
+
+// ---------------------------------------------------------------------------
+// CLI: `capture-section el1`. Runs ONLY this section: one browser, one editor
+// page load, then prepare → annotate → capture → restore per step. No login
+// when a saved session exists (WP_STORAGE_STATE, default .cache/), no other
+// sections, no synthesis. Usage:
+//   npx tsx lib/sections/section-3-elementor-1.ts el1 [editor-url]
+// Env: WP_URL, WP_USER, WP_PASS (first run only), WP_STORAGE_STATE,
+//      EL1_EDITOR_URL, EL1_OUT_DIR (default docs/screenshots/section-3-elementor-1).
+// ---------------------------------------------------------------------------
+
+const EL1_STEP_KEYS = [
+  "add",
+  "history",
+  "switcher",
+  "devices",
+  "preview",
+  "publish",
+  "tabs",
+  "globals",
+  "search",
+  "grid",
+  "canvas",
+];
+
+async function captureSectionEl1(): Promise<void> {
+  const started = Date.now();
+  const since = (t: number): string => `${Date.now() - t}ms`;
+  const { chromium } = await import("playwright");
+  const fs = await import("node:fs");
+  const path = await import("node:path");
+  const outDir = process.env.EL1_OUT_DIR || "docs/screenshots/section-3-elementor-1";
+  fs.mkdirSync(outDir, { recursive: true });
+  const tBrowser = Date.now();
+  const browser = await chromium.launch({
+    headless: true,
+    args: ["--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage"],
+  });
+  const sessionPath =
+    process.env.WP_STORAGE_STATE || path.join(process.cwd(), ".cache", "wp-session.json");
+  const siteUrl = (process.env.WP_URL || "https://gx.six.my").replace(/\/+$/, "");
+  const newContext = async () => {
+    try {
+      const raw = fs.readFileSync(sessionPath, "utf-8");
+      JSON.parse(raw);
+      return await browser.newContext({
+        viewport: { width: 1440, height: 1000 },
+        storageState: sessionPath,
+      });
+    } catch {
+      return await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+    }
+  };
+  let context = await newContext();
+  let page = await context.newPage();
+  const loggedIn = async (): Promise<boolean> => {
+    await page.goto(`${siteUrl}/wp-admin/`, { waitUntil: "domcontentloaded", timeout: 30000 }).catch(() => undefined);
+    return !page.url().includes("wp-login");
+  };
+  if (!(await loggedIn())) {
+    const username = process.env.WP_USER;
+    const password = process.env.WP_PASS;
+    if (!username || !password) {
+      await browser.close();
+      console.error("Not logged in and WP_USER/WP_PASS are not set. Export them once; the session is then reused.");
+      process.exit(2);
+    }
+    await page.goto(`${siteUrl}/wp-login.php`, { waitUntil: "domcontentloaded", timeout: 30000 });
+    await page.fill("#user_login", username);
+    await page.fill("#user_pass", password);
+    await page.click("#wp-submit");
+    await page.waitForURL("**/wp-admin/**", { timeout: 30000 });
+    fs.mkdirSync(path.dirname(sessionPath), { recursive: true });
+    await context.storageState({ path: sessionPath });
+    console.log(`stage browser-start: ok (${since(tBrowser)}, session saved)`);
+  } else {
+    console.log(`stage browser-start: ok (${since(tBrowser)}, reused session)`);
+  }
+  const editorUrl =
+    process.argv[3] ||
+    process.env.EL1_EDITOR_URL ||
+    `${siteUrl}/wp-admin/post.php?post=287&action=elementor`;
+  const tLoad = Date.now();
+  await page.goto(editorUrl, { waitUntil: "domcontentloaded", timeout: 30000 });
+  await waitForEl1Stable(page);
+  console.log(`stage page-load: ok (${since(tLoad)})`);
+  const { steps } = buildEl1Steps(1);
+  const byKey = new Map(steps.map((s) => [s.id.replace("el1-", ""), s]));
+  for (let i = 0; i < EL1_STEP_KEYS.length; i++) {
+    const key = EL1_STEP_KEYS[i];
+    const step = byKey.get(key);
+    const label = (step?.labels || []).join(" + ") || key;
+    const tStep = Date.now();
+    try {
+      await prepareEl1Step(page, key);
+      const ann = await annotateEl1Step(page, key);
+      if (ann.count === 0) {
+        try {
+          await restoreEl1Step(page, key);
+        } catch {
+          // Restore best-effort on the skipped path; state stays neutral.
+        }
+        console.log(`step ${i + 1} ${label}: skipped (target not found) (${since(tStep)})`);
+        continue;
+      }
+      const shot = await captureEl1Screenshot(page);
+      if (!shot) throw new Error("capture returned no buffer");
+      const file = path.join(outDir, `step-${i + 1}-${key}.png`);
+      fs.writeFileSync(file, shot);
+      await restoreEl1Step(page, key);
+      console.log(`step ${i + 1} ${label}: ok (${since(tStep)})`);
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      console.log(`step ${i + 1} ${label}: failed (${detail}) (${since(tStep)})`);
+    }
+  }
+  await browser.close();
+  console.log(`total: ${since(started)}`);
+}
+
+const invokedAsCaptureSection =
+  typeof process.argv[1] === "string" && process.argv[1].endsWith("section-3-elementor-1.ts");
+if (invokedAsCaptureSection) {
+  const sectionArg = process.argv[2];
+  if (sectionArg !== "el1") {
+    console.error("Usage: npx tsx lib/sections/section-3-elementor-1.ts el1 [editor-url]");
+    process.exit(2);
+  }
+  captureSectionEl1().catch((error) => {
+    console.error(`capture-section el1 failed: ${error instanceof Error ? error.message : String(error)}`);
+    process.exit(1);
+  });
+}
