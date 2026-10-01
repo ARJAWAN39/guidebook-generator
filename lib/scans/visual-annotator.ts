@@ -109,8 +109,9 @@ export interface VisualAnnotationResult {
 }
 
 /**
- * Injects sleek, designer-grade red bounding boxes and crisp circular numbered badges (1, 2, 3)
- * onto targeted DOM elements with collision avoidance and pixel-perfect viewport alignment.
+ * Injects sleek, designer-grade red bounding boxes and straight pointer
+ * arrows onto targeted DOM elements with collision avoidance and
+ * pixel-perfect viewport alignment.
  */
 export async function injectVisualAnnotations(
   page: Page,
@@ -191,14 +192,12 @@ export async function injectVisualAnnotations(
       // both boxes must render even if the live DOM hides one (folded menu,
       // collapsed bar, timing). Fall back to standard WP geometry so the
       // guidebook never shows only one of the two.
-      const isSidebarSel = (s: string) => s.toLowerCase().indexOf("adminmenu") !== -1;
-      const isToolbarSel = (s: string) => {
-        const l = s.toLowerCase();
-        return l.indexOf("wpadminbar") !== -1 || l.indexOf("wp-toolbar") !== -1 || l.indexOf("admin-toolbar") !== -1;
-      };
       for (let selIdx = 0; selIdx < selectors.length; selIdx++) {
-        const wantSidebar = isSidebarSel(selectors[selIdx]);
-        const wantToolbar = isToolbarSel(selectors[selIdx]);
+        // Inlined (no const arrow helpers: tsx __name-wraps them and they
+        // throw inside page.evaluate).
+        const selLow = selectors[selIdx].toLowerCase();
+        const wantSidebar = selLow.indexOf("adminmenu") !== -1;
+        const wantToolbar = selLow.indexOf("wpadminbar") !== -1 || selLow.indexOf("wp-toolbar") !== -1 || selLow.indexOf("admin-toolbar") !== -1;
         if (!wantSidebar && !wantToolbar) continue;
         const already = validEntries.some((e) => e.selectorIndex === selIdx);
         if (already) continue;
@@ -329,13 +328,14 @@ export async function injectVisualAnnotations(
         box.style.zIndex = "999999";
         document.body.appendChild(box);
 
-        // 2. Number-only badge placed OUTSIDE every highlighted box on the
-        // roomiest side or corner, sliding until clear, so it never covers
-        // readable text and never leaves the viewport. Falls back to the
-        // clamped corner only when fully boxed in.
+        // 2. Straight pointer arrow placed OUTSIDE every highlighted box on
+        // the roomiest side, so it never covers readable text and never
+        // leaves the viewport. Falls back to a clamped arrow only when fully
+        // boxed in.
         // (Inline logic only here — named helpers inside evaluate callbacks
         // get __name-wrapped and throw in the browser.)
-        const badgeSize = 30;
+        const arrowLen = 100;
+        const arrowThick = 28;
         const gap = 10;
         const margin = 6;
         const pad = 3;
@@ -343,31 +343,37 @@ export async function injectVisualAnnotations(
         const vh = window.innerHeight;
         let badgeLeft = -1;
         let badgeTop = -1;
-        let chosenBase = -1;
+        let chosenDir = -1;
         // [baseLeft, baseTop, slideMode]: 0 = slide vertically, 1 = slide
         // horizontally, 2 = slide diagonally. Sides first (nearest the box),
-        // then corners, so the badge stays glued to its box when possible.
+        // then corners, so the arrow stays glued to its box when possible.
+        // Arrow direction per base: 0 = pointing right, 1 = left, 2 = down,
+        // 3 = up. Corner bases use horizontal arrows toward the box.
         const bases: Array<[number, number, number]> = [
-          [Math.round(rect.left - badgeSize - gap), Math.round(rect.top), 0],
+          [Math.round(rect.left - arrowLen - gap), Math.round(rect.top), 0],
           [Math.round(rect.left + rect.width + gap), Math.round(rect.top), 0],
-          [Math.round(rect.left), Math.round(rect.top - badgeSize - gap), 1],
+          [Math.round(rect.left), Math.round(rect.top - arrowLen - gap), 1],
           [Math.round(rect.left), Math.round(rect.top + rect.height + gap), 1],
-          [Math.round(rect.left - badgeSize - gap), Math.round(rect.top - badgeSize - gap), 2],
-          [Math.round(rect.left + rect.width + gap), Math.round(rect.top - badgeSize - gap), 2],
-          [Math.round(rect.left - badgeSize - gap), Math.round(rect.top + rect.height + gap), 2],
+          [Math.round(rect.left - arrowLen - gap), Math.round(rect.top - arrowThick - gap), 2],
+          [Math.round(rect.left + rect.width + gap), Math.round(rect.top - arrowThick - gap), 2],
+          [Math.round(rect.left - arrowLen - gap), Math.round(rect.top + rect.height + gap), 2],
           [Math.round(rect.left + rect.width + gap), Math.round(rect.top + rect.height + gap), 2],
         ];
-        // Keep badge glued to its box (max ~36px slide, ~40px detach).
-        // Larger drifts detach the number from its red box (e.g. admin-bar
-        // badge ending up hundreds of px down the page), which is worse
-        // than a tight corner overlap. Two passes: strict 5-point text
-        // check first, then lenient center-only check. Near beats far.
+        const baseDirs = [0, 1, 2, 3, 0, 1, 0, 1];
+        // Keep arrow glued to its box (max ~36px slide, ~40px detach).
+        // Larger drifts detach the arrow from its red box (e.g. admin-bar
+        // arrow ending up hundreds of px down the page), which is worse
+        // than a tight overlap. Two passes: strict 3-point text check
+        // first, then lenient tip-only check. Near beats far.
         const slideOffsets: number[] = [0, 12, -12, 24, -24, 36, -36];
         const maxDetach = 40;
         for (let pass = 0; pass < 2 && badgeLeft < 0; pass++) {
           const strict = pass === 0;
           for (let bi2 = 0; bi2 < bases.length && badgeLeft < 0; bi2++) {
             const slideMode = bases[bi2][2];
+            const dir = baseDirs[bi2];
+            const aw = dir <= 1 ? arrowLen : arrowThick;
+            const ah = dir <= 1 ? arrowThick : arrowLen;
             for (let si = 0; si < slideOffsets.length && badgeLeft < 0; si++) {
               const off = slideOffsets[si];
               const candLeft = slideMode === 0 ? bases[bi2][0] : bases[bi2][0] + off;
@@ -375,14 +381,14 @@ export async function injectVisualAnnotations(
             if (
               candLeft < margin ||
               candTop < margin ||
-              candLeft + badgeSize > vw - margin ||
-              candTop + badgeSize > vh - margin
+              candLeft + aw > vw - margin ||
+              candTop + ah > vh - margin
             ) {
               continue;
             }
             // Proximity guard: reject candidates detached from their own box.
-            const dx = Math.max(rect.left - (candLeft + badgeSize), candLeft - (rect.left + rect.width), 0);
-            const dy = Math.max(rect.top - (candTop + badgeSize), candTop - (rect.top + rect.height), 0);
+            const dx = Math.max(rect.left - (candLeft + aw), candLeft - (rect.left + rect.width), 0);
+            const dy = Math.max(rect.top - (candTop + ah), candTop - (rect.top + rect.height), 0);
             if (dx > maxDetach || dy > maxDetach || Math.sqrt(dx * dx + dy * dy) > maxDetach) {
               continue;
             }
@@ -391,9 +397,9 @@ export async function injectVisualAnnotations(
               const b = boxRects[qi];
               if (
                 candLeft < b.right + pad &&
-                candLeft + badgeSize > b.left - pad &&
+                candLeft + aw > b.left - pad &&
                 candTop < b.bottom + pad &&
-                candTop + badgeSize > b.top - pad
+                candTop + ah > b.top - pad
               ) {
                 blocked = true;
               }
@@ -402,27 +408,44 @@ export async function injectVisualAnnotations(
               const pb = placedBadges[pi];
               if (
                 candLeft < pb.right &&
-                candLeft + badgeSize > pb.left &&
+                candLeft + aw > pb.left &&
                 candTop < pb.bottom &&
-                candTop + badgeSize > pb.top
+                candTop + ah > pb.top
               ) {
                 blocked = true;
               }
             }
-            // Text awareness: strict pass needs all five sample points
-            // across the badge on text-free elements; lenient pass needs
-            // only the center clear (rim may touch a glyph edge). Our
-            // overlays are pointer-events:none so they never match.
+            // Text awareness: strict pass needs tip, shaft-mid and tail of
+            // the arrow on text-free elements; lenient pass needs only the
+            // tip clear. Our overlays are pointer-events:none so they never
+            // match.
             if (!blocked) {
+              let tipX = candLeft;
+              let tipY = candTop;
+              let midX = candLeft;
+              let midY = candTop;
+              let tailX = candLeft;
+              let tailY = candTop;
+              if (dir === 0) {
+                tipX = candLeft + aw - 2; tipY = candTop + 14;
+                midX = candLeft + aw / 2; midY = candTop + 14;
+                tailX = candLeft + 4; tailY = candTop + 14;
+              } else if (dir === 1) {
+                tipX = candLeft + 2; tipY = candTop + 14;
+                midX = candLeft + aw / 2; midY = candTop + 14;
+                tailX = candLeft + aw - 4; tailY = candTop + 14;
+              } else if (dir === 2) {
+                tipX = candLeft + 14; tipY = candTop + ah - 2;
+                midX = candLeft + 14; midY = candTop + ah / 2;
+                tailX = candLeft + 14; tailY = candTop + 4;
+              } else {
+                tipX = candLeft + 14; tipY = candTop + 2;
+                midX = candLeft + 14; midY = candTop + ah / 2;
+                tailX = candLeft + 14; tailY = candTop + ah - 4;
+              }
               const spots: Array<[number, number]> = strict
-                ? [
-                    [candLeft + badgeSize / 2, candTop + badgeSize / 2],
-                    [candLeft + 4, candTop + 4],
-                    [candLeft + badgeSize - 4, candTop + 4],
-                    [candLeft + 4, candTop + badgeSize - 4],
-                    [candLeft + badgeSize - 4, candTop + badgeSize - 4],
-                  ]
-                : [[candLeft + badgeSize / 2, candTop + badgeSize / 2]];
+                ? [[tipX, tipY], [midX, midY], [tailX, tailY]]
+                : [[tipX, tipY]];
               for (let ei = 0; ei < spots.length && !blocked; ei++) {
                 const hit = document.elementFromPoint(spots[ei][0], spots[ei][1]);
                 if (hit) {
@@ -445,51 +468,63 @@ export async function injectVisualAnnotations(
             if (!blocked) {
               badgeLeft = candLeft;
               badgeTop = candTop;
-              chosenBase = bi2;
+              chosenDir = dir;
             }
             }
           }
         }
+        // Fallback: clamped arrow on the right side pointing left. May
+        // overlap the box when fully boxed in, but never leaves viewport.
+        let arrowW = arrowLen;
+        let arrowH = arrowThick;
         if (badgeLeft < 0) {
-          badgeLeft = Math.max(margin, Math.round(rect.left - 12));
-          badgeTop = Math.max(margin, Math.round(rect.top - 12));
+          chosenDir = 1;
+          badgeLeft = Math.max(margin, Math.min(Math.round(rect.right + 4), vw - margin - arrowLen));
+          badgeTop = Math.max(margin, Math.min(Math.round(rect.top), vh - margin - arrowThick));
+        } else {
+          arrowW = chosenDir <= 1 ? arrowLen : arrowThick;
+          arrowH = chosenDir <= 1 ? arrowThick : arrowLen;
         }
 
         placedBadges.push({
           top: badgeTop,
-          bottom: badgeTop + badgeSize,
+          bottom: badgeTop + arrowH,
           left: badgeLeft,
-          right: badgeLeft + badgeSize,
+          right: badgeLeft + arrowW,
         });
 
-        // 3. Bold red circular arrow badge pointing at its box (no numbers).
-        // Arrow direction follows the winning placement base: left/right/
-        // top/bottom sides, then the four corners; fallback sits top-left.
-        const badge = document.createElement("div");
-        badge.className = "guidebook-annotation-badge";
-        badge.style.position = "fixed";
-        badge.style.top = `${badgeTop}px`;
-        badge.style.left = `${badgeLeft}px`;
-        badge.style.width = `${badgeSize}px`;
-        badge.style.height = `${badgeSize}px`;
-        badge.style.backgroundColor = "#e11d48";
-        badge.style.color = "#ffffff";
-        badge.style.fontFamily = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif";
-        badge.style.fontSize = "19px";
-        badge.style.fontWeight = "800";
-        badge.style.lineHeight = `${badgeSize}px`;
-        badge.style.textAlign = "center";
-        badge.style.borderRadius = "50%";
-        badge.style.boxShadow = "0 0 0 2.5px #ffffff, 0 3px 10px rgba(0, 0, 0, 0.45)";
-        badge.style.pointerEvents = "none";
-        badge.style.zIndex = "1000000";
-        badge.style.display = "flex";
-        badge.style.alignItems = "center";
-        badge.style.justifyContent = "center";
-        const arrowByBase = ["→", "←", "↓", "↑", "↘", "↙", "↗", "↖"];
-        badge.textContent = arrowByBase[chosenBase] || "↘";
+        // Straight pointer arrow, no numbered badge: red shaft with white
+        // casing and arrowhead toward the box. Flat statements only: no
+        // helper functions inside evaluate callbacks.
+        {
+          const ac = "#e11d48";
+          const open = '<svg xmlns="http://www.w3.org/2000/svg" class="guidebook-annotation-badge" style="position:fixed;overflow:visible;pointer-events:none;z-index:1000000;';
+          const close = "</svg>";
+          let arrow = "";
+          if (chosenDir === 0) {
+            arrow = open + "left:" + badgeLeft + "px;top:" + badgeTop + 'px;width:100px;height:28px;">'
+              + '<line x1="2" y1="14" x2="78" y2="14" stroke="#ffffff" stroke-width="8" stroke-linecap="round"/>'
+              + '<line x1="2" y1="14" x2="78" y2="14" stroke="' + ac + '" stroke-width="4" stroke-linecap="round"/>'
+              + '<path d="M78,14 L96,5 L96,23 Z" fill="' + ac + '" stroke="#ffffff" stroke-width="2"/>' + close;
+          } else if (chosenDir === 2) {
+            arrow = open + "left:" + badgeLeft + "px;top:" + badgeTop + 'px;width:28px;height:100px;">'
+              + '<line x1="14" y1="2" x2="14" y2="78" stroke="#ffffff" stroke-width="8" stroke-linecap="round"/>'
+              + '<line x1="14" y1="2" x2="14" y2="78" stroke="' + ac + '" stroke-width="4" stroke-linecap="round"/>'
+              + '<path d="M14,96 L5,78 L23,78 Z" fill="' + ac + '" stroke="#ffffff" stroke-width="2"/>' + close;
+          } else if (chosenDir === 3) {
+            arrow = open + "left:" + badgeLeft + "px;top:" + badgeTop + 'px;width:28px;height:100px;">'
+              + '<line x1="14" y1="98" x2="14" y2="22" stroke="#ffffff" stroke-width="8" stroke-linecap="round"/>'
+              + '<line x1="14" y1="98" x2="14" y2="22" stroke="' + ac + '" stroke-width="4" stroke-linecap="round"/>'
+              + '<path d="M14,4 L5,22 L23,22 Z" fill="' + ac + '" stroke="#ffffff" stroke-width="2"/>' + close;
+          } else {
+            arrow = open + "left:" + badgeLeft + "px;top:" + badgeTop + 'px;width:100px;height:28px;">'
+              + '<line x1="98" y1="14" x2="22" y2="14" stroke="#ffffff" stroke-width="8" stroke-linecap="round"/>'
+              + '<line x1="98" y1="14" x2="22" y2="14" stroke="' + ac + '" stroke-width="4" stroke-linecap="round"/>'
+              + '<path d="M22,14 L4,5 L4,23 Z" fill="' + ac + '" stroke="#ffffff" stroke-width="2"/>' + close;
+          }
+          if (arrow) document.body.insertAdjacentHTML("beforeend", arrow);
+        }
 
-        document.body.appendChild(badge);
         highlightedCount++;
         renderedLabels.push(labelText);
       }

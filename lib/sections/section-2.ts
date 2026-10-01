@@ -190,8 +190,6 @@ export async function annotateDashboardControls(page: Page): Promise<DashboardAn
       : { left: 0, top: 0, width: vw, height: 32, right: vw, bottom: 32 };
 
     const boxes = [sb, tb];
-    const badgeLefts = [sb.right - 15, tb.right - 45];
-    const badgeTops = [sb.top + 10, tb.bottom - 15];
     const badgeLabels = ["Navigation Sidebar", "Top Admin Toolbar"];
 
     const labels: string[] = [];
@@ -212,29 +210,46 @@ export async function annotateDashboardControls(page: Page): Promise<DashboardAn
       box.style.zIndex = "999999";
       document.body.appendChild(box);
 
-      const badge = document.createElement("div");
-      badge.className = "guidebook-annotation-badge";
-      badge.style.position = "fixed";
-      badge.style.top = `${Math.max(4, Math.min(Math.round(badgeTops[i]), vh - 34))}px`;
-      badge.style.left = `${Math.max(4, Math.min(Math.round(badgeLefts[i]), vw - 34))}px`;
-      badge.style.width = "30px";
-      badge.style.height = "30px";
-      badge.style.backgroundColor = "#e11d48";
-      badge.style.color = "#ffffff";
-      badge.style.fontFamily = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif";
-      badge.style.fontSize = "19px";
-      badge.style.fontWeight = "800";
-      badge.style.lineHeight = "30px";
-      badge.style.textAlign = "center";
-      badge.style.borderRadius = "50%";
-      badge.style.boxShadow = "0 0 0 2.5px #ffffff, 0 3px 10px rgba(0, 0, 0, 0.45)";
-      badge.style.pointerEvents = "none";
-      badge.style.zIndex = "1000000";
-      badge.style.display = "flex";
-      badge.style.alignItems = "center";
-      badge.style.justifyContent = "center";
-      badge.textContent = ["↙", "↑"][i];
-      document.body.appendChild(badge);
+      // Straight pointer arrow, no numbered badge: red shaft with white
+      // casing and arrowhead, glued to the first box side with room.
+      {
+        const ac = "#e11d48";
+        const cy = Math.round((b.top + b.bottom) / 2);
+        const cx = Math.round((b.left + b.right) / 2);
+        const open = '<svg xmlns="http://www.w3.org/2000/svg" class="guidebook-annotation-badge" style="position:fixed;overflow:visible;pointer-events:none;z-index:1000000;';
+        const close = "</svg>";
+        let arrow = "";
+        if (b.right + 104 <= vw - 4) {
+          const ax = Math.round(b.right - 2);
+          const ay = Math.max(4, Math.min(cy - 14, vh - 32));
+          arrow = open + "left:" + ax + "px;top:" + ay + 'px;width:100px;height:28px;">'
+            + '<line x1="98" y1="14" x2="22" y2="14" stroke="#ffffff" stroke-width="8" stroke-linecap="round"/>'
+            + '<line x1="98" y1="14" x2="22" y2="14" stroke="' + ac + '" stroke-width="4" stroke-linecap="round"/>'
+            + '<path d="M22,14 L4,5 L4,23 Z" fill="' + ac + '" stroke="#ffffff" stroke-width="2"/>' + close;
+        } else if (b.left - 104 >= 4) {
+          const ax = Math.round(b.left - 98);
+          const ay = Math.max(4, Math.min(cy - 14, vh - 32));
+          arrow = open + "left:" + ax + "px;top:" + ay + 'px;width:100px;height:28px;">'
+            + '<line x1="2" y1="14" x2="78" y2="14" stroke="#ffffff" stroke-width="8" stroke-linecap="round"/>'
+            + '<line x1="2" y1="14" x2="78" y2="14" stroke="' + ac + '" stroke-width="4" stroke-linecap="round"/>'
+            + '<path d="M78,14 L96,5 L96,23 Z" fill="' + ac + '" stroke="#ffffff" stroke-width="2"/>' + close;
+        } else if (b.bottom + 104 <= vh - 4) {
+          const ax = Math.max(4, Math.min(cx - 14, vw - 32));
+          const ay = Math.round(b.bottom - 2);
+          arrow = open + "left:" + ax + "px;top:" + ay + 'px;width:28px;height:100px;">'
+            + '<line x1="14" y1="98" x2="14" y2="22" stroke="#ffffff" stroke-width="8" stroke-linecap="round"/>'
+            + '<line x1="14" y1="98" x2="14" y2="22" stroke="' + ac + '" stroke-width="4" stroke-linecap="round"/>'
+            + '<path d="M14,4 L5,22 L23,22 Z" fill="' + ac + '" stroke="#ffffff" stroke-width="2"/>' + close;
+        } else if (b.top - 104 >= 4) {
+          const ax = Math.max(4, Math.min(cx - 14, vw - 32));
+          const ay = Math.round(b.top - 98);
+          arrow = open + "left:" + ax + "px;top:" + ay + 'px;width:28px;height:100px;">'
+            + '<line x1="14" y1="2" x2="14" y2="78" stroke="#ffffff" stroke-width="8" stroke-linecap="round"/>'
+            + '<line x1="14" y1="2" x2="14" y2="78" stroke="' + ac + '" stroke-width="4" stroke-linecap="round"/>'
+            + '<path d="M14,96 L5,78 L23,78 Z" fill="' + ac + '" stroke="#ffffff" stroke-width="2"/>' + close;
+        }
+        if (arrow) document.body.insertAdjacentHTML("beforeend", arrow);
+      }
       labels.push(badgeLabels[i]);
     }
     return { count: labels.length, labels };

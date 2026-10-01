@@ -137,11 +137,45 @@ export async function annotateEl9Step(page: Page, stepKey: string): Promise<El9A
     boxEl.className = "guidebook-annotation-box";
     boxEl.setAttribute("style", "position:fixed;top:" + Math.round(b.top - 2) + "px;left:" + Math.round(b.left - 2) + "px;width:" + Math.round(b.width + 4) + "px;height:" + Math.round(b.height + 4) + "px;border:2.5px solid #e11d48;border-radius:6px;background-color:rgba(225, 29, 72, 0.08);box-shadow:0 0 0 1px #ffffff, 0 4px 14px rgba(0, 0, 0, 0.25);pointer-events:none;z-index:999999;");
     document.body.appendChild(boxEl);
-    const badge = document.createElement("div");
-    badge.className = "guidebook-annotation-badge";
-    badge.setAttribute("style", "position:fixed;top:" + Math.max(4, Math.min(Math.round(b.bottom - 15), vh - 34)) + "px;left:" + Math.max(4, Math.min(Math.round(b.right - 15), vw - 34)) + "px;width:30px;height:30px;background-color:#e11d48;color:#ffffff;font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;font-size:19px;font-weight:800;line-height:30px;text-align:center;border-radius:50%;box-shadow:0 0 0 2.5px #ffffff, 0 3px 10px rgba(0, 0, 0, 0.45);pointer-events:none;z-index:1000000;display:flex;align-items:center;justify-content:center;");
-    badge.textContent = "↖";
-    document.body.appendChild(badge);
+    // Straight pointer arrow, no numbered badge (see section-3-entry.ts).
+    {
+      const ac = "#e11d48";
+      const cy = Math.round((b.top + b.bottom) / 2);
+      const cx = Math.round((b.left + b.right) / 2);
+      const open = '<svg xmlns="http://www.w3.org/2000/svg" class="guidebook-annotation-badge" style="position:fixed;overflow:visible;pointer-events:none;z-index:1000000;';
+      const close = "</svg>";
+      let arrow = "";
+      if (b.right + 104 <= vw - 4) {
+        const ax = Math.round(b.right - 2);
+        const ay = Math.max(4, Math.min(cy - 14, vh - 32));
+        arrow = open + "left:" + ax + "px;top:" + ay + 'px;width:100px;height:28px;">'
+          + '<line x1="98" y1="14" x2="22" y2="14" stroke="#ffffff" stroke-width="8" stroke-linecap="round"/>'
+          + '<line x1="98" y1="14" x2="22" y2="14" stroke="' + ac + '" stroke-width="4" stroke-linecap="round"/>'
+          + '<path d="M22,14 L4,5 L4,23 Z" fill="' + ac + '" stroke="#ffffff" stroke-width="2"/>' + close;
+      } else if (b.left - 104 >= 4) {
+        const ax = Math.round(b.left - 98);
+        const ay = Math.max(4, Math.min(cy - 14, vh - 32));
+        arrow = open + "left:" + ax + "px;top:" + ay + 'px;width:100px;height:28px;">'
+          + '<line x1="2" y1="14" x2="78" y2="14" stroke="#ffffff" stroke-width="8" stroke-linecap="round"/>'
+          + '<line x1="2" y1="14" x2="78" y2="14" stroke="' + ac + '" stroke-width="4" stroke-linecap="round"/>'
+          + '<path d="M78,14 L96,5 L96,23 Z" fill="' + ac + '" stroke="#ffffff" stroke-width="2"/>' + close;
+      } else if (b.bottom + 104 <= vh - 4) {
+        const ax = Math.max(4, Math.min(cx - 14, vw - 32));
+        const ay = Math.round(b.bottom - 2);
+        arrow = open + "left:" + ax + "px;top:" + ay + 'px;width:28px;height:100px;">'
+          + '<line x1="14" y1="98" x2="14" y2="22" stroke="#ffffff" stroke-width="8" stroke-linecap="round"/>'
+          + '<line x1="14" y1="98" x2="14" y2="22" stroke="' + ac + '" stroke-width="4" stroke-linecap="round"/>'
+          + '<path d="M14,4 L5,22 L23,22 Z" fill="' + ac + '" stroke="#ffffff" stroke-width="2"/>' + close;
+      } else if (b.top - 104 >= 4) {
+        const ax = Math.max(4, Math.min(cx - 14, vw - 32));
+        const ay = Math.round(b.top - 98);
+        arrow = open + "left:" + ax + "px;top:" + ay + 'px;width:28px;height:100px;">'
+          + '<line x1="14" y1="2" x2="14" y2="78" stroke="#ffffff" stroke-width="8" stroke-linecap="round"/>'
+          + '<line x1="14" y1="2" x2="14" y2="78" stroke="' + ac + '" stroke-width="4" stroke-linecap="round"/>'
+          + '<path d="M14,96 L5,78 L23,78 Z" fill="' + ac + '" stroke="#ffffff" stroke-width="2"/>' + close;
+      }
+      if (arrow) document.body.insertAdjacentHTML("beforeend", arrow);
+    }
   }, { b: full });
   return { count: 1, labels: [label] };
 }

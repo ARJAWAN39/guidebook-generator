@@ -290,25 +290,33 @@ async function inspectPublicPageSignal(page: Page, url: string): Promise<PublicP
     await settlePage(page);
 
     return page.evaluate((currentUrl) => {
-      const clean = (value: string) => value.replace(/\s+/g, " ").trim();
-      const isVisible = (element: Element) => {
-        const rect = element.getBoundingClientRect();
-        const style = window.getComputedStyle(element);
-        return rect.width > 2 && rect.height > 2 && style.visibility !== "hidden" && style.display !== "none";
-      };
+      // Flat inline expressions only: const arrow helpers assigned here get
+      // __name-wrapped by the tsx transform and throw in the browser.
       const controlTexts = [...document.querySelectorAll<HTMLElement>("a[href], button, input[type=submit], [role=button]")]
-        .filter(isVisible)
-        .map((element) => clean(element.getAttribute("aria-label") || element.textContent || (element as HTMLInputElement).value || ""))
+        .filter((element) => {
+          const rect = element.getBoundingClientRect();
+          const style = window.getComputedStyle(element);
+          return rect.width > 2 && rect.height > 2 && style.visibility !== "hidden" && style.display !== "none";
+        })
+        .map((element) => (element.getAttribute("aria-label") || element.textContent || (element as HTMLInputElement).value || "").replace(/\s+/g, " ").trim())
         .filter(Boolean)
         .slice(0, 80);
       const headings = [...document.querySelectorAll<HTMLElement>("h1, h2, h3")]
-        .filter(isVisible)
-        .map((element) => clean(element.textContent || ""))
+        .filter((element) => {
+          const rect = element.getBoundingClientRect();
+          const style = window.getComputedStyle(element);
+          return rect.width > 2 && rect.height > 2 && style.visibility !== "hidden" && style.display !== "none";
+        })
+        .map((element) => (element.textContent || "").replace(/\s+/g, " ").trim())
         .filter(Boolean)
         .slice(0, 30);
       const linkTexts = [...document.querySelectorAll<HTMLAnchorElement>("a[href]")]
-        .filter(isVisible)
-        .map((element) => clean(element.getAttribute("aria-label") || element.textContent || element.title || ""))
+        .filter((element) => {
+          const rect = element.getBoundingClientRect();
+          const style = window.getComputedStyle(element);
+          return rect.width > 2 && rect.height > 2 && style.visibility !== "hidden" && style.display !== "none";
+        })
+        .map((element) => (element.getAttribute("aria-label") || element.textContent || element.title || "").replace(/\s+/g, " ").trim())
         .filter(Boolean)
         .slice(0, 80);
       const combined = [...controlTexts, ...linkTexts].join(" ");
