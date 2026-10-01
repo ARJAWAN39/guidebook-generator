@@ -542,3 +542,126 @@ export function renderEntryMethodB(args: EntryMethodBRenderArgs): string {
   md += renderScreenshot(stepEntryMethodB, "Pages Directory with Edit with Elementor Row Link", "3.3") || missingNote;
   return md;
 }
+
+// ---------------------------------------------------------------------------
+// CLI: `capture-section entry`. Runs ONLY this section: one browser, then
+// per step navigate → annotate → capture. No login when a saved session
+// exists (WP_STORAGE_STATE, default .cache/), no other sections, no
+// synthesis. Usage:
+//   npx tsx lib/sections/section-3-entry.ts entry [site-url]
+// Env: WP_URL, WP_USER, WP_PASS (first run only), WP_STORAGE_STATE,
+//      EL1_OUT_DIR analogy: ENTRY_OUT_DIR (default
+//      docs/screenshots/section-3-entry).
+// ---------------------------------------------------------------------------
+
+const ENTRY_STEP_KEYS = ["visit-site", "arrival-elementor", "entry-method-b"] as const;
+
+async function captureSectionEntry(): Promise<void> {
+  const started = Date.now();
+  const since = (t: number): string => `${Date.now() - t}ms`;
+  const { chromium } = await import("playwright");
+  const fs = await import("node:fs");
+  const path = await import("node:path");
+  const outDir = process.env.ENTRY_OUT_DIR || "docs/screenshots/section-3-entry";
+  fs.mkdirSync(outDir, { recursive: true });
+  const tBrowser = Date.now();
+  const browser = await chromium.launch({
+    headless: true,
+    args: ["--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage"],
+  });
+  const sessionPath =
+    process.env.WP_STORAGE_STATE || path.join(process.cwd(), ".cache", "wp-session.json");
+  const siteUrl = (process.env.WP_URL || "https://gx.six.my").replace(/\/+$/, "");
+  const newContext = async () => {
+    try {
+      const raw = fs.readFileSync(sessionPath, "utf-8");
+      JSON.parse(raw);
+      return await browser.newContext({
+        viewport: { width: 1440, height: 1000 },
+        storageState: sessionPath,
+      });
+    } catch {
+      return await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+    }
+  };
+  const context = await newContext();
+  const page = await context.newPage();
+  const loggedIn = async (): Promise<boolean> => {
+    await page.goto(`${siteUrl}/wp-admin/`, { waitUntil: "domcontentloaded", timeout: 30000 }).catch(() => undefined);
+    return !page.url().includes("wp-login");
+  };
+  if (!(await loggedIn())) {
+    const username = process.env.WP_USER;
+    const password = process.env.WP_PASS;
+    if (!username || !password) {
+      await browser.close();
+      console.error("Not logged in and WP_USER/WP_PASS are not set. Export them once; the session is then reused.");
+      process.exit(2);
+    }
+    await page.goto(`${siteUrl}/wp-login.php`, { waitUntil: "domcontentloaded", timeout: 30000 });
+    await page.fill("#user_login", username);
+    await page.fill("#user_pass", password);
+    await page.click("#wp-submit");
+    await page.waitForURL("**/wp-admin/**", { timeout: 30000 });
+    fs.mkdirSync(path.dirname(sessionPath), { recursive: true });
+    await context.storageState({ path: sessionPath });
+    console.log(`stage browser-start: ok (${since(tBrowser)}, session saved)`);
+  } else {
+    console.log(`stage browser-start: ok (${since(tBrowser)}, reused session)`);
+  }
+  const origin = publicSiteOrigin(siteUrl);
+  const targets: Record<string, { url: string; label: string }> = {
+    "visit-site": { url: `${siteUrl}/wp-admin/index.php`, label: "Site Name + Visit Site Shortcut" },
+    "arrival-elementor": { url: `${origin}/`, label: "Edit with Elementor" },
+    "entry-method-b": { url: `${siteUrl}/wp-admin/edit.php?post_type=page`, label: "Edit with Elementor" },
+  };
+  for (let i = 0; i < ENTRY_STEP_KEYS.length; i++) {
+    const key = ENTRY_STEP_KEYS[i];
+    const tStep = Date.now();
+    try {
+      await page.goto(targets[key].url, { waitUntil: "domcontentloaded", timeout: 30000 });
+      await page.waitForTimeout(1200);
+      const ann =
+        key === "visit-site"
+          ? await annotateEntryMethodA(page)
+          : key === "arrival-elementor"
+            ? await annotateArrivalElementor(page)
+            : await annotateEntryMethodB(page);
+      if (ann.count === 0) {
+        console.log(`step ${i + 1} ${targets[key].label}: skipped (target not found) (${since(tStep)})`);
+        continue;
+      }
+      const shot =
+        key === "visit-site"
+          ? await captureEntryMethodAScreenshot(page)
+          : key === "arrival-elementor"
+            ? await captureArrivalElementorScreenshot(page)
+            : await captureEntryMethodBScreenshot(page);
+      if (!shot) throw new Error("capture returned no buffer");
+      const file = path.join(outDir, `step-${i + 1}-${key}.png`);
+      fs.writeFileSync(file, shot);
+      console.log(`step ${i + 1} ${targets[key].label}: ok (${since(tStep)})`);
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      console.log(`step ${i + 1} ${targets[key].label}: failed (${detail}) (${since(tStep)})`);
+    }
+  }
+  await browser.close();
+  console.log(`total: ${since(started)}`);
+}
+
+const invokedAsCaptureEntry =
+  typeof process.argv[1] === "string" && process.argv[1].endsWith("section-3-entry.ts");
+if (invokedAsCaptureEntry) {
+  const sectionArg = process.argv[2];
+  if (sectionArg !== "entry") {
+    console.error("Usage: npx tsx lib/sections/section-3-entry.ts entry [site-url]");
+    process.exit(2);
+  }
+  const siteOverride = process.argv[3];
+  if (siteOverride) process.env.WP_URL = siteOverride;
+  captureSectionEntry().catch((error) => {
+    console.error(`capture-section entry failed: ${error instanceof Error ? error.message : String(error)}`);
+    process.exit(1);
+  });
+}
