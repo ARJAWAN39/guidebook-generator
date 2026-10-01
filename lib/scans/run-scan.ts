@@ -531,6 +531,9 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
     const planSteps = automationPlan.sections.flatMap((sec) => sec.steps);
     const capturedScreenSignatures = new Set<string>();
     const acceptedVisualEvidenceKeys = new Set<string>();
+    // Same-titled steps (e.g. repeated row actions) share one AI screen
+    // analysis per scan instead of paying an LLM call per occurrence.
+    const aiScreenCache = new Map<string, Awaited<ReturnType<typeof analyzeLiveScreenWithAi>>>();
 
     // Section retry reuse: screens cloned from a previous scan let us skip
     // browser work for steps that already have evidence, resuming from the
@@ -584,13 +587,35 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
 
     await updateScan(scanId, { stage: "capturing_evidence" });
 
-    async function executeSingleStep(
+    interface CapturedStepEvidence {
+      kind: "captured";
+      planStep: (typeof planSteps)[0];
+      stepNum: number;
+      stepId: string;
+      tabName: "core" | "visual";
+      viewport: Buffer;
+      analysis: ScreenAnalysis;
+      pageState: PageInteractiveState;
+      annotationLabels: string[];
+      aiControls: AiScreenControl[] | undefined;
+      isExemptFromDeduplication: boolean;
+      pageTitle: string;
+      currentUrl: string;
+    }
+
+    async function captureStepEvidence(
       targetPage: Page,
       planStep: (typeof planSteps)[0],
       stepNum: number,
       tabName: "core" | "visual"
-    ): Promise<ExecutedStep | null> {
+    ): Promise<ExecutedStep | CapturedStepEvidence | null> {
       const stepId = `step-${stepNum}`;
+      // Pipeline overlap: the previous step's AI review settles its DB
+      // records while this capture runs. The review never touches the page
+      // (title/url are snapshotted below), so DOM cleanup is safe to do here
+      // and guarantees no review races this capture.
+      await clearVisualAnnotations(targetPage).catch(() => undefined);
+      await restoreAdminPageAfterScreenshot(targetPage).catch(() => undefined);
       try {
         let targetNavUrl: string;
         if (planStep.urlPath.includes("action=elementor") && discoveredElementorUrl) {
@@ -779,7 +804,14 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
           }, planStep.highlightSelectors || []);
 
           if (!hasExistingValidSelectors) {
-            aiScreenResult = await analyzeLiveScreenWithAi(pageState, siteContext, planStep.title);
+            const screenCacheKey = planStep.title.toLowerCase().replace(/\s+/g, " ").trim();
+            const cachedScreen = aiScreenCache.get(screenCacheKey);
+            if (cachedScreen) {
+              aiScreenResult = cachedScreen;
+            } else {
+              aiScreenResult = await analyzeLiveScreenWithAi(pageState, siteContext, planStep.title);
+              aiScreenCache.set(screenCacheKey, aiScreenResult);
+            }
           }
         }
 
@@ -1046,13 +1078,49 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
           };
         }
 
-        const visualReview = await reviewEvidenceScreenshot({
+        // Hand the screenshot to the AI review, which runs while the next
+        // step's browser work proceeds (see executeBatch). Snapshot identity
+        // now: the page will have navigated on by review time.
+        const captured: CapturedStepEvidence = {
+          kind: "captured",
           planStep,
+          stepNum,
+          stepId,
+          tabName,
+          viewport,
           analysis,
           pageState,
-          screenshot: viewport,
-          seenVisualKeys: acceptedVisualEvidenceKeys,
-        });
+          annotationLabels: (annotationResult.labels && annotationResult.labels.length > 0) ? annotationResult.labels : highlightLabels,
+          aiControls: aiScreenResult?.controls,
+          isExemptFromDeduplication,
+          pageTitle: await targetPage.title().catch(() => ""),
+          currentUrl: targetPage.url(),
+        };
+        return captured;
+      } catch (stepErr) {
+        await restoreAdminPageAfterScreenshot(targetPage).catch(() => undefined);
+        console.warn(`[${tabName.toUpperCase()}] Step ${stepNum} failed during execution:`, stepErr);
+        return null;
+      }
+    }
+
+    /**
+     * AI review tail of a captured step. Page-free by construction (identity
+     * snapshotted in the bundle): safe to run overlapped with the next
+     * step's capture on the same tab. Same gating and records as the old
+     * serial flow, only the timing changed.
+     */
+    async function reviewCapturedEvidence(bundle: CapturedStepEvidence): Promise<ExecutedStep | null> {
+      const { planStep, stepNum, stepId, tabName, viewport, analysis, pageState } = bundle;
+      const { annotationLabels, aiControls, isExemptFromDeduplication } = bundle;
+      try {
+      const visualReview = await reviewEvidenceScreenshot({
+        planStep,
+        analysis,
+        pageState,
+        screenshot: viewport,
+        seenVisualKeys: acceptedVisualEvidenceKeys,
+      });
 
         if (!visualReview.accepted) {
           progress.skippedActions += 1;
@@ -1060,18 +1128,16 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
             scanId,
             severity: "info",
             kind: "visual_evidence_rejected",
-            url: redactUrl(targetPage.url()),
+            url: redactUrl(bundle.currentUrl),
             message: `${planStep.title}: ${visualReview.blockerReasons.join(" ")}`,
             metadata: { visualReview },
           });
           process.stdout.write(`[${tabName.toUpperCase()} Step ${stepNum}/${planSteps.length}] ${planStep.title} -> Rejected visual evidence: ${visualReview.blockerReasons.join(" ")}\n`);
-          await clearVisualAnnotations(targetPage);
-          await restoreAdminPageAfterScreenshot(targetPage).catch(() => undefined);
           return {
             step: planStep,
             success: false,
-            pageTitle: await targetPage.title().catch(() => ""),
-            currentUrl: targetPage.url(),
+            pageTitle: bundle.pageTitle,
+            currentUrl: bundle.currentUrl,
             evidenceQuality: "excluded",
             exclusionReason: visualReview.blockerReasons.join(" "),
             visualReview,
@@ -1117,9 +1183,9 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
             visualReview,
             // Persisted so Re-Generate (resynthesize) keeps the same callout
             // badges and control descriptions without re-running the browser.
-            labels: (annotationResult.labels && annotationResult.labels.length > 0) ? annotationResult.labels : highlightLabels,
-            annotatedLabels: (annotationResult.labels && annotationResult.labels.length > 0) ? annotationResult.labels : highlightLabels,
-            aiControls: aiScreenResult?.controls || [],
+            labels: annotationLabels,
+            annotatedLabels: annotationLabels,
+            aiControls: aiControls || [],
             buttons: pageState.buttons.map((button) => button.text),
             headings: pageState.headings,
             tableRows: pageState.tableRows,
@@ -1137,8 +1203,8 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
           step: planStep,
           screenshotUrl: signedUrl,
           success: true,
-          pageTitle: await targetPage.title().catch(() => ""),
-          currentUrl: targetPage.url(),
+          pageTitle: bundle.pageTitle,
+          currentUrl: bundle.currentUrl,
           evidenceQuality: "usable",
           visualReview,
           evidence: {
@@ -1156,17 +1222,14 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
               ...pageState.headings,
               ...pageState.tableRows,
             ].slice(0, 30),
-            aiControls: aiScreenResult?.controls,
-            annotatedLabels: (annotationResult.labels && annotationResult.labels.length > 0) ? annotationResult.labels : highlightLabels,
+            aiControls: aiControls,
+            annotatedLabels: annotationLabels,
           },
         };
 
-        await clearVisualAnnotations(targetPage);
-        await restoreAdminPageAfterScreenshot(targetPage);
         return executedStep;
-      } catch (stepErr) {
-        await restoreAdminPageAfterScreenshot(targetPage).catch(() => undefined);
-        console.warn(`[${tabName.toUpperCase()}] Step ${stepNum} failed during execution:`, stepErr);
+      } catch (reviewErr) {
+        console.warn(`[${tabName.toUpperCase()}] Step ${stepNum} review failed:`, reviewErr);
         return null;
       }
     }
@@ -1206,32 +1269,66 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
       tabName: "core" | "visual"
     ): Promise<ExecutedStep[]> {
       const results: ExecutedStep[] = [];
-      for (const item of queue) {
-        await checkControl();
-        const sid = sectionIdForPlanStep(item.step);
-        if (sid) progress.currentSection = sid;
-        const reused = await reusedExecutedStep(item.step);
-        if (reused) {
-          results.push(reused);
-          executedStepIds.add(item.step.id);
-          markSectionCheckpoint();
-          await updateScan(scanId, {
-            stage: "capturing_evidence",
-            progress,
-            detectedComponents: [...components],
-          });
-          continue;
-        }
-        const res = await executeSingleStep(targetPage, item.step, item.stepNum, tabName);
-        executedStepIds.add(item.step.id);
-        if (res) results.push(res);
+      // Depth-1 pipeline: the AI review of step N settles while the browser
+      // captures step N+1. Reviews are page-free (see reviewCapturedEvidence),
+      // so sharing the tab is safe; bookkeeping below stays strictly ordered.
+      let pendingReview: { itemId: string; promise: Promise<ExecutedStep | null> } | null = null;
+      const settlePendingReview = async () => {
+        if (!pendingReview) return;
+        const settled = await pendingReview.promise.catch(() => null);
+        executedStepIds.add(pendingReview.itemId);
+        pendingReview = null;
+        if (settled) results.push(settled);
         markSectionCheckpoint();
         await updateScan(scanId, {
           stage: "capturing_evidence",
           progress,
           detectedComponents: [...components],
         });
+      };
+      const settleCurrentItem = async (item: (typeof indexedSteps)[0]) => {
+        executedStepIds.add(item.step.id);
+        markSectionCheckpoint();
+        await updateScan(scanId, {
+          stage: "capturing_evidence",
+          progress,
+          detectedComponents: [...components],
+        });
+      };
+      for (const item of queue) {
+        await checkControl();
+        const sid = sectionIdForPlanStep(item.step);
+        if (sid) progress.currentSection = sid;
+        const reused = await reusedExecutedStep(item.step);
+        if (reused) {
+          await settlePendingReview();
+          results.push(reused);
+          await settleCurrentItem(item);
+          continue;
+        }
+        // Browser work for this step overlaps the previous step's AI review.
+        const outcome = await captureStepEvidence(targetPage, item.step, item.stepNum, tabName);
+        await settlePendingReview();
+        if (outcome === null) {
+          await settleCurrentItem(item);
+          continue;
+        }
+        if ("kind" in outcome) {
+          // Attach the rejection handler now (not only in settle): if the
+          // scan is cancelled mid-capture, this review may never be settled
+          // and an unhandled rejection would crash the worker.
+          const review = reviewCapturedEvidence(outcome).then(
+            (settled) => settled,
+            () => null,
+          );
+          pendingReview = { itemId: item.step.id, promise: review };
+          continue;
+        }
+        // Excluded evidence: same bookkeeping as before.
+        results.push(outcome);
+        await settleCurrentItem(item);
       }
+      await settlePendingReview();
       return results;
     }
 
@@ -1274,6 +1371,11 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
     } else {
       allExecutedSteps = await executeBatch(page, coreQueue, "core");
     }
+
+    // The final step's review leaves its annotation boxes in this page's DOM
+    // (cleanup now happens at the next capture's start). Clear them so the
+    // inventory/links extraction below reads clean DOM.
+    await clearVisualAnnotations(page).catch(() => undefined);
 
     // Sort steps back into deterministic plan order
     const stepOrderMap = new Map(planSteps.map((s, idx) => [s.title, idx]));
