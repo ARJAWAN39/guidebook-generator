@@ -1,7 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
 import { chromium, type BrowserContextOptions, type Locator, type Page } from "playwright";
 import { authenticateWordPress, AuthenticationBlockedError } from "./authenticate";
-import { installBrowserGuards, waitForIconFonts } from "./browser-guards";
+import { installBrowserGuards } from "./browser-guards";
+import { waitForIconFonts } from "../sections/page-ready";
 import {
   getScanWorkerRecord,
   isCancellationRequested,

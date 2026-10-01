@@ -1,0 +1,68 @@
+import type { Page } from "playwright";
+
+export async function waitForIconFonts(page: Page, ms = 6000): Promise<void> {
+  await page.evaluate(async (timeout) => {
+    const done = document.fonts.ready.then(() => true);
+    const timer = new Promise<boolean>((r) => setTimeout(() => r(false), timeout));
+    await Promise.race([done, timer]);
+  }, ms).catch(() => undefined);
+}
+
+/**
+ * Wait until a public (image-heavy) page is really painted: load event,
+ * bounded network idle, lazy content triggered by scrolling, images decoded,
+ * fonts ready, then two identical screenshots in a row. Every wait is bounded
+ * and logs on timeout; it never throws.
+ */
+export async function waitForPublicPageStable(page: Page, tag: string): Promise<void> {
+  const log = (m: string) => process.stdout.write(`[${tag}] ${m}\n`);
+
+  await page.waitForLoadState("load", { timeout: 20000 }).catch(() => log("load event not reached in 20s"));
+  await page.waitForLoadState("networkidle", { timeout: 8000 }).catch(() => log("network not idle in 8s, continuing"));
+
+  // Scroll through the page so lazy images and Elementor waypoints fire.
+  const height = await page.evaluate(() => document.documentElement.scrollHeight).catch(() => 0);
+  const limit = Math.min(height, 8000);
+  for (let y = 0; y < limit; y += 500) {
+    await page.evaluate((top) => window.scrollTo(0, top), y).catch(() => undefined);
+    await page.waitForTimeout(200);
+  }
+  await page.evaluate(() => {
+    const imgs = document.querySelectorAll("img[loading='lazy']");
+    for (let i = 0; i < imgs.length; i++) (imgs[i] as HTMLImageElement).loading = "eager";
+  }).catch(() => undefined);
+
+  // All images that have a src must be decoded.
+  await page.waitForFunction(() => {
+    const imgs = document.querySelectorAll("img");
+    for (let i = 0; i < imgs.length; i++) {
+      const img = imgs[i] as HTMLImageElement;
+      if (!img.currentSrc && !img.src) continue;
+      if (!img.complete || img.naturalWidth === 0) return false;
+    }
+    return true;
+  }, undefined, { timeout: 10000 }).catch(() => log("some images not decoded in 10s"));
+
+  await waitForIconFonts(page);
+
+  // Back to top, then wait for Elementor entrance animations in the viewport.
+  await page.evaluate(() => window.scrollTo(0, 0)).catch(() => undefined);
+  await page.waitForFunction(() => {
+    const els = document.querySelectorAll(".elementor-invisible");
+    for (let i = 0; i < els.length; i++) {
+      const r = els[i].getBoundingClientRect();
+      if (r.top < window.innerHeight && r.bottom > 0) return false;
+    }
+    return true;
+  }, undefined, { timeout: 5000 }).catch(() => log("elementor-invisible still in viewport"));
+
+  // Final gate: two identical screenshots 600ms apart.
+  let prev: Buffer | null = null;
+  for (let i = 0; i < 5; i++) {
+    const shot = await page.screenshot({ type: "png", animations: "disabled", timeout: 8000 }).catch(() => null);
+    if (shot && prev && shot.equals(prev)) return;
+    prev = shot;
+    await page.waitForTimeout(600);
+  }
+  log("page never produced two identical frames, capturing anyway");
+}

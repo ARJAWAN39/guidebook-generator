@@ -4,6 +4,7 @@ import type { ExecutedStep } from "../ai/synthesizer";
 import type { SectionModule } from "./types";
 import { publicSiteOrigin } from "./types";
 import { buildVisitSiteStep } from "./frontend-entry";
+import { waitForPublicPageStable } from "./page-ready";
 
 export const ENTRY_METHOD_A_TITLE = "WordPress Admin Bar — Site Name & Visit Site Shortcut";
 export const ENTRY_METHOD_A_LABELS = ["Site Name", "Visit Site Shortcut"];
@@ -193,6 +194,11 @@ export interface ArrivalElementorAnnotationResult {
  * is the only thing the user must click.
  */
 export async function annotateArrivalElementor(page: Page): Promise<ArrivalElementorAnnotationResult> {
+  // Public homepage is image-heavy: settlePage() only waits domcontentloaded +
+  // 150ms here, so gate on real paint (lazy images, Elementor waypoints,
+  // decoded hero) before annotating. Covers both the scan and the
+  // capture-section entry CLI. Bounded + never throws.
+  await waitForPublicPageStable(page, "section-3-entry:arrival-stable");
   // Park the cursor over neutral content: the previous step's hover position
   // persists across navigation and would otherwise leave a toolbar dropdown
   // open in the shot.

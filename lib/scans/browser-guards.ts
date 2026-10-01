@@ -1,18 +1,11 @@
-import type { BrowserContext, Page, Route } from "playwright";
+import type { BrowserContext, Route } from "playwright";
 import { assertPublicHttpUrl } from "./security";
 import { isBlockedRequest } from "./action-classifier";
 
-/**
- * Wait for icon webfonts (dashicons, eicons, Font Awesome) so screenshots
- * don't render empty glyph boxes. Times out instead of stalling.
- */
-export async function waitForIconFonts(page: Page, ms = 6000): Promise<void> {
-  await page.evaluate(async (timeout) => {
-    const done = document.fonts.ready.then(() => true);
-    const timer = new Promise<boolean>((r) => setTimeout(() => r(false), timeout));
-    await Promise.race([done, timer]);
-  }, ms).catch(() => undefined);
-}
+// Single source lives in lib/sections/page-ready.ts (run-scan.ts already
+// imports section files, so importing the other way would risk a cycle).
+// Re-exported here so existing `../scans/browser-guards` importers keep working.
+export { waitForIconFonts } from "../sections/page-ready";
 
 const SAFE_AJAX_ACTIONS = new Set([
   "heartbeat",
