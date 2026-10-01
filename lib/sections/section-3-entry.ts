@@ -327,11 +327,54 @@ export interface EntryMethodBAnnotationResult {
 }
 
 /**
+ * Wait until the Pages list table is fully rendered: at least one data row
+ * present, row count stable across checks, no visible spinners. Logs and
+ * proceeds on timeout — never fails the step, the visual review judges.
+ */
+export async function waitForPagesListStable(page: Page): Promise<void> {
+  const tag = "section-3-entry:pages-stable";
+  try {
+    await page.waitForFunction(
+      () => document.querySelectorAll("#the-list tr:not(.no-items)").length > 0,
+      { timeout: 15000 },
+    ).catch(() => {
+      process.stdout.write(`[${tag}] no table rows in 15s, proceeding\n`);
+    });
+    let last = -1;
+    for (let i = 0; i < 6; i++) {
+      const count = await page.evaluate(() => {
+        const spinning = document.querySelectorAll(".spinner.is-active, .ajax-loading, .loading");
+        for (let s = 0; s < spinning.length; s++) {
+          const el = spinning[s] as HTMLElement;
+          const style = window.getComputedStyle(el);
+          if (style.display === "none" || style.visibility === "hidden" || style.opacity === "0") continue;
+          const r = el.getBoundingClientRect();
+          if (r.width === 0 && r.height === 0) continue;
+          return -1;
+        }
+        return document.querySelectorAll("#the-list tr:not(.no-items)").length;
+      }).catch(() => -2);
+      if (count > 0 && count === last) break;
+      last = count;
+      await page.waitForTimeout(500).catch(() => undefined);
+    }
+    if (last <= 0) {
+      process.stdout.write(`[${tag}] table never settled, proceeding\n`);
+    }
+    await page.waitForTimeout(800).catch(() => undefined);
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    process.stdout.write(`[${tag}] failed (${detail}), proceeding\n`);
+  }
+}
+
+/**
  * Section 3 owns 3.2 end-to-end: hovers the first page row to reveal its
  * quick links, boxes the Edit with Elementor row link with a fixed corner
  * badge. No searching, so the badge can never drift.
  */
 export async function annotateEntryMethodB(page: Page): Promise<EntryMethodBAnnotationResult> {
+  await waitForPagesListStable(page);
   await page
     .hover("#the-list tr .row-title, #the-list tr:first-child")
     .catch(() => {
