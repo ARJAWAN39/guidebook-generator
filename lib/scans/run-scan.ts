@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { chromium, type BrowserContextOptions, type Locator, type Page } from "playwright";
 import { authenticateWordPress, AuthenticationBlockedError } from "./authenticate";
-import { installBrowserGuards } from "./browser-guards";
+import { installBrowserGuards, waitForIconFonts } from "./browser-guards";
 import {
   getScanWorkerRecord,
   isCancellationRequested,
@@ -180,7 +180,8 @@ async function settlePage(page: Page) {
         }
       }
 
-      // 5. Short pause for CSS settling
+      // 5. Wait for icon fonts, then a short pause for CSS settling
+      await waitForIconFonts(page);
       await page.waitForTimeout(300);
       return;
     } catch {
@@ -390,7 +391,6 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
       headless: true,
       args: [
         `--host-resolver-rules=${chromiumHostResolverRule(target.hostname, pinnedAddress)}`,
-        "--disable-remote-fonts",
         "--disable-dev-shm-usage",
         "--no-sandbox",
         "--disable-setuid-sandbox",
@@ -405,27 +405,6 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
       colorScheme: "light",
       locale: "en-US",
-    });
-
-    await context.addInitScript(() => {
-      try {
-        if (typeof window !== "undefined") {
-          Object.defineProperty(document, "fonts", {
-            value: {
-              ready: Promise.resolve(),
-              status: "loaded",
-              check: () => true,
-              load: () => Promise.resolve([]),
-              forEach: () => {},
-              addEventListener: () => {},
-              removeEventListener: () => {},
-            },
-            configurable: true,
-          });
-        }
-      } catch {
-        // ignore
-      }
     });
 
     await installBrowserGuards(context, {
@@ -981,24 +960,14 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
           }, planStep.targetSelector).catch(() => undefined);
         }
 
-        await targetPage.evaluate(() => {
-          try {
-            if (document.fonts && document.fonts.status !== "loaded") {
-              Object.defineProperty(document, "fonts", {
-                value: {
-                  ready: Promise.resolve(),
-                  status: "loaded",
-                  check: () => true,
-                  load: () => Promise.resolve([]),
-                  forEach: () => {},
-                  addEventListener: () => {},
-                  removeEventListener: () => {},
-                },
-                configurable: true,
-              });
-            }
-          } catch {}
-        }).catch(() => undefined);
+        await waitForIconFonts(targetPage);
+        const iconsOk = await targetPage.evaluate(() =>
+          document.fonts.check("1em eicons") || document.fonts.check("1em dashicons")).catch(() => true);
+        if (!iconsOk) {
+          process.stdout.write(
+            `[fonts] section "${planStep.sectionTitle}" step #${stepNum} (${planStep.title}): icon fonts not loaded after wait\n`,
+          );
+        }
 
         let viewport: Buffer | null = null;
         if (isDashboardOwned) {

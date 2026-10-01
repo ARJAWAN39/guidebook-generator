@@ -1,6 +1,18 @@
-import type { BrowserContext, Route } from "playwright";
+import type { BrowserContext, Page, Route } from "playwright";
 import { assertPublicHttpUrl } from "./security";
 import { isBlockedRequest } from "./action-classifier";
+
+/**
+ * Wait for icon webfonts (dashicons, eicons, Font Awesome) so screenshots
+ * don't render empty glyph boxes. Times out instead of stalling.
+ */
+export async function waitForIconFonts(page: Page, ms = 6000): Promise<void> {
+  await page.evaluate(async (timeout) => {
+    const done = document.fonts.ready.then(() => true);
+    const timer = new Promise<boolean>((r) => setTimeout(() => r(false), timeout));
+    await Promise.race([done, timer]);
+  }, ms).catch(() => undefined);
+}
 
 const SAFE_AJAX_ACTIONS = new Set([
   "heartbeat",
@@ -60,28 +72,18 @@ export async function installBrowserGuards(
     }
 
     const resourceType = request.resourceType();
-    // Fulfill web fonts and font CDNs with empty responses so document.fonts.ready resolves immediately (0ms) without stalling network timeouts
-    if (
-      resourceType === "font" ||
-      url.includes("fonts.gstatic.com") ||
-      url.includes("use.fontawesome.com")
-    ) {
-      await route.fulfill({
-        status: 200,
-        contentType: "font/woff2",
-        body: Buffer.from(""),
-      });
-      return;
-    }
 
+    // Stub only third-party Google text fonts (slow, not needed for icons).
     if (url.includes("fonts.googleapis.com")) {
-      await route.fulfill({
-        status: 200,
-        contentType: "text/css",
-        body: "",
-      });
+      await route.fulfill({ status: 200, contentType: "text/css", body: "" });
       return;
     }
+    if (url.includes("fonts.gstatic.com")) {
+      await route.abort("blockedbyclient"); // abort, not an empty 200
+      return;
+    }
+    // NOTE: removed the `resourceType === "font"` and use.fontawesome.com stubs.
+    // Site icon fonts (dashicons, eicons, Font Awesome from CDN) load normally.
 
     if (resourceType === "media") {
       await route.abort("blockedbyclient");

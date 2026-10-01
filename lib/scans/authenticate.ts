@@ -45,7 +45,6 @@ export async function authenticateWordPress(
     headless: true,
     args: [
       `--host-resolver-rules=${chromiumHostResolverRule(target.hostname, pinnedAddress)}`,
-      "--disable-remote-fonts",
       "--disable-dev-shm-usage",
       "--no-sandbox",
       "--disable-setuid-sandbox",

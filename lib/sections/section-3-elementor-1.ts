@@ -1,4 +1,5 @@
 import type { Locator, Page } from "playwright";
+import { waitForIconFonts } from "../scans/browser-guards";
 import type { PlanStep, SiteDiscoveryContext } from "../ai/planner";
 import type { ExecutedStep } from "../ai/synthesizer";
 import type { SectionModule } from "./types";
@@ -136,6 +137,7 @@ export async function waitForEl1Stable(page: Page): Promise<void> {
   ).catch(() => {
     process.stdout.write(`[${tag}] widget tiles not hydrated in 20s, proceeding\n`);
   });
+  await waitForIconFonts(page);
   const frameEl = await page.$("#elementor-preview-iframe");
   if (frameEl) {
     const frame = await frameEl.contentFrame().catch(() => null);
