@@ -43,6 +43,37 @@ export async function waitForPublicPageStable(page: Page, tag: string): Promise<
     return true;
   }, undefined, { timeout: 10000 }).catch(() => log("some images not decoded in 10s"));
 
+  // Hero background videos: require first frames for in-viewport videos that
+  // have a src (skip preload="none" offscreen ones that never load).
+  await page.waitForFunction(() => {
+    const vids = document.querySelectorAll("video");
+    for (let i = 0; i < vids.length; i++) {
+      const v = vids[i] as HTMLVideoElement;
+      const r = v.getBoundingClientRect();
+      const inView = r.bottom > 0 && r.top < window.innerHeight && r.width > 10 && r.height > 10;
+      const src = v.currentSrc || v.src || v.querySelector("source")?.getAttribute("src");
+      if (!src) continue;
+      if (!inView && v.preload === "none" && v.readyState === 0) continue;
+      if (v.readyState < 2 || v.videoWidth === 0) return false;
+    }
+    return true;
+  }, undefined, { timeout: 12000 }).catch(() => log("some hero videos not ready in 12s"));
+
+  // Pause in-viewport videos on their first real frame: a playing video
+  // makes every screenshot differ, so the identical-frames gate below would
+  // always spin to timeout. A paused background video is pixel-identical in
+  // a still capture.
+  const pauseHeroVideos = () => page.evaluate(() => {
+    const vids = document.querySelectorAll("video");
+    for (let i = 0; i < vids.length; i++) {
+      const v = vids[i] as HTMLVideoElement;
+      const r = v.getBoundingClientRect();
+      if (r.bottom <= 0 || r.top >= window.innerHeight) continue;
+      if (v.readyState >= 2 && !v.paused) v.pause();
+    }
+  }).catch(() => undefined);
+  await pauseHeroVideos();
+
   await waitForIconFonts(page);
 
   // Back to top, then wait for Elementor entrance animations in the viewport.
@@ -55,6 +86,10 @@ export async function waitForPublicPageStable(page: Page, tag: string): Promise<
     }
     return true;
   }, undefined, { timeout: 5000 }).catch(() => log("elementor-invisible still in viewport"));
+
+  // Scrolling back to top can replay background videos (Elementor replays
+  // on scroll), so pause again right before the stillness gate.
+  await pauseHeroVideos();
 
   // Final gate: two identical screenshots 600ms apart.
   let prev: Buffer | null = null;

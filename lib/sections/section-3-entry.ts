@@ -6,6 +6,23 @@ import { publicSiteOrigin } from "./types";
 import { buildVisitSiteStep } from "./frontend-entry";
 import { waitForPublicPageStable } from "./page-ready";
 
+/**
+ * Scan browser guards abort `resourceType === "media"` at context level, so
+ * hero background videos (e.g. the homepage turbofan mp4) render as a grey
+ * void on the scan path. A page-level route takes precedence over the
+ * context guard, so Figure 3.2 opts video back in just for this step; the
+ * capture removes it again so later steps keep the fast blocking behavior.
+ */
+const VIDEO_ALLOW_PATTERN = "**/*.{mp4,webm,ogv,m4v}";
+
+async function allowHeroVideo(page: Page): Promise<void> {
+  await page.route(VIDEO_ALLOW_PATTERN, (route) => route.continue()).catch(() => undefined);
+}
+
+async function restoreVideoGuard(page: Page): Promise<void> {
+  await page.unroute(VIDEO_ALLOW_PATTERN).catch(() => undefined);
+}
+
 export const ENTRY_METHOD_A_TITLE = "WordPress Admin Bar — Site Name & Visit Site Shortcut";
 export const ENTRY_METHOD_A_LABELS = ["Site Name", "Visit Site Shortcut"];
 export const ARRIVAL_ELEMENTOR_TITLE = "Live Public Website — Edit with Elementor Button";
@@ -196,8 +213,9 @@ export interface ArrivalElementorAnnotationResult {
 export async function annotateArrivalElementor(page: Page): Promise<ArrivalElementorAnnotationResult> {
   // Public homepage is image-heavy: settlePage() only waits domcontentloaded +
   // 150ms here, so gate on real paint (lazy images, Elementor waypoints,
-  // decoded hero) before annotating. Covers both the scan and the
-  // capture-section entry CLI. Bounded + never throws.
+  // decoded hero, hero video frames, icon fonts) before annotating. Covers
+  // both the scan and the capture-section entry CLI. Bounded + never throws.
+  await allowHeroVideo(page);
   await waitForPublicPageStable(page, "section-3-entry:arrival-stable");
   // Park the cursor over neutral content: the previous step's hover position
   // persists across navigation and would otherwise leave a toolbar dropdown
@@ -294,19 +312,24 @@ export async function annotateArrivalElementor(page: Page): Promise<ArrivalEleme
  */
 export async function captureArrivalElementorScreenshot(page: Page, mask?: Locator[]): Promise<Buffer | null> {
   try {
-    return await page.screenshot({
-      type: "png",
-      fullPage: false,
-      animations: "disabled",
-      ...(mask && mask.length > 0 ? { mask, maskColor: "#64748b" } : {}),
-      timeout: 8000,
-    });
-  } catch {
     try {
-      return await page.screenshot({ type: "png", fullPage: false, animations: "disabled", timeout: 6000 });
+      return await page.screenshot({
+        type: "png",
+        fullPage: false,
+        animations: "disabled",
+        ...(mask && mask.length > 0 ? { mask, maskColor: "#64748b" } : {}),
+        timeout: 8000,
+      });
     } catch {
-      return null;
+      try {
+        return await page.screenshot({ type: "png", fullPage: false, animations: "disabled", timeout: 6000 });
+      } catch {
+        return null;
+      }
     }
+  } finally {
+    // Re-arm the context media guard for later steps sharing this page.
+    await restoreVideoGuard(page);
   }
 }
 export async function captureEntryMethodAScreenshot(page: Page, mask?: Locator[]): Promise<Buffer | null> {
