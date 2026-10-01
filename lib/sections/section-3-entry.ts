@@ -10,8 +10,10 @@ import { waitForPublicPageStable } from "./page-ready";
  * Scan browser guards abort `resourceType === "media"` at context level, so
  * hero background videos (e.g. the homepage turbofan mp4) render as a grey
  * void on the scan path. A page-level route takes precedence over the
- * context guard, so Figure 3.2 opts video back in just for this step; the
- * capture removes it again so later steps keep the fast blocking behavior.
+ * context guard, so Figure 3.2 opts video back in just for this step — but
+ * only the first 2MB (enough for first frames), not the full 50MB; the
+ * capture removes the route again so later steps keep the fast blocking
+ * behavior.
  */
 const VIDEO_ALLOW_PATTERN = "**/*.{mp4,webm,ogv,m4v}";
 

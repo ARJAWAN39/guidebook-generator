@@ -10,38 +10,48 @@ export async function waitForIconFonts(page: Page, ms = 6000): Promise<void> {
 
 /**
  * Wait until a public (image-heavy) page is really painted: load event,
- * bounded network idle, lazy content triggered by scrolling, images decoded,
- * fonts ready, then two identical screenshots in a row. Every wait is bounded
- * and logs on timeout; it never throws.
+ * bounded network idle, lazy content triggered by scrolling, viewport images
+ * decoded, hero video first frames, fonts ready, then two identical
+ * screenshots in a row. Scoped to the viewport (figures are viewport shots,
+ * so below-fold completeness is not waited on). Every wait is bounded and
+ * logs on timeout; it never throws.
  */
 export async function waitForPublicPageStable(page: Page, tag: string): Promise<void> {
   const log = (m: string) => process.stdout.write(`[${tag}] ${m}\n`);
 
   await page.waitForLoadState("load", { timeout: 20000 }).catch(() => log("load event not reached in 20s"));
-  await page.waitForLoadState("networkidle", { timeout: 8000 }).catch(() => log("network not idle in 8s, continuing"));
+  await page.waitForLoadState("networkidle", { timeout: 6000 }).catch(() => log("network not idle in 6s, continuing"));
 
-  // Scroll through the page so lazy images and Elementor waypoints fire.
+  // Sweep top→bottom so lazy images and Elementor waypoints near the top
+  // fire. Coarse jumps: only the viewport matters for the figure.
   const height = await page.evaluate(() => document.documentElement.scrollHeight).catch(() => 0);
   const limit = Math.min(height, 8000);
-  for (let y = 0; y < limit; y += 500) {
+  for (let y = 0; y < limit; y += 1000) {
     await page.evaluate((top) => window.scrollTo(0, top), y).catch(() => undefined);
-    await page.waitForTimeout(200);
+    await page.waitForTimeout(150);
   }
+  // Flip near-viewport lazy images to eager; leave below-fold ones lazy so
+  // they never download (viewport figure doesn't show them).
   await page.evaluate(() => {
     const imgs = document.querySelectorAll("img[loading='lazy']");
-    for (let i = 0; i < imgs.length; i++) (imgs[i] as HTMLImageElement).loading = "eager";
+    for (let i = 0; i < imgs.length; i++) {
+      const r = (imgs[i] as HTMLImageElement).getBoundingClientRect();
+      if (r.top < window.innerHeight + 400) (imgs[i] as HTMLImageElement).loading = "eager";
+    }
   }).catch(() => undefined);
 
-  // All images that have a src must be decoded.
+  // Viewport images that have a src must be decoded.
   await page.waitForFunction(() => {
     const imgs = document.querySelectorAll("img");
     for (let i = 0; i < imgs.length; i++) {
       const img = imgs[i] as HTMLImageElement;
+      const r = img.getBoundingClientRect();
+      if (r.bottom <= 0 || r.top >= window.innerHeight + 400) continue;
       if (!img.currentSrc && !img.src) continue;
       if (!img.complete || img.naturalWidth === 0) return false;
     }
     return true;
-  }, undefined, { timeout: 10000 }).catch(() => log("some images not decoded in 10s"));
+  }, undefined, { timeout: 10000 }).catch(() => log("some viewport images not decoded in 10s"));
 
   // Hero background videos: require first frames for in-viewport videos that
   // have a src (skip preload="none" offscreen ones that never load).
