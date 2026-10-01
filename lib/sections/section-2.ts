@@ -222,7 +222,7 @@ export async function annotateDashboardControls(page: Page): Promise<DashboardAn
       badge.style.backgroundColor = "#e11d48";
       badge.style.color = "#ffffff";
       badge.style.fontFamily = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif";
-      badge.style.fontSize = "16px";
+      badge.style.fontSize = "19px";
       badge.style.fontWeight = "800";
       badge.style.lineHeight = "30px";
       badge.style.textAlign = "center";
@@ -233,7 +233,7 @@ export async function annotateDashboardControls(page: Page): Promise<DashboardAn
       badge.style.display = "flex";
       badge.style.alignItems = "center";
       badge.style.justifyContent = "center";
-      badge.textContent = `${i + 1}`;
+      badge.textContent = ["↙", "↑"][i];
       document.body.appendChild(badge);
       labels.push(badgeLabels[i]);
     }

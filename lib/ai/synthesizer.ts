@@ -200,7 +200,6 @@ CRITICAL WRITING RULES:
 - PRIORITIZE THE DESIGNER'S REQUESTED GOAL AND CUSTOM PROMPT AT ALL TIMES.
 - Elementor sections (3–9) must be the most detailed, most thorough sections with step-by-step instructions.
 - Write numbered micro-steps for every task. Be hand-holding specific: name the exact menu, exact button, exact sidebar panel.
-- Every screenshot figure must have a structured control table below it identifying what each red numbered badge points to.
 - Connect sections with smooth transitional paragraphs — never abruptly jump to a completely different topic.
 - NEVER use double-numbering like "1. 1. Click..." in lists.
 - NEVER output generic phrases like "The primary interactive control for managing Panel."

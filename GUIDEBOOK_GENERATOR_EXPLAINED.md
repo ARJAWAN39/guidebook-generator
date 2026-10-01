@@ -54,7 +54,7 @@ An invisible robot browser opens the website. It moves the mouse, hovers over me
 WordPress admin screens are usually cluttered with annoying plugin upgrade notices, rating stars, and warning banners. Our system:
 - **Wipes away all visual junk** so the screen looks clean and professional.
 - **Draws crisp red outline boxes** around the exact buttons you need to click.
-- **Adds numbered badges** `[1]`, `[2]`, `[3]` directly on top of the image.
+- **Adds red arrow badges** pointing directly at the control to click.
 
 ### Step 4: The Master Author (The Synthesizer)
 The Synthesizer organizes all pictures into a logical, beginner-first book:

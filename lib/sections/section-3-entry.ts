@@ -183,7 +183,7 @@ export async function annotateEntryMethodA(page: Page): Promise<EntryMethodAAnno
       badge.style.backgroundColor = "#e11d48";
       badge.style.color = "#ffffff";
       badge.style.fontFamily = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif";
-      badge.style.fontSize = "16px";
+      badge.style.fontSize = "19px";
       badge.style.fontWeight = "800";
       badge.style.lineHeight = "30px";
       badge.style.textAlign = "center";
@@ -194,7 +194,7 @@ export async function annotateEntryMethodA(page: Page): Promise<EntryMethodAAnno
       badge.style.display = "flex";
       badge.style.alignItems = "center";
       badge.style.justifyContent = "center";
-      badge.textContent = `${i + 1}`;
+      badge.textContent = "↙";
       document.body.appendChild(badge);
       labels.push(badgeLabels[i]);
     }
@@ -292,7 +292,7 @@ export async function annotateArrivalElementor(page: Page): Promise<ArrivalEleme
     badge.style.backgroundColor = "#e11d48";
     badge.style.color = "#ffffff";
     badge.style.fontFamily = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif";
-    badge.style.fontSize = "16px";
+    badge.style.fontSize = "19px";
     badge.style.fontWeight = "800";
     badge.style.lineHeight = "30px";
     badge.style.textAlign = "center";
@@ -303,7 +303,7 @@ export async function annotateArrivalElementor(page: Page): Promise<ArrivalEleme
     badge.style.display = "flex";
     badge.style.alignItems = "center";
     badge.style.justifyContent = "center";
-    badge.textContent = "1";
+    badge.textContent = "↖";
     document.body.appendChild(badge);
     return { count: 1, labels: ["Edit with Elementor"] };
   });
@@ -473,7 +473,7 @@ export async function annotateEntryMethodB(page: Page): Promise<EntryMethodBAnno
     badge.style.backgroundColor = "#e11d48";
     badge.style.color = "#ffffff";
     badge.style.fontFamily = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif";
-    badge.style.fontSize = "16px";
+    badge.style.fontSize = "19px";
     badge.style.fontWeight = "800";
     badge.style.lineHeight = "30px";
     badge.style.textAlign = "center";
@@ -484,7 +484,7 @@ export async function annotateEntryMethodB(page: Page): Promise<EntryMethodBAnno
     badge.style.display = "flex";
     badge.style.alignItems = "center";
     badge.style.justifyContent = "center";
-    badge.textContent = "1";
+    badge.textContent = "↖";
     document.body.appendChild(badge);
     return { count: 1, labels: ["Edit with Elementor"] };
   });

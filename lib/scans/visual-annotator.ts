@@ -343,6 +343,7 @@ export async function injectVisualAnnotations(
         const vh = window.innerHeight;
         let badgeLeft = -1;
         let badgeTop = -1;
+        let chosenBase = -1;
         // [baseLeft, baseTop, slideMode]: 0 = slide vertically, 1 = slide
         // horizontally, 2 = slide diagonally. Sides first (nearest the box),
         // then corners, so the badge stays glued to its box when possible.
@@ -444,6 +445,7 @@ export async function injectVisualAnnotations(
             if (!blocked) {
               badgeLeft = candLeft;
               badgeTop = candTop;
+              chosenBase = bi2;
             }
             }
           }
@@ -460,7 +462,9 @@ export async function injectVisualAnnotations(
           right: badgeLeft + badgeSize,
         });
 
-        // 3. Bold, high-contrast circular number badge (1, 2, 3, etc.)
+        // 3. Bold red circular arrow badge pointing at its box (no numbers).
+        // Arrow direction follows the winning placement base: left/right/
+        // top/bottom sides, then the four corners; fallback sits top-left.
         const badge = document.createElement("div");
         badge.className = "guidebook-annotation-badge";
         badge.style.position = "fixed";
@@ -471,7 +475,7 @@ export async function injectVisualAnnotations(
         badge.style.backgroundColor = "#e11d48";
         badge.style.color = "#ffffff";
         badge.style.fontFamily = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif";
-        badge.style.fontSize = "16px";
+        badge.style.fontSize = "19px";
         badge.style.fontWeight = "800";
         badge.style.lineHeight = `${badgeSize}px`;
         badge.style.textAlign = "center";
@@ -482,7 +486,8 @@ export async function injectVisualAnnotations(
         badge.style.display = "flex";
         badge.style.alignItems = "center";
         badge.style.justifyContent = "center";
-        badge.textContent = `${renderIdx + 1}`;
+        const arrowByBase = ["→", "←", "↓", "↑", "↘", "↙", "↗", "↖"];
+        badge.textContent = arrowByBase[chosenBase] || "↘";
 
         document.body.appendChild(badge);
         highlightedCount++;

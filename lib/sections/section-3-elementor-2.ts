@@ -269,11 +269,11 @@ export async function annotateEl2Step(page: Page, stepKey: string): Promise<El2A
             "left:" + Math.max(4, Math.min(Math.round(r.right - 15), vw - 34)) + "px;" +
             "width:30px;height:30px;background-color:#e11d48;color:#ffffff;" +
             "font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;" +
-            "font-size:16px;font-weight:800;line-height:30px;text-align:center;border-radius:50%;" +
+            "font-size:19px;font-weight:800;line-height:30px;text-align:center;border-radius:50%;" +
             "box-shadow:0 0 0 2.5px #ffffff, 0 3px 10px rgba(0, 0, 0, 0.45);" +
             "pointer-events:none;z-index:1000000;display:flex;align-items:center;justify-content:center;",
         );
-        badge.textContent = `${drawn.length + 1}`;
+        badge.textContent = "↖";
         document.body.appendChild(badge);
         drawn.push(labels[Math.min(s, labels.length - 1)]);
         drawnRects.push({ cx: r.left + r.width / 2, cy: r.top + r.height / 2 });
