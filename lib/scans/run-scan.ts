@@ -286,7 +286,7 @@ function isProductInventoryItem(item: InventoryEvidence): boolean {
 async function inspectPublicPageSignal(page: Page, url: string): Promise<PublicPageSignal | null> {
   try {
     await assertPublicHttpUrl(url);
-    await page.goto(url, { waitUntil: "domcontentloaded", timeout: 60_000 });
+    await page.goto(url, { waitUntil: "commit", timeout: 15_000 });
     await settlePage(page);
 
     return page.evaluate((currentUrl) => {
@@ -467,10 +467,13 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
     // 3. Extract Admin Menu Tree from WordPress
     const tDiscoveryDom = Date.now();
     try {
-      await page.goto(auth.adminUrl, { waitUntil: "domcontentloaded", timeout: 60_000 });
+      await page.goto(auth.adminUrl, { waitUntil: "commit", timeout: 15_000 });
     } catch {
-      await page.goto(auth.adminUrl, { waitUntil: "commit", timeout: 60_000 }).catch(() => undefined);
+      await page.goto(auth.adminUrl, { waitUntil: "commit", timeout: 15_000 }).catch(() => undefined);
     }
+    // Targeted wait: menus are in the DOM long before deferred admin
+    // scripts finish, so don't burn the full load event here.
+    await page.waitForSelector("#adminmenu", { state: "attached", timeout: 25_000 }).catch(() => undefined);
     await settlePage(page);
 
     const adminMenus = await page.evaluate(() => {
@@ -498,44 +501,60 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
     let discoveredElementorUrl: string | undefined;
     const tDiscoveryEl = Date.now();
     try {
-      // 1. Fast-path: Check WordPress REST API pages first (takes ~150ms)
-      if (apiDiscovery.postTypes) {
+      // All three probes race concurrently (wall time = slowest, not sum).
+      // Priority stays deterministic: REST > edit.php table > homepage bar.
+      // No caching: every scan re-discovers live.
+      const probeRest: Promise<string | undefined> = (async () => {
+        // 1. Fast-path: Check WordPress REST API pages first
+        if (!apiDiscovery.postTypes) return undefined;
         try {
           const apiPagesUrl = new URL("wp-json/wp/v2/pages?per_page=10", auth.siteBaseUrl);
-          const pagesRes = await fetch(apiPagesUrl.toString(), { signal: AbortSignal.timeout(3000) });
-          if (pagesRes.ok) {
-            const pagesJson = (await pagesRes.json()) as Array<{ id: number; slug?: string }>;
-            const targetPage = pagesJson.find((p) => p.slug !== "sample-page" && p.slug !== "privacy-policy") || pagesJson[0];
-            if (targetPage?.id) {
-              discoveredElementorUrl = new URL(`post.php?post=${targetPage.id}&action=elementor`, auth.adminUrl).toString();
-            }
+          const pagesRes = await fetch(apiPagesUrl.toString(), { signal: AbortSignal.timeout(5000) });
+          if (!pagesRes.ok) return undefined;
+          const pagesJson = (await pagesRes.json()) as Array<{ id: number; slug?: string }>;
+          const targetPage = pagesJson.find((p) => p.slug !== "sample-page" && p.slug !== "privacy-policy") || pagesJson[0];
+          if (targetPage?.id) {
+            return new URL(`post.php?post=${targetPage.id}&action=elementor`, auth.adminUrl).toString();
           }
         } catch {
           // non-fatal
         }
-      }
-
-      // 2. If not found via REST API, check edit.php?post_type=page within table #the-list
-      if (!discoveredElementorUrl) {
-        await page.goto(new URL("edit.php?post_type=page", auth.adminUrl).toString(), { waitUntil: "domcontentloaded", timeout: 12_000 }).catch(() => null);
-        discoveredElementorUrl = await page.evaluate(() => {
-          const rows = document.querySelectorAll("#the-list tr");
-          for (const row of Array.from(rows)) {
-            const editWithElementor = row.querySelector("a[href*='post.php'][href*='action=elementor']") as HTMLAnchorElement | null;
-            if (editWithElementor?.href) return editWithElementor.href;
-          }
-          return undefined;
-        }).catch(() => undefined);
-      }
-
-      // 3. Fallback: check public homepage admin bar
-      if (!discoveredElementorUrl) {
-        await page.goto(record.site_url, { waitUntil: "domcontentloaded", timeout: 12_000 }).catch(() => null);
-        discoveredElementorUrl = await page.evaluate(() => {
-          const topBarEl = document.querySelector("#wp-admin-bar-elementor_edit a") as HTMLAnchorElement | null;
-          if (topBarEl?.href && topBarEl.href.includes("action=elementor")) return topBarEl.href;
-          return undefined;
-        });
+        return undefined;
+      })();
+      const editProbePage = await context.newPage().catch(() => null);
+      const homeProbePage = await context.newPage().catch(() => null);
+      try {
+        // 2. edit.php?post_type=page table #the-list (commit + targeted row
+        // wait instead of the full load event).
+        const probeEdit: Promise<string | undefined> = (async () => {
+          if (!editProbePage) return undefined;
+          await editProbePage.goto(new URL("edit.php?post_type=page", auth.adminUrl).toString(), { waitUntil: "commit", timeout: 15_000 }).catch(() => null);
+          await editProbePage.waitForSelector("#the-list tr", { state: "attached", timeout: 15_000 }).catch(() => undefined);
+          return editProbePage.evaluate(() => {
+            const rows = document.querySelectorAll("#the-list tr");
+            for (const row of Array.from(rows)) {
+              const editWithElementor = row.querySelector("a[href*='post.php'][href*='action=elementor']") as HTMLAnchorElement | null;
+              if (editWithElementor?.href) return editWithElementor.href;
+            }
+            return undefined;
+          }).catch(() => undefined);
+        })();
+        // 3. Public homepage admin bar.
+        const probeHome: Promise<string | undefined> = (async () => {
+          if (!homeProbePage) return undefined;
+          await homeProbePage.goto(record.site_url, { waitUntil: "commit", timeout: 15_000 }).catch(() => null);
+          await homeProbePage.waitForSelector("#wpadminbar", { state: "attached", timeout: 15_000 }).catch(() => undefined);
+          return homeProbePage.evaluate(() => {
+            const topBarEl = document.querySelector("#wp-admin-bar-elementor_edit a") as HTMLAnchorElement | null;
+            if (topBarEl?.href && topBarEl.href.includes("action=elementor")) return topBarEl.href;
+            return undefined;
+          }).catch(() => undefined);
+        })();
+        const [restUrl, editUrl, homeUrl] = await Promise.all([probeRest, probeEdit, probeHome]);
+        discoveredElementorUrl = restUrl || editUrl || homeUrl;
+      } finally {
+        await editProbePage?.close().catch(() => undefined);
+        await homeProbePage?.close().catch(() => undefined);
       }
     } catch {
       // non-fatal
@@ -673,11 +692,16 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
 
         const tNav = Date.now();
         if (!isAlreadyOnSameUrl) {
+          // commit returns at response headers (~1-3s); readiness is covered
+          // below by the domcontentloaded cap plus each step's own waits
+          // (hover/click timeouts, section gates), so slow deferred
+          // subresources never stall navigation itself.
           try {
-            await targetPage.goto(targetNavUrl, { waitUntil: "domcontentloaded", timeout: 18_000 });
+            await targetPage.goto(targetNavUrl, { waitUntil: "commit", timeout: 12_000 });
           } catch {
             await targetPage.goto(targetNavUrl, { waitUntil: "commit", timeout: 12_000 }).catch(() => undefined);
           }
+          await targetPage.waitForLoadState("domcontentloaded", { timeout: 10_000 }).catch(() => undefined);
           await settlePage(targetPage);
         }
         capSplit.nav = Date.now() - tNav;
@@ -694,7 +718,7 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
                 url: redactUrl(targetPage.url()),
                 message: `${planStep.title}: hover target "${planStep.targetSelector}" not found in DOM; screenshot will lack the hover state.`,
               });
-            }
+            } else {
             await targetPage.locator(planStep.targetSelector).first().hover({ timeout: 5000 }).catch(() => undefined);
             const submenuState = await targetPage.evaluate((selector) => {
               const el = document.querySelector(selector);
@@ -719,6 +743,7 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
               });
             }
             await targetPage.waitForTimeout(500);
+            }
           } catch {
             // non-fatal
           }
@@ -1407,7 +1432,7 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
         // Pre-warm Elementor editor once so all visual steps execute on an already loaded DOM
         if (discoveredElementorUrl) {
           try {
-            await pageVisual.goto(discoveredElementorUrl, { waitUntil: "domcontentloaded", timeout: 18_000 });
+            await pageVisual.goto(discoveredElementorUrl, { waitUntil: "commit", timeout: 15_000 });
             await settlePage(pageVisual);
           } catch {
             // non-fatal

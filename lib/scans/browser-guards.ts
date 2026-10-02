@@ -83,6 +83,17 @@ export async function installBrowserGuards(
       return;
     }
 
+    // Silent heartbeat block: WP admin polls admin-ajax every 15-60s and each
+    // poll holds a connection that contends with captures. Screenshots need
+    // none of it. Aborted quietly (no finding) unlike mutation blocks below.
+    if (request.method() === "POST" && url.includes("/wp-admin/admin-ajax.php")) {
+      const heartbeatBody = route.request().postData() || "";
+      if (heartbeatBody.includes("action=heartbeat")) {
+        await route.abort("blockedbyclient");
+        return;
+      }
+    }
+
     if (request.isNavigationRequest() && new URL(url).protocol !== "https:") {
       await options.onBlocked?.({ method: request.method(), url, reason: "Authenticated browser navigation cannot downgrade from HTTPS" });
       await route.abort("blockedbyclient");
