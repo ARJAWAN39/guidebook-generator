@@ -4,7 +4,7 @@ import type { ExecutedStep } from "../ai/synthesizer";
 import type { SectionModule } from "./types";
 import { publicSiteOrigin } from "./types";
 import { buildVisitSiteStep } from "./frontend-entry";
-import { waitForPublicPageStable } from "./page-ready";
+import { waitForIconFonts, waitForPublicPageStable } from "./page-ready";
 
 /**
  * Scan browser guards abort `resourceType === "media"` at context level, so
@@ -432,6 +432,21 @@ export async function waitForPagesListStable(page: Page): Promise<void> {
     if (last <= 0) {
       process.stdout.write(`[${tag}] table never settled, proceeding\n`);
     }
+    // Fonts + images above/inside the table shift rows when they resolve
+    // (font swap changes row heights). Settle them so annotate coordinates
+    // still match the rows at capture time.
+    await waitForIconFonts(page);
+    await page.waitForFunction(() => {
+      const imgs = document.querySelectorAll("img");
+      for (let i = 0; i < imgs.length; i++) {
+        const img = imgs[i] as HTMLImageElement;
+        if (!img.currentSrc && !img.src) continue;
+        if (!img.complete) return false;
+      }
+      return true;
+    }, undefined, { timeout: 5000 }).catch(() => {
+      process.stdout.write(`[${tag}] images not settled in 5s, proceeding\n`);
+    });
     await page.waitForTimeout(800).catch(() => undefined);
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
@@ -446,14 +461,19 @@ export async function waitForPagesListStable(page: Page): Promise<void> {
  */
 export async function annotateEntryMethodB(page: Page): Promise<EntryMethodBAnnotationResult> {
   await waitForPagesListStable(page);
-  await page
-    .hover("#the-list tr .row-title, #the-list tr:first-child")
-    .catch(() => {
-      process.stdout.write("[section-3-entry:annotate:pages-row] hover failed, forcing row actions open\n");
-    });
-  await page.waitForTimeout(350).catch(() => undefined);
+  // Boxes are position:fixed snapshots: if the table shifts after drawing
+  // (late fonts/images), the box lands on empty space — the exact Figure 3.3
+  // failure. So draw, verify the link didn't move, retry on shift, and
+  // exclude when it never stabilizes. Bounded: 3 attempts, fail closed.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    await page
+      .hover("#the-list tr .row-title, #the-list tr:first-child")
+      .catch(() => {
+        process.stdout.write("[section-3-entry:annotate:pages-row] hover failed, forcing row actions open\n");
+      });
+    await page.waitForTimeout(450).catch(() => undefined);
 
-  return page.evaluate(() => {
+    const drawn = await page.evaluate(() => {
     // NOTE: flat loops only - nested named functions get __name-wrapped and
     // throw in the browser.
     const existing = document.querySelectorAll(".guidebook-annotation-box, .guidebook-annotation-badge");
@@ -471,7 +491,8 @@ export async function annotateEntryMethodB(page: Page): Promise<EntryMethodBAnno
         a.style.opacity = "1";
       }
     }
-    // The Elementor row link: href carries action=elementor.
+    // The Elementor row link: href carries action=elementor. No fallback
+    // coordinates: a box on a guess is worse than an honest exclusion.
     let link: HTMLElement | null = null;
     const candidates = document.querySelectorAll("#the-list a");
     for (let i = 0; i < candidates.length && !link; i++) {
@@ -484,9 +505,8 @@ export async function annotateEntryMethodB(page: Page): Promise<EntryMethodBAnno
       if (r.width < 10 || r.height < 10) continue;
       link = a;
     }
-    const b = link
-      ? link.getBoundingClientRect()
-      : { left: 200, top: 200, width: 140, height: 24, right: 340, bottom: 224 };
+    if (!link) return { count: 0, labels: [] as string[], rect: null };
+    const b = link.getBoundingClientRect();
 
     const box = document.createElement("div");
     box.className = "guidebook-annotation-box";
@@ -543,8 +563,40 @@ export async function annotateEntryMethodB(page: Page): Promise<EntryMethodBAnno
       }
       if (arrow) document.body.insertAdjacentHTML("beforeend", arrow);
     }
-    return { count: 1, labels: ["Edit with Elementor"] };
-  });
+    return { count: 1, labels: ["Edit with Elementor"], rect: { top: b.top, left: b.left, width: b.width, height: b.height } };
+    });
+    if (!drawn.rect) continue;
+    await page.waitForTimeout(700).catch(() => undefined);
+    const now = await page.evaluate(() => {
+      const fresh = document.querySelectorAll("#the-list a");
+      for (let i = 0; i < fresh.length; i++) {
+        const a = fresh[i] as HTMLAnchorElement;
+        const href = a.getAttribute("href") || "";
+        if (href.indexOf("action=elementor") === -1) continue;
+        const style = window.getComputedStyle(a);
+        if (style.display === "none" || style.visibility === "hidden") continue;
+        const r = a.getBoundingClientRect();
+        if (r.width < 10 || r.height < 10) continue;
+        return { top: r.top, left: r.left };
+      }
+      return null;
+    }).catch(() => null);
+    if (now && Math.abs(now.top - drawn.rect.top) < 3 && Math.abs(now.left - drawn.rect.left) < 3) {
+      // Stable: re-hover so the quick links show at capture, then hand over.
+      await page.hover("#the-list tr .row-title, #the-list tr:first-child").catch(() => undefined);
+      return { count: drawn.count, labels: drawn.labels };
+    }
+    await page.evaluate(() => {
+      const cleared = document.querySelectorAll(".guidebook-annotation-box, .guidebook-annotation-badge");
+      for (let i = 0; i < cleared.length; i++) cleared[i].remove();
+    }).catch(() => undefined);
+  }
+  await page.evaluate(() => {
+    const cleared = document.querySelectorAll(".guidebook-annotation-box, .guidebook-annotation-badge");
+    for (let i = 0; i < cleared.length; i++) cleared[i].remove();
+  }).catch(() => undefined);
+  process.stdout.write("[section-3-entry:annotate:pages-row] link never stabilized, excluding\n");
+  return { count: 0, labels: [] };
 }
 
 /**
