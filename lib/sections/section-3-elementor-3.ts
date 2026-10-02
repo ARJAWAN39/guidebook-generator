@@ -196,14 +196,14 @@ export async function annotateEl3Step(page: Page, stepKey: string): Promise<El3A
           arrow = open + "left:" + ax + "px;top:" + ay + 'px;width:100px;height:28px;">'
             + '<line x1="98" y1="14" x2="22" y2="14" stroke="#ffffff" stroke-width="8" stroke-linecap="round"/>'
             + '<line x1="98" y1="14" x2="22" y2="14" stroke="' + ac + '" stroke-width="4" stroke-linecap="round"/>'
-            + '<path d="M22,14 L4,5 L4,23 Z" fill="' + ac + '" stroke="#ffffff" stroke-width="2"/>' + close;
+            + '<path d="M4,14 L22,5 L22,23 Z" fill="' + ac + '" stroke="#ffffff" stroke-width="2"/>' + close;
         } else if (b.left - 104 >= 4) {
           const ax = Math.round(b.left - 98);
           const ay = Math.max(4, Math.min(cy - 14, vh - 32));
           arrow = open + "left:" + ax + "px;top:" + ay + 'px;width:100px;height:28px;">'
             + '<line x1="2" y1="14" x2="78" y2="14" stroke="#ffffff" stroke-width="8" stroke-linecap="round"/>'
             + '<line x1="2" y1="14" x2="78" y2="14" stroke="' + ac + '" stroke-width="4" stroke-linecap="round"/>'
-            + '<path d="M78,14 L96,5 L96,23 Z" fill="' + ac + '" stroke="#ffffff" stroke-width="2"/>' + close;
+            + '<path d="M96,14 L78,5 L78,23 Z" fill="' + ac + '" stroke="#ffffff" stroke-width="2"/>' + close;
         } else if (b.bottom + 104 <= vh - 4) {
           const ax = Math.max(4, Math.min(cx - 14, vw - 32));
           const ay = Math.round(b.bottom - 2);

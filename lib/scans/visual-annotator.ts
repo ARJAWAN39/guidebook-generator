@@ -505,7 +505,7 @@ export async function injectVisualAnnotations(
             arrow = open + "left:" + badgeLeft + "px;top:" + badgeTop + 'px;width:100px;height:28px;">'
               + '<line x1="2" y1="14" x2="78" y2="14" stroke="#ffffff" stroke-width="8" stroke-linecap="round"/>'
               + '<line x1="2" y1="14" x2="78" y2="14" stroke="' + ac + '" stroke-width="4" stroke-linecap="round"/>'
-              + '<path d="M78,14 L96,5 L96,23 Z" fill="' + ac + '" stroke="#ffffff" stroke-width="2"/>' + close;
+              + '<path d="M96,14 L78,5 L78,23 Z" fill="' + ac + '" stroke="#ffffff" stroke-width="2"/>' + close;
           } else if (chosenDir === 2) {
             arrow = open + "left:" + badgeLeft + "px;top:" + badgeTop + 'px;width:28px;height:100px;">'
               + '<line x1="14" y1="2" x2="14" y2="78" stroke="#ffffff" stroke-width="8" stroke-linecap="round"/>'
@@ -520,7 +520,7 @@ export async function injectVisualAnnotations(
             arrow = open + "left:" + badgeLeft + "px;top:" + badgeTop + 'px;width:100px;height:28px;">'
               + '<line x1="98" y1="14" x2="22" y2="14" stroke="#ffffff" stroke-width="8" stroke-linecap="round"/>'
               + '<line x1="98" y1="14" x2="22" y2="14" stroke="' + ac + '" stroke-width="4" stroke-linecap="round"/>'
-              + '<path d="M22,14 L4,5 L4,23 Z" fill="' + ac + '" stroke="#ffffff" stroke-width="2"/>' + close;
+              + '<path d="M4,14 L22,5 L22,23 Z" fill="' + ac + '" stroke="#ffffff" stroke-width="2"/>' + close;
           }
           if (arrow) document.body.insertAdjacentHTML("beforeend", arrow);
         }
