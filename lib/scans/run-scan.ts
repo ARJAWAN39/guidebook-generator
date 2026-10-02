@@ -1337,8 +1337,6 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
       /elementor|visual builder|page builder|widget/i.test(step.title);
 
     const indexedSteps = planSteps.map((step, idx) => ({ step, stepNum: idx + 1 }));
-    const visualQueue = indexedSteps.filter((s) => isVisualStep(s.step));
-    const coreQueue = indexedSteps.filter((s) => !isVisualStep(s.step));
 
     const executedStepIds = new Set<string>();
     const markSectionCheckpoint = () => {
@@ -1434,9 +1432,93 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
       return results;
     }
 
+    /**
+     * Stateless lane: every step gets a dedicated page, up to `limit`
+     * concurrent. Editor steps are excluded (they share the prewarmed page
+     * below). Ordering is restored by the plan-order sort afterwards, and all
+     * bookkeeping is set/counter based so completion order doesn't matter.
+     * No caches, no shared browser state between items.
+     */
+    async function runStateless(
+      queue: typeof indexedSteps,
+      limit: number,
+    ): Promise<ExecutedStep[]> {
+      const results: Array<ExecutedStep | null> = new Array(queue.length).fill(null);
+      let next = 0;
+      const tapConsole = (stepPage: Page) => {
+        stepPage.on("console", (message) => {
+          if (message.type() === "error") {
+            void recordFinding({
+              scanId,
+              severity: "warning",
+              kind: "console_error",
+              url: redactUrl(stepPage.url()),
+              message: redactSensitiveText(message.text()).slice(0, 2_000),
+            });
+          }
+        });
+      };
+      const runOne = async (qi: number): Promise<void> => {
+        const item = queue[qi];
+        const laneTab: "core" | "visual" = isVisualStep(item.step) ? "visual" : "core";
+        await checkControl();
+        const sid = sectionIdForPlanStep(item.step);
+        if (sid) progress.currentSection = sid;
+        const reused = await reusedExecutedStep(item.step);
+        if (reused) {
+          results[qi] = reused;
+          executedStepIds.add(item.step.id);
+          markSectionCheckpoint();
+          await updateScan(scanId, { stage: "capturing_evidence", progress, detectedComponents: [...components] });
+          return;
+        }
+        const stepPage = await context.newPage();
+        stepPage.setDefaultTimeout(25_000);
+        stepPage.setDefaultNavigationTimeout(25_000);
+        tapConsole(stepPage);
+        try {
+          const outcome = await captureStepEvidence(stepPage, item.step, item.stepNum, laneTab);
+          if (outcome === null) {
+            executedStepIds.add(item.step.id);
+          } else if ("kind" in outcome) {
+            const reviewed = await reviewCapturedEvidence(outcome).catch(() => null);
+            if (reviewed) results[qi] = reviewed;
+            executedStepIds.add(item.step.id);
+          } else {
+            results[qi] = outcome;
+            executedStepIds.add(item.step.id);
+          }
+          markSectionCheckpoint();
+          await updateScan(scanId, { stage: "capturing_evidence", progress, detectedComponents: [...components] });
+        } finally {
+          await stepPage.close().catch(() => undefined);
+        }
+      };
+      const workerCount = Math.max(1, Math.min(limit, queue.length));
+      const lanes: Array<Promise<void>> = [];
+      for (let w = 0; w < workerCount; w++) {
+        lanes.push((async () => {
+          while (next < queue.length) {
+            const qi = next;
+            next += 1;
+            await runOne(qi);
+          }
+        })());
+      }
+      await Promise.all(lanes);
+      return results.filter((r): r is ExecutedStep => r !== null);
+    }
+
+    // Editor steps share one prewarmed page (serial): the loaded editor DOM
+    // is the whole point of prewarming. Everything else is stateless and
+    // runs concurrently. Total concurrent pages never exceed 3.
+    const editorQueue = indexedSteps.filter((s) => s.step.urlPath.includes("action=elementor"));
+    const statelessQueue = indexedSteps.filter((s) => !s.step.urlPath.includes("action=elementor"));
+
     let allExecutedSteps: ExecutedStep[] = [];
     const tCaptureAll = Date.now();
-    if (visualQueue.length > 0) {
+    const statelessLimit = editorQueue.length > 0 ? 2 : 3;
+    if (editorQueue.length > 0) {
       const pageVisual = await context.newPage();
       pageVisual.setDefaultTimeout(25_000);
       pageVisual.setDefaultNavigationTimeout(25_000);
@@ -1463,16 +1545,16 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
           }
         }
 
-        const [coreResults, visualResults] = await Promise.all([
-          executeBatch(page, coreQueue, "core"),
-          executeBatch(pageVisual, visualQueue, "visual"),
+        const [statelessResults, editorResults] = await Promise.all([
+          runStateless(statelessQueue, statelessLimit),
+          executeBatch(pageVisual, editorQueue, "visual"),
         ]);
-        allExecutedSteps = [...coreResults, ...visualResults];
+        allExecutedSteps = [...statelessResults, ...editorResults];
       } finally {
         await pageVisual.close().catch(() => undefined);
       }
     } else {
-      allExecutedSteps = await executeBatch(page, coreQueue, "core");
+      allExecutedSteps = await runStateless(statelessQueue, statelessLimit);
     }
 
     // The final step's review leaves its annotation boxes in this page's DOM
