@@ -529,7 +529,7 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
         const probeEdit: Promise<string | undefined> = (async () => {
           if (!editProbePage) return undefined;
           await editProbePage.goto(new URL("edit.php?post_type=page", auth.adminUrl).toString(), { waitUntil: "commit", timeout: 15_000 }).catch(() => null);
-          await editProbePage.waitForSelector("#the-list tr", { state: "attached", timeout: 15_000 }).catch(() => undefined);
+          await editProbePage.waitForSelector("#the-list tr", { state: "attached", timeout: 8_000 }).catch(() => undefined);
           return editProbePage.evaluate(() => {
             const rows = document.querySelectorAll("#the-list tr");
             for (const row of Array.from(rows)) {
@@ -543,7 +543,7 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
         const probeHome: Promise<string | undefined> = (async () => {
           if (!homeProbePage) return undefined;
           await homeProbePage.goto(record.site_url, { waitUntil: "commit", timeout: 15_000 }).catch(() => null);
-          await homeProbePage.waitForSelector("#wpadminbar", { state: "attached", timeout: 15_000 }).catch(() => undefined);
+          await homeProbePage.waitForSelector("#wpadminbar", { state: "attached", timeout: 8_000 }).catch(() => undefined);
           return homeProbePage.evaluate(() => {
             const topBarEl = document.querySelector("#wp-admin-bar-elementor_edit a") as HTMLAnchorElement | null;
             if (topBarEl?.href && topBarEl.href.includes("action=elementor")) return topBarEl.href;
