@@ -647,6 +647,12 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
       // and guarantees no review races this capture.
       await clearVisualAnnotations(targetPage).catch(() => undefined);
       await restoreAdminPageAfterScreenshot(targetPage).catch(() => undefined);
+      // Capture-phase split (minimum-time goal): per-phase timings logged
+      // with the bundle so slow steps explain themselves.
+      const capSplit = { nav: 0, interact: 0, analyze: 0, annotate: 0, shot: 0 };
+      const logSplit = (why: string) => {
+        process.stdout.write(`[TIMING] step ${stepNum} (${planStep.title}) ${why}: nav=${capSplit.nav}ms interact=${capSplit.interact}ms analyze=${capSplit.analyze}ms annotate=${capSplit.annotate}ms shot=${capSplit.shot}ms\n`);
+      };
       try {
         let targetNavUrl: string;
         if (planStep.urlPath.includes("action=elementor") && discoveredElementorUrl) {
@@ -665,6 +671,7 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
         const isAlreadyOnSameUrl = currentUrl === targetNavUrl ||
           (currentUrl.includes("action=elementor") && targetNavUrl.includes("action=elementor"));
 
+        const tNav = Date.now();
         if (!isAlreadyOnSameUrl) {
           try {
             await targetPage.goto(targetNavUrl, { waitUntil: "domcontentloaded", timeout: 18_000 });
@@ -673,7 +680,9 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
           }
           await settlePage(targetPage);
         }
+        capSplit.nav = Date.now() - tNav;
 
+        const tInteract = Date.now();
         if (planStep.action === "hover" && planStep.targetSelector) {
           try {
             const targetCount = await targetPage.locator(planStep.targetSelector).count().catch(() => 0);
@@ -752,7 +761,9 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
             // non-fatal interactive enhancement
           }
         }
+        capSplit.interact = Date.now() - tInteract;
 
+        const tAnalyze = Date.now();
         let analysis: ScreenAnalysis;
         let pageState: PageInteractiveState;
         try {
@@ -763,6 +774,7 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
           analysis = await analyzeScreen(targetPage, origin);
           pageState = await extractWordPressPageState(targetPage);
         }
+        capSplit.analyze = Date.now() - tAnalyze;
         analysis.components.forEach((item) => components.add(item));
 
         const invalidReason = await pageHasInvalidEvidence(targetPage);
@@ -926,6 +938,7 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
         // Section-owned annotation: Figure 2 via section-2, 3.1 + live-site
         // button + Pages-row link via section-3. All other sections use the
         // generic annotator.
+        const tAnnotate = Date.now();
         const isDashboardOwned = isDashboardStep(planStep);
         const isEntryMethodAOwned = !isDashboardOwned && isEntryMethodA(planStep);
         const isArrivalElementorOwned = !isDashboardOwned && !isEntryMethodAOwned && isArrivalElementor(planStep);
@@ -991,6 +1004,7 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
         if (annotationResult.labels && annotationResult.labels.length > 0) {
           planStep.labels = annotationResult.labels;
         }
+        capSplit.annotate = Date.now() - tAnnotate;
 
         const piiMask = targetPage.locator([
           'input[type="password"]',
@@ -1033,6 +1047,7 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
           );
         }
 
+        const tShot = Date.now();
         let viewport: Buffer | null = null;
         if (isDashboardOwned) {
           viewport = await captureDashboardScreenshot(targetPage, [piiMask]);
@@ -1072,6 +1087,7 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
           }
         }
 
+        capSplit.shot = Date.now() - tShot;
         if (!viewport) {
           progress.skippedActions += 1;
           await recordFinding({
@@ -1083,6 +1099,7 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
           });
           process.stdout.write(`[${tabName.toUpperCase()} Step ${stepNum}/${planSteps.length}] ${planStep.title} -> Screenshot timed out\n`);
           await restoreAdminPageAfterScreenshot(targetPage).catch(() => undefined);
+          logSplit("excluded-shot-timeout");
           return {
             step: planStep,
             success: false,
@@ -1127,6 +1144,7 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
           pageTitle: await targetPage.title().catch(() => ""),
           currentUrl: targetPage.url(),
         };
+        logSplit("captured");
         return captured;
       } catch (stepErr) {
         await restoreAdminPageAfterScreenshot(targetPage).catch(() => undefined);
