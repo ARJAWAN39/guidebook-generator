@@ -355,6 +355,10 @@ export async function captureArrivalElementorScreenshot(page: Page, mask?: Locat
         timeout: 8000,
       });
     } catch {
+      // Drain delay: screenshot IPC timeouts happen when the renderer is
+      // pegged (concurrent video download on a thin pipe). Give it 5s to
+      // drain before the retry; costs nothing on the happy path.
+      await page.waitForTimeout(5000).catch(() => undefined);
       try {
         return await page.screenshot({ type: "png", fullPage: false, animations: "disabled", timeout: 6000 });
       } catch {
@@ -376,6 +380,10 @@ export async function captureEntryMethodAScreenshot(page: Page, mask?: Locator[]
       timeout: 8000,
     });
   } catch {
+    // Drain delay: screenshot IPC timeouts happen when the renderer is
+    // pegged (concurrent video download on a thin pipe). Give it 5s to
+    // drain before the retry; costs nothing on the happy path.
+    await page.waitForTimeout(5000).catch(() => undefined);
     try {
       return await page.screenshot({ type: "png", fullPage: false, animations: "disabled", timeout: 6000 });
     } catch {
@@ -552,6 +560,10 @@ export async function captureEntryMethodBScreenshot(page: Page, mask?: Locator[]
       timeout: 8000,
     });
   } catch {
+    // Drain delay: screenshot IPC timeouts happen when the renderer is
+    // pegged (concurrent video download on a thin pipe). Give it 5s to
+    // drain before the retry; costs nothing on the happy path.
+    await page.waitForTimeout(5000).catch(() => undefined);
     try {
       return await page.screenshot({ type: "png", fullPage: false, animations: "disabled", timeout: 6000 });
     } catch {

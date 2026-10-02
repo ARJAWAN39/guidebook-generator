@@ -1212,6 +1212,9 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
               timeout: 8000,
             });
           } catch {
+            // Drain delay before retry (see section-3-entry.ts): screenshot
+            // IPC timeouts strike when the renderer is pegged.
+            await targetPage.waitForTimeout(5000).catch(() => undefined);
             try {
               viewport = await targetPage.screenshot({
                 type: "png",
