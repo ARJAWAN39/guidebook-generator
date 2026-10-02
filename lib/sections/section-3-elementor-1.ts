@@ -82,35 +82,14 @@ function el1Step(
 
 export const buildEl1Steps = (startIndex: number): { steps: PlanStep[]; nextIndex: number } => {
   let i = startIndex;
+  // Interface overview only: top-bar Add, Preview toggle, live canvas.
+  // Panel tabs/search/grid live in section-3-elementor-10, responsive icons
+  // in section-3-elementor-11, history/publish in el8/el9.
   const steps = [
     el1Step("add", i++, "Top Bar — Add Element", "Look at the + button [Add Element] at the top-left. It inserts new content without scrolling the canvas.",
       "screenshot", undefined, ["header button[aria-label='Add Element']"], ["Add Element"], "Use it to start new content from the top bar."),
-    el1Step("history", i++, "Top Bar — History", "Look at the clock icon [History] in the top bar. It lists every edit action and saved revision for undo.",
-      "screenshot", undefined, ["header button[aria-label='History']"], ["History"], "Your safety net — any mistake can be undone here."),
-    el1Step("switcher", i++, "Top Bar — Document Switcher", "Look at the Home dropdown [Document Switcher] in the center of the top bar. It shows the open page and switches documents.",
-      "screenshot", undefined, ["header button"], ["Document Switcher"], "Confirm you are editing the intended page."),
-    el1Step("devices", i++, "Top Bar — Responsive Preview Icons", "Look at the Desktop, Tablet, and Mobile icons [Responsive Icons] beside the document switcher. They preview the page at each width.",
-      "screenshot", undefined, [
-        "header button[aria-label='Desktop']",
-        "header button[aria-label*='Tablet Portrait' i]",
-        "header button[aria-label*='Mobile Portrait' i]",
-      ], ["Desktop", "Tablet", "Mobile"], "Always check Mobile before publishing."),
     el1Step("preview", i++, "Top Bar — Preview Changes", "Look at the eye icon [Preview Changes] near the top-right. It opens the unsaved draft in a new tab.",
       "screenshot", undefined, ["header button[aria-label='Preview Changes']"], ["Preview Changes"], "Review before publishing."),
-    el1Step("publish", i++, "Top Bar — Publish Button", "Look at the green Publish button [Publish] at the top-right. It saves all edits live — never click it during this tour.",
-      "screenshot", undefined, ["header button"], ["Publish"], "Only click after desktop + mobile review."),
-    el1Step("tabs", i++, "Panel Tabs — Widgets, Components, Globals", "Click the Components tab [Panel Tabs] in the left panel to see prebuilt patterns, then return to Widgets.",
-      "click", ".elementor-component-tab",
-      [".elementor-component-tab", ".elementor-component-tab", ".elementor-component-tab"],
-      ["Widgets", "Components", "Globals"], "Widgets holds blocks; Components holds patterns; Globals holds site styles."),
-    el1Step("globals", i++, "Panel Tabs — Globals", "Click the Globals tab [Globals Tab] to see site-wide colors and fonts shared by every widget.",
-      "click", ".elementor-component-tab",
-      [".elementor-component-tab"], ["Globals"], "Rebrand once here instead of widget by widget."),
-    el1Step("search", i++, "Panel Search — Find Widgets", "Type Heading in the Search Widget box [Search Box], confirm the grid filters, then clear it.",
-      "click", "#elementor-panel-elements-search-input",
-      ["#elementor-panel-elements-search-input"], ["Search Box"], "Fastest way to find any widget by name."),
-    el1Step("grid", i++, "Widget Grid — Atomic Elements", "Look at the Atomic Elements grid [Widget Grid]: Div block, Flexbox, Tabs, Heading, Image, Paragraph, SVG, Button, YouTube, Divider, Video. Drag any tile onto the canvas.",
-      "screenshot", undefined, [".elementor-element-wrapper", "#elementor-panel-elements-wrapper"], ["Widget Grid"], "Every content block starts as a dragged tile."),
     el1Step("canvas", i++, "Visual Canvas", "Look at the live preview [Visual Canvas] filling the editor. Click any text or image to edit it in place.",
       "screenshot", undefined, ["#elementor-preview-iframe"], ["Visual Canvas"], "What you see here is exactly what visitors get."),
   ];
@@ -151,83 +130,24 @@ export async function waitForEl1Stable(page: Page): Promise<void> {
 }
 
 // ---------------------------------------------------------------------------
-// Annotation: one fixed box per step (+3 boxes for devices). Flat evaluate
+// Annotation: one fixed box + pointer arrow per step. Flat evaluate
 // only — nested named functions get __name-wrapped and throw in-browser.
 // ---------------------------------------------------------------------------
 
-/** Interactive setup per step (run before annotate). Stabilizes the editor,
- * then clicks tabs / types. */
+/** Interactive setup per step (run before annotate). Stabilizes the editor;
+ * overview steps need no further setup (panel tab/search setup moved with
+ * their steps to section-3-elementor-10). */
 export async function prepareEl1Step(page: Page, stepKey: string): Promise<void> {
   await waitForEl1Stable(page);
-  try {
-    if (stepKey === "tabs") {
-      await page.click(".elementor-component-tab:has-text('Components')");
-      await page.waitForTimeout(500);
-    } else if (stepKey === "globals") {
-      await page.click(".elementor-component-tab:has-text('Globals')");
-      await page.waitForTimeout(500);
-    } else if (stepKey === "search") {
-      await page.click(".elementor-component-tab:has-text('Widgets')");
-      await page.waitForTimeout(300);
-      await page.fill("#elementor-panel-elements-search-input", "Heading");
-      await page.waitForTimeout(500);
-    }
-  } catch (error) {
-    // Logged, not silent: annotation downstream records actual visibility.
-    const detail = error instanceof Error ? error.message : String(error);
-    process.stdout.write(`[section-3-elementor-1:prepare:${stepKey}] setup failed (${detail}), annotating current state\n`);
-  }
+  void stepKey;
 }
 
-/** Restore neutral state after capture (tabs back, search cleared).
- * Throws with section/step/label context when the grid is not back to a
- * verified visible state — restores are never silent. */
+/** Restore neutral state after capture. Overview steps leave no panel state
+ * behind (tab/search restores moved with their steps), so this is a no-op
+ * kept for the run-scan/CLI call contract. */
 export async function restoreEl1Step(page: Page, stepKey: string): Promise<void> {
-  const tag = `section-3-elementor-1:restore:${stepKey}`;
-  if (stepKey !== "tabs" && stepKey !== "globals" && stepKey !== "search") return;
-  try {
-    await page.click(".elementor-component-tab:has-text('Widgets')");
-    await page.waitForTimeout(400);
-    const widgetsActive = await page
-      .evaluate(() => {
-        const tabs = document.querySelectorAll(".elementor-component-tab");
-        for (let i = 0; i < tabs.length; i++) {
-          const h = tabs[i] as HTMLElement;
-          if ((h.innerText || "").trim() !== "Widgets") continue;
-          return h.className.indexOf("active") !== -1;
-        }
-        return false;
-      })
-      .catch(() => false);
-    if (!widgetsActive) {
-      throw new Error(`${tag}: Widgets tab did not activate after restore (Search Box)`);
-    }
-    if (stepKey === "search") {
-      await page.fill("#elementor-panel-elements-search-input", "");
-      await page.waitForTimeout(300);
-      const cleared = await page
-        .$eval("#elementor-panel-elements-search-input", (e) => (e as HTMLInputElement).value)
-        .catch(() => null);
-      if (cleared !== "") {
-        throw new Error(`${tag}: search box did not clear (Search Box)`);
-      }
-    }
-    const gridVisible = await page.evaluate(() => {
-      const tiles = document.querySelectorAll(".elementor-element-wrapper");
-      for (let i = 0; i < tiles.length; i++) {
-        const r = (tiles[i] as HTMLElement).getBoundingClientRect();
-        if (r.width > 0 && r.height > 0) return true;
-      }
-      return false;
-    }).catch(() => false);
-    if (!gridVisible) {
-      throw new Error(`${tag}: widget grid not visible after restore (Search Box)`);
-    }
-  } catch (error) {
-    if (error instanceof Error && error.message.startsWith("section-3-elementor-1:restore:")) throw error;
-    const detail = error instanceof Error ? error.message : String(error);
-    throw new Error(`${tag}: restore failed (${detail})`);
-  }
+  void page;
+  void stepKey;
 }
 
 export interface El1AnnotationResult {
@@ -239,31 +159,7 @@ export interface El1AnnotationResult {
  * use Playwright :has-text) plus optional visible-text match per selector. */
 const EL1_TARGETS: Record<string, { selectors: string[]; texts: Array<string | null>; labels: string[]; nonEmptyText?: boolean }> = {
   add: { selectors: ["header button[aria-label='Add Element']"], texts: [null], labels: ["Add Element"] },
-  history: { selectors: ["header button[aria-label='History']"], texts: [null], labels: ["History"] },
-  switcher: { selectors: ["header button"], texts: [null], labels: ["Document Switcher"], nonEmptyText: true },
-  devices: {
-    selectors: [
-      "header button[aria-label='Desktop']",
-      "header button[aria-label*='Tablet Portrait' i]",
-      "header button[aria-label*='Mobile Portrait' i]",
-    ],
-    texts: [null, null, null],
-    labels: ["Desktop", "Tablet", "Mobile"],
-  },
   preview: { selectors: ["header button[aria-label='Preview Changes']"], texts: [null], labels: ["Preview Changes"] },
-  publish: { selectors: ["header button"], texts: ["Publish"], labels: ["Publish"] },
-  tabs: {
-    selectors: [".elementor-component-tab", ".elementor-component-tab", ".elementor-component-tab"],
-    texts: ["Widgets", "Components", "Globals"],
-    labels: ["Widgets", "Components", "Globals"],
-  },
-  globals: { selectors: [".elementor-component-tab"], texts: ["Globals"], labels: ["Globals"] },
-  search: { selectors: ["#elementor-panel-elements-search-input"], texts: [null], labels: ["Search Box"] },
-  grid: {
-    selectors: [".elementor-element-wrapper", "#elementor-panel-elements-wrapper"],
-    texts: ["Heading", null],
-    labels: ["Widget Grid"],
-  },
   canvas: { selectors: ["#elementor-preview-iframe"], texts: [null], labels: ["Visual Canvas"] },
 };
 
@@ -518,7 +414,7 @@ export function renderEditorOverview(args: El1RenderArgs): string {
   const byId = new Map(steps.map((s) => [s.step.id, s]));
   let md = `## 4. Elementor Editor Overview\n\n`;
   md += `You are inside Elementor on ${domain}. This tour names every control: top bar, left panel, and canvas.\n\n`;
-  const keys = ["add", "history", "switcher", "devices", "preview", "publish", "tabs", "globals", "search", "grid", "canvas"];
+  const keys = ["add", "preview", "canvas"];
   for (let i = 0; i < keys.length; i++) {
     const step = byId.get(`el1-${keys[i]}`);
     const label = step?.step.labels?.join(" + ") || keys[i];
@@ -556,15 +452,7 @@ export const el1Section: SectionModule = {
 
 const EL1_STEP_KEYS = [
   "add",
-  "history",
-  "switcher",
-  "devices",
   "preview",
-  "publish",
-  "tabs",
-  "globals",
-  "search",
-  "grid",
   "canvas",
 ];
 

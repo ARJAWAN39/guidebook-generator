@@ -10,6 +10,8 @@ import { el6Section } from "./section-3-elementor-6";
 import { el7Section } from "./section-3-elementor-7";
 import { el8Section } from "./section-3-elementor-8";
 import { el9Section } from "./section-3-elementor-9";
+import { el10Section } from "./section-3-elementor-10";
+import { el11Section } from "./section-3-elementor-11";
 import type { SectionModule } from "./types";
 import { elementorTasksExtra } from "./types";
 import type { PlanStep } from "../ai/planner";
@@ -31,6 +33,8 @@ const EXTRA_SECTIONS: SectionModule[] = [
   el7Section,
   el8Section,
   el9Section,
+  el10Section,
+  el11Section,
 ];
 
 export const SECTION_REGISTRY: SectionModule[] = [

@@ -18,7 +18,7 @@ function identityHaystack(step: PlanStep): string {
 export function isEl9Step(step: PlanStep): boolean {
   if (step.id.startsWith("el9-")) return true;
   const h = identityHaystack(step);
-  if (/wp-login|visit site|view site|live public website|edit\.php|upload\.php|nav-menus|editor overview|el1-|el2-|el3-|el4-|el5-|el6-|el7-|el8-/i.test(h)) return false;
+  if (/wp-login|visit site|view site|live public website|edit\.php|upload\.php|nav-menus|editor overview|el1-|el2-|el3-|el4-|el5-|el6-|el7-|el8-|el10-|el11-/i.test(h)) return false;
   return /revision|history|undo|actions tab/i.test(`${step.title} ${step.sectionTitle}`);
 }
 

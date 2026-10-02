@@ -10,6 +10,8 @@ import { section2, renderControlRoomSection } from "../sections/section-2";
 import { renderWelcomeSection } from "../sections/section-1";
 import { findArrivalElementorExecutedStep, isEntryMethodB, renderArrivalElementor, renderEntryMethodA, renderEntryMethodB } from "../sections/section-3-entry";
 import { isEl1Step, renderEditorOverview } from "../sections/section-3-elementor-1";
+import { isEl10Step, renderWidgetsPanel } from "../sections/section-3-elementor-10";
+import { isEl11Step, renderResponsiveSwitcher } from "../sections/section-3-elementor-11";
 import { isEl2Step, renderNavigatorSection } from "../sections/section-3-elementor-2";
 import { isEl3Step, renderInlineTextSection } from "../sections/section-3-elementor-3";
 import { isEl4Step, renderChangeImagesSection } from "../sections/section-3-elementor-4";
@@ -497,6 +499,14 @@ function synthesizeBeginnerGuidebook(
     ? guideSteps.filter((s) => !assignedStepIds.has(s.step.id) && isEl1Step(s.step))
     : [];
   el1Claimed.forEach((s) => assignedStepIds.add(s.step.id));
+  const el10Claimed = scopeForTakes === "elementor-widgets"
+    ? guideSteps.filter((s) => !assignedStepIds.has(s.step.id) && isEl10Step(s.step))
+    : [];
+  el10Claimed.forEach((s) => assignedStepIds.add(s.step.id));
+  const el11Claimed = scopeForTakes === "elementor-responsive"
+    ? guideSteps.filter((s) => !assignedStepIds.has(s.step.id) && isEl11Step(s.step))
+    : [];
+  el11Claimed.forEach((s) => assignedStepIds.add(s.step.id));
   // In tasks scope, claim section-owned steps up front so no generic
   // take below can steal them (a stolen step renders as "Screenshot missing"
   // with zero findings — e.g. stepElementorNavigator claimed el2 steps via
@@ -516,10 +526,10 @@ function synthesizeBeginnerGuidebook(
   const stepPages = takeStep(/edit\.php\?post_type=page|all pages|pages list|pages directory|manage pages|pages management/i, /edit with elementor row|row shortcut|live public website/i);
   const stepPageEditor = takeStep(/post-new\.php\?post_type=page|page editor|page document|edit page/i);
   const stepElementorAnatomy = takeStep(/elementor.*canvas|elementor.*anatomy|elementor.*workspace|full visual workspace/i);
-  const stepElementorWidgets = takeStep(/widget library|element.*search|elements search/i);
+  const stepElementorWidgets = takeStep(/widget library|element.*search|elements search|panel tabs|widget grid/i);
   const stepElementorInspector = takeStep(/elementor.*inspector|content.*style.*advanced|widget inspector/i);
   const stepElementorNavigator = takeStep(/elementor.*navigator|structure.*tree|section navigator|structure & section/i);
-  const stepElementorResponsive = takeStep(/elementor.*responsive|mobile.*breakpoint|responsive mode/i);
+  const stepElementorResponsive = takeStep(/elementor.*responsive|mobile.*breakpoint|responsive mode|responsive preview/i);
   const stepElementorTemplates = takeStep(/theme builder|global templates|elementor_library/i);
   const stepPosts = takeStep(/edit\.php($|\?)|posts|articles|news/i, /edit with elementor row|row shortcut|live public website|post_type=page/i);
   const stepProducts = takeStep(/post_type=product|woocommerce product/i);
@@ -592,14 +602,14 @@ function synthesizeBeginnerGuidebook(
   if (tocScope === "entry") {
     md += `- [3.1 Entry Method A: From the Live Website](#3-elementor-entry)\n`;
     md += `- [3.2 Entry Method B: From WordPress Backend](#3-entry-method-b)\n`;
-  } else if (tocScope !== "elementor1") {
+  } else if (tocScope !== "elementor1" && tocScope !== "elementor-widgets" && tocScope !== "elementor-responsive") {
     md += `- [1. Welcome, Purpose & The "DO NOT TOUCH" Red List Matrix](#1-welcome)\n`;
   } else {
     md += `- [4. Elementor Editor Overview](#4-elementor-editor-overview)\n`;
   }
   // Section-by-section mode: TOC lists only built sections; the rest stays
   // commented out until each section is built and verified in turn.
-  if (tocScope !== "welcome" && tocScope !== "entry") {
+  if (tocScope !== "welcome" && tocScope !== "entry" && tocScope !== "elementor-widgets" && tocScope !== "elementor-responsive") {
     md += `- [2. System Access & WordPress Control Room](#2-access)\n`;
   }
   if (tocScope === "section3") {
@@ -610,6 +620,12 @@ function synthesizeBeginnerGuidebook(
   }
   if (tocScope === "elementor1") {
     md += `- [4. Elementor Editor Overview](#4-elementor-editor-overview)\n`;
+  }
+  if (tocScope === "elementor-widgets") {
+    md += `- [Widget Panel (Left Sidebar)](#widget-panel-left-sidebar)\n`;
+  }
+  if (tocScope === "elementor-responsive") {
+    md += `- [Responsive Mode Switcher](#responsive-mode-switcher)\n`;
   }
   if (tocScope === "elementor-tasks") {
     md += `\n**Elementor Editing Tasks**\n\n`;
@@ -662,6 +678,48 @@ function synthesizeBeginnerGuidebook(
       archetype: blueprint.archetype,
       sections: [
         { title: "4. Elementor Editor Overview", stepsCount: el1Claimed.filter((s) => s.screenshotUrl || s.fullPageScreenshotUrl).length },
+      ],
+    };
+  }
+
+  // Widget-panel-only mode: render the panel tour, nothing else.
+  if (guidebookSectionScope() === "elementor-widgets") {
+    md += renderWidgetsPanel({
+      domain,
+      steps: el10Claimed,
+      renderScreenshot,
+      missingNote: MISSING_SCREENSHOT_NOTE,
+    });
+    return {
+      title: `Website Operations Handbook for ${domain} — Widget Panel`,
+      summary: `Widget panel only: tabs, Globals, search, grid for ${domain}.`,
+      markdown: sanitizeGuidebookMarkdown(md),
+      stepsCount: guideSteps.length,
+      readTimeMinutes: Math.max(5, Math.ceil(md.split(/\s+/).length / 200)),
+      archetype: blueprint.archetype,
+      sections: [
+        { title: "Widget Panel (Left Sidebar)", stepsCount: el10Claimed.filter((s) => s.screenshotUrl || s.fullPageScreenshotUrl).length },
+      ],
+    };
+  }
+
+  // Responsive-only mode: render the switcher tour, nothing else.
+  if (guidebookSectionScope() === "elementor-responsive") {
+    md += renderResponsiveSwitcher({
+      domain,
+      steps: el11Claimed,
+      renderScreenshot,
+      missingNote: MISSING_SCREENSHOT_NOTE,
+    });
+    return {
+      title: `Website Operations Handbook for ${domain} — Responsive Switcher`,
+      summary: `Responsive switcher only: device preview icons for ${domain}.`,
+      markdown: sanitizeGuidebookMarkdown(md),
+      stepsCount: guideSteps.length,
+      readTimeMinutes: Math.max(5, Math.ceil(md.split(/\s+/).length / 200)),
+      archetype: blueprint.archetype,
+      sections: [
+        { title: "Responsive Mode Switcher", stepsCount: el11Claimed.filter((s) => s.screenshotUrl || s.fullPageScreenshotUrl).length },
       ],
     };
   }
@@ -1171,10 +1229,10 @@ export function synthesizeWithBlueprint(
   const stepPagesList = findStep(/edit\.php\?post_type=page|pages directory|pages list/i);
   const stepPageEditor = findStep(/post-new\.php\?post_type=page|page document|page editor/i);
   const stepElementorAnatomy = findStep(/full visual workspace|canvas anatomy|elementor visual|elementor workspace/i);
-  const stepElementorWidgets = findStep(/widget library|elements search|search widgets/i);
+  const stepElementorWidgets = findStep(/widget library|elements search|search widgets|panel tabs|widget grid/i);
   const stepElementorInspector = findStep(/content, style & advanced inspector|widget inspector|content tab/i);
   const stepElementorNavigator = findStep(/structure & section navigator|section hierarchy|structure tree|navigator/i);
-  const stepElementorResponsive = findStep(/responsive mode & safe publishing|responsive breakpoint|mobile verification|responsive mode switcher/i);
+  const stepElementorResponsive = findStep(/responsive mode & safe publishing|responsive breakpoint|mobile verification|responsive mode switcher|responsive preview/i);
   const stepElementorTemplates = findStep(/elementor_library|theme builder|global templates/i);
   const stepPosts = findStep(/edit\.php$|news|articles/i);
   const stepMenus = findStep(/nav-menus\.php|navigation menus/i);

@@ -16,6 +16,8 @@ import { buildEl6Steps } from "../sections/section-3-elementor-6";
 import { buildEl7Steps } from "../sections/section-3-elementor-7";
 import { buildEl8Steps } from "../sections/section-3-elementor-8";
 import { buildEl9Steps } from "../sections/section-3-elementor-9";
+import { buildEl10Steps } from "../sections/section-3-elementor-10";
+import { buildEl11Steps } from "../sections/section-3-elementor-11";
 export { pinDashboardHighlights };
 
 export interface PlanStep {
@@ -63,14 +65,16 @@ export interface SiteDiscoveryContext {
   elementorUrl?: string;
 }
 
-export type GuidebookSectionScope = "welcome" | "section2" | "section3" | "elementor1" | "elementor-tasks" | "entry" | "all";
+export type GuidebookSectionScope = "welcome" | "section2" | "section3" | "elementor1" | "elementor-widgets" | "elementor-responsive" | "elementor-tasks" | "entry" | "all";
 
 /**
  * Section-by-section build mode:
  * - welcome: Section 1 only (no capture).
  * - section2: Sections 1 + 2 (login + dashboard capture only).
  * - section3: Sections 1–3.2 + editor overview.
- * - elementor1: Section 4 Editor Overview only (11 el1 steps).
+ * - elementor1: Section 4 Editor Overview only (overview steps).
+ * - elementor-widgets: Widget Panel steps only (panel tabs, Globals, search, grid).
+ * - elementor-responsive: Responsive switcher step only (devices).
  * - elementor-tasks: editing tasks only (el2–el9, navigator through history).
  * - entry: section-3-entry.ts only (visit-site, live button, pages row).
  * - all: full guidebook.
@@ -80,6 +84,8 @@ export function guidebookSectionScope(): GuidebookSectionScope {
   if (v === "section2") return "section2";
   if (v === "section3") return "section3";
   if (v === "elementor1") return "elementor1";
+  if (v === "elementor-widgets") return "elementor-widgets";
+  if (v === "elementor-responsive") return "elementor-responsive";
   if (v === "elementor-tasks") return "elementor-tasks";
   if (v === "entry") return "entry";
   return v === "welcome" ? "welcome" : "all";
@@ -936,7 +942,7 @@ export function generateDeterministicPlan(
   }
 
   if (guidebookSectionScope() === "elementor1") {
-    // Editor overview only: the 12 el1 steps, pointed at this site's editor.
+    // Editor overview only: the el1 steps, pointed at this site's editor.
     const el1 = buildEl1Steps(1);
     const editorUrl = context.elementorUrl || undefined;
     for (const st of el1.steps) {
@@ -956,6 +962,58 @@ export function generateDeterministicPlan(
           title: "4. Elementor Editor Overview",
           description: "Tour of the Elementor editor: top bar, panel, canvas.",
           steps: el1.steps,
+        },
+      ],
+    };
+  }
+
+  if (guidebookSectionScope() === "elementor-widgets") {
+    // Widget panel only: tabs, Globals, search, grid — pointed at this site's editor.
+    const el10 = buildEl10Steps(1);
+    const editorUrlW = context.elementorUrl || undefined;
+    for (const st of el10.steps) {
+      if (editorUrlW) st.urlPath = editorUrlW;
+    }
+    el10.steps.forEach((st, i) => {
+      st.stepNumber = i + 1;
+      st.figureCaption = st.figureCaption.replace(/^Figure\s+\d+/, `Figure ${i + 1}`);
+    });
+    return {
+      prompt,
+      guideTitle: `${context.siteTitle || "WordPress"} Website User Guide`,
+      summary: "Widget panel only: panel tabs, Globals, search, grid.",
+      targetAudience: "Client content managers",
+      sections: [
+        {
+          title: "Widget Panel (Left Sidebar)",
+          description: "Tour of the left Elements panel: tabs, Globals, search, grid.",
+          steps: el10.steps,
+        },
+      ],
+    };
+  }
+
+  if (guidebookSectionScope() === "elementor-responsive") {
+    // Responsive switcher only: devices — pointed at this site's editor.
+    const el11 = buildEl11Steps(1);
+    const editorUrlR = context.elementorUrl || undefined;
+    for (const st of el11.steps) {
+      if (editorUrlR) st.urlPath = editorUrlR;
+    }
+    el11.steps.forEach((st, i) => {
+      st.stepNumber = i + 1;
+      st.figureCaption = st.figureCaption.replace(/^Figure\s+\d+/, `Figure ${i + 1}`);
+    });
+    return {
+      prompt,
+      guideTitle: `${context.siteTitle || "WordPress"} Website User Guide`,
+      summary: "Responsive switcher only: Desktop, Tablet, Mobile preview icons.",
+      targetAudience: "Client content managers",
+      sections: [
+        {
+          title: "Responsive Mode Switcher",
+          description: "Top-bar device preview icons.",
+          steps: el11.steps,
         },
       ],
     };

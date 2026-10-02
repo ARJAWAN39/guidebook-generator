@@ -2,8 +2,8 @@ import { describe, it, expect, vi } from "vitest";
 import type { Page } from "playwright";
 import { readFileSync } from "node:fs";
 import { section2, buildDashboardStep } from "./section-2";
-import { restoreEl1Step } from "./section-3-elementor-1";
 import { prepareEl2Step, restoreEl2Step } from "./section-3-elementor-2";
+import { restoreEl10Step } from "./section-3-elementor-10";
 import {
   frontendEntrySection,
   frontendEntryMatchers,
@@ -179,7 +179,7 @@ describe("section registry", () => {
         "Live Public Website — Edit with Elementor Button",
         "All Pages — Edit with Elementor Row Shortcut",
       ]);
-      expect(titles).toHaveLength(16);
+      expect(titles).toHaveLength(8);
       expect(titles[5]).toBe("Top Bar — Add Element");
       const book = await synthesizeGuidebook(plan, [], ctx);
       expect(book.markdown).toContain("### 3.1 Entry Method A");
@@ -245,7 +245,7 @@ describe("section registry", () => {
     expect(duplicateGroups).toEqual([]);
   });
 
-  it("elementor1 scope plans 11 el1 steps and renders Section 4 only", async () => {
+  it("elementor1 scope plans 3 el1 steps and renders Section 4 only", async () => {
     const prev = process.env.GUIDEBOOK_SECTION_SCOPE;
     process.env.GUIDEBOOK_SECTION_SCOPE = "elementor1";
     try {
@@ -259,12 +259,79 @@ describe("section registry", () => {
       };
       const plan = generateDeterministicPlan("test", ctx);
       const steps = plan.sections.flatMap((s) => s.steps);
-      expect(steps).toHaveLength(11);
+      expect(steps).toHaveLength(3);
+      expect(steps.map((s) => s.id)).toEqual(["el1-add", "el1-preview", "el1-canvas"]);
       expect(steps[0].title).toBe("Top Bar — Add Element");
       const book = await synthesizeGuidebook(plan, [], ctx);
       expect(book.markdown).toContain("## 4. Elementor Editor Overview");
       expect(book.markdown).not.toContain("## 1. Welcome");
       expect(book.markdown).not.toContain("## 2. System Access");
+      expect(book.sections).toHaveLength(1);
+    } finally {
+      if (prev === undefined) delete process.env.GUIDEBOOK_SECTION_SCOPE;
+      else process.env.GUIDEBOOK_SECTION_SCOPE = prev;
+    }
+  });
+
+  it("elementor-widgets scope plans 4 el10 steps and renders panel only", async () => {
+    const prev = process.env.GUIDEBOOK_SECTION_SCOPE;
+    process.env.GUIDEBOOK_SECTION_SCOPE = "elementor-widgets";
+    try {
+      expect(guidebookSectionScope()).toBe("elementor-widgets");
+      const ctx = {
+        siteUrl: "https://scope10.test/wp-admin",
+        adminUrl: "https://scope10.test/wp-admin/",
+        adminMenus: [],
+        detectedComponents: ["elementor"],
+        postTypes: [],
+      };
+      const plan = generateDeterministicPlan("test", ctx);
+      const steps = plan.sections.flatMap((s) => s.steps);
+      expect(steps.map((s) => s.id)).toEqual(["el10-tabs", "el10-globals", "el10-search", "el10-grid"]);
+      const withEvidence = steps.map((st, i) => ({
+        step: st,
+        success: true,
+        screenshotUrl: `https://img/w${i}.png`,
+        pageTitle: st.title,
+        currentUrl: st.urlPath,
+        evidence: { buttons: ["B"], headings: ["H"], tableRows: [] as string[], tabs: [] as string[] },
+      }));
+      const book = await synthesizeGuidebook(plan, withEvidence, ctx);
+      expect(book.markdown).toContain("Widget Panel (Left Sidebar)");
+      expect(book.markdown).not.toContain("## 1. Welcome");
+      expect(book.sections).toHaveLength(1);
+    } finally {
+      if (prev === undefined) delete process.env.GUIDEBOOK_SECTION_SCOPE;
+      else process.env.GUIDEBOOK_SECTION_SCOPE = prev;
+    }
+  });
+
+  it("elementor-responsive scope plans 1 el11 step and renders switcher only", async () => {
+    const prev = process.env.GUIDEBOOK_SECTION_SCOPE;
+    process.env.GUIDEBOOK_SECTION_SCOPE = "elementor-responsive";
+    try {
+      expect(guidebookSectionScope()).toBe("elementor-responsive");
+      const ctx = {
+        siteUrl: "https://scope11.test/wp-admin",
+        adminUrl: "https://scope11.test/wp-admin/",
+        adminMenus: [],
+        detectedComponents: ["elementor"],
+        postTypes: [],
+      };
+      const plan = generateDeterministicPlan("test", ctx);
+      const steps = plan.sections.flatMap((s) => s.steps);
+      expect(steps.map((s) => s.id)).toEqual(["el11-devices"]);
+      const withEvidence = steps.map((st, i) => ({
+        step: st,
+        success: true,
+        screenshotUrl: `https://img/r${i}.png`,
+        pageTitle: st.title,
+        currentUrl: st.urlPath,
+        evidence: { buttons: ["B"], headings: ["H"], tableRows: [] as string[], tabs: [] as string[] },
+      }));
+      const book = await synthesizeGuidebook(plan, withEvidence, ctx);
+      expect(book.markdown).toContain("Responsive Mode Switcher");
+      expect(book.markdown).not.toContain("## 1. Welcome");
       expect(book.sections).toHaveLength(1);
     } finally {
       if (prev === undefined) delete process.env.GUIDEBOOK_SECTION_SCOPE;
@@ -368,6 +435,8 @@ describe("section registry", () => {
       const reloaded = await import("./registry");
       expect(reloaded.SECTION_REGISTRY.map((m) => m.id)).toContain("section-3-elementor-9");
       expect(reloaded.SECTION_REGISTRY.map((m) => m.id)).toContain("section-3-elementor-2");
+      expect(reloaded.SECTION_REGISTRY.map((m) => m.id)).toContain("section-3-elementor-10");
+      expect(reloaded.SECTION_REGISTRY.map((m) => m.id)).toContain("section-3-elementor-11");
       vi.resetModules();
     } finally {
       if (prev === undefined) delete process.env.GUIDEBOOK_SECTION_SCOPE;
@@ -473,7 +542,7 @@ describe("section registry", () => {
     }
   });
 
-  it("el1 search restore verifies the Widgets tab and throws with context", async () => {
+  it("el10 search restore verifies the Widgets tab and throws with context", async () => {
     const activeWidgetsPage = {
       click: async () => undefined,
       waitForTimeout: async () => undefined,
@@ -481,7 +550,7 @@ describe("section registry", () => {
       $eval: async () => "",
       evaluate: async () => true,
     } as unknown as Page;
-    await expect(restoreEl1Step(activeWidgetsPage, "search")).resolves.toBeUndefined();
+    await expect(restoreEl10Step(activeWidgetsPage, "search")).resolves.toBeUndefined();
     const stuckPage = {
       click: async () => undefined,
       waitForTimeout: async () => undefined,
@@ -489,8 +558,8 @@ describe("section registry", () => {
       $eval: async () => "",
       evaluate: async () => false,
     } as unknown as Page;
-    await expect(restoreEl1Step(stuckPage, "search")).rejects.toThrow(
-      "section-3-elementor-1:restore:search",
+    await expect(restoreEl10Step(stuckPage, "search")).rejects.toThrow(
+      "section-3-elementor-10:restore:search",
     );
   });
 
@@ -537,7 +606,7 @@ describe("section registry", () => {
   });
 
   it("section restores never swallow errors silently", () => {
-    for (const file of ["section-3-elementor-1.ts", "section-3-elementor-2.ts"]) {
+    for (const file of ["section-3-elementor-10.ts", "section-3-elementor-2.ts"]) {
       const src = readFileSync(new URL(`./${file}`, import.meta.url), "utf-8");
       const restoreBody = src.slice(src.indexOf("export async function restoreEl"));
       const restoreEnd = restoreBody.indexOf("\nexport ");

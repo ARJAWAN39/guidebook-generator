@@ -97,6 +97,20 @@ import {
   restoreEl9Step,
 } from "../sections/section-3-elementor-9";
 import {
+  annotateEl10Step,
+  captureEl10Screenshot,
+  isEl10Step,
+  prepareEl10Step,
+  restoreEl10Step,
+} from "../sections/section-3-elementor-10";
+import {
+  annotateEl11Step,
+  captureEl11Screenshot,
+  isEl11Step,
+  prepareEl11Step,
+  restoreEl11Step,
+} from "../sections/section-3-elementor-11";
+import {
   annotateArrivalElementor,
   annotateEntryMethodA,
   annotateEntryMethodB,
@@ -142,6 +156,8 @@ const TASK_OWNERS: SectionTaskOwner[] = [
   { prefix: "el7-", owns: isEl7Step, prepare: prepareEl7Step, annotate: annotateEl7Step, capture: captureEl7Screenshot, restore: restoreEl7Step },
   { prefix: "el8-", owns: isEl8Step, prepare: prepareEl8Step, annotate: annotateEl8Step, capture: captureEl8Screenshot, restore: restoreEl8Step },
   { prefix: "el9-", owns: isEl9Step, prepare: prepareEl9Step, annotate: annotateEl9Step, capture: captureEl9Screenshot, restore: restoreEl9Step },
+  { prefix: "el10-", owns: isEl10Step, prepare: prepareEl10Step, annotate: annotateEl10Step, capture: captureEl10Screenshot, restore: restoreEl10Step },
+  { prefix: "el11-", owns: isEl11Step, prepare: prepareEl11Step, annotate: annotateEl11Step, capture: captureEl11Screenshot, restore: restoreEl11Step },
 ];
 
 function taskOwnerFor(step: PlanStep): { owner: SectionTaskOwner; key: string } | null {
