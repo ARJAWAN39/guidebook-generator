@@ -405,6 +405,30 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
     const auth = await timed("auth", () => authenticateWordPress(target, credentials, pinnedAddress));
     await updateScan(scanId, { title: auth.title, stage: "discovering" });
 
+    // 0. Origin warmup (NOT a cache: nothing stored, nothing skipped — just
+    // live requests so PHP/opcache and the page cache serve warm hits for
+    // the heavy navigations below). Parallel, capped, best-effort: on warm
+    // days it costs ~3s, on cold days it saves ~60s of 12s+ TTFBs.
+    await timed("warmup", async () => {
+      try {
+        const jarCookies = ((auth.storageState as { cookies?: Array<{ name: string; value: string; domain?: string }> }).cookies || [])
+          .filter((c) => c.domain && target.hostname.endsWith(c.domain.replace(/^\./, "")))
+          .map((c) => `${c.name}=${c.value}`)
+          .join("; ");
+        const warmPaths = ["/", "/wp-login.php", "/wp-admin/index.php", "/wp-admin/edit.php?post_type=page"];
+        await Promise.all(warmPaths.map((warmPath) =>
+          fetch(new URL(warmPath, target.origin).toString(), {
+            headers: jarCookies ? { Cookie: jarCookies } : {},
+            signal: AbortSignal.timeout(15_000),
+          })
+            .then((res) => res.arrayBuffer().then(() => res).catch(() => res))
+            .catch(() => null),
+        ));
+      } catch {
+        // best-effort only: the scan proceeds cold if warmup fails
+      }
+    });
+
     // 2. Discover WordPress Components & Post Types via REST API & DOM
     const apiDiscovery = await timed("discovery-api", () => discoverWordPressApi(auth.siteBaseUrl));
     apiDiscovery.components.forEach((c) => components.add(c));
