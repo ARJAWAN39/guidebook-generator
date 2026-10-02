@@ -360,6 +360,25 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
   const startedAt = Date.now();
   let deleteSecretAtEnd = false;
 
+  // Scan profiler (minimum-time goal, perfect output): every major stage is
+  // timed to stdout plus one info finding with the full table, so the next
+  // live scan tells us exactly where wall time goes. No behavior change.
+  const stageTimings: Array<{ stage: string; ms: number }> = [];
+  const mark = (stage: string, t0: number): number => {
+    const ms = Date.now() - t0;
+    stageTimings.push({ stage, ms });
+    process.stdout.write(`[TIMING] ${stage}: ${ms}ms\n`);
+    return ms;
+  };
+  const timed = async <T>(stage: string, fn: () => Promise<T>): Promise<T> => {
+    const t0 = Date.now();
+    try {
+      return await fn();
+    } finally {
+      mark(stage, t0);
+    }
+  };
+
   const checkControl = async () => {
     if (await isCancellationRequested(scanId)) throw new CancelledError("Scan cancelled by user");
     if (Date.now() - startedAt > limits.maxDurationMinutes * 60_000) {
@@ -383,11 +402,11 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
     const target = resolvedTarget.url;
     const pinnedAddress = resolvedTarget.addresses[0];
 
-    const auth = await authenticateWordPress(target, credentials, pinnedAddress);
+    const auth = await timed("auth", () => authenticateWordPress(target, credentials, pinnedAddress));
     await updateScan(scanId, { title: auth.title, stage: "discovering" });
 
     // 2. Discover WordPress Components & Post Types via REST API & DOM
-    const apiDiscovery = await discoverWordPressApi(auth.siteBaseUrl);
+    const apiDiscovery = await timed("discovery-api", () => discoverWordPressApi(auth.siteBaseUrl));
     apiDiscovery.components.forEach((c) => components.add(c));
     const postTypes = (apiDiscovery.postTypes || []).map((pt) => pt.slug);
 
@@ -446,6 +465,7 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
     });
 
     // 3. Extract Admin Menu Tree from WordPress
+    const tDiscoveryDom = Date.now();
     try {
       await page.goto(auth.adminUrl, { waitUntil: "domcontentloaded", timeout: 60_000 });
     } catch {
@@ -473,8 +493,10 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
       });
       return menuItems;
     });
+    mark("discovery-dom", tDiscoveryDom);
 
     let discoveredElementorUrl: string | undefined;
+    const tDiscoveryEl = Date.now();
     try {
       // 1. Fast-path: Check WordPress REST API pages first (takes ~150ms)
       if (apiDiscovery.postTypes) {
@@ -518,6 +540,7 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
     } catch {
       // non-fatal
     }
+    mark("discovery-elementor-url", tDiscoveryEl);
 
     const siteContext: SiteDiscoveryContext = {
       siteUrl: record.site_url,
@@ -531,7 +554,7 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
 
     // 4. Deterministic Workflow Execution Pipeline
     const designerPrompt = record.prompt || "Explore WordPress admin and document key sections";
-    const automationPlan = await generateAutomationPlan(designerPrompt, siteContext);
+    const automationPlan = await timed("planning", () => generateAutomationPlan(designerPrompt, siteContext));
     await updateScan(scanId, { stage: "planning", detectedComponents: [...components], automationPlan });
     await checkControl();
 
@@ -1315,8 +1338,12 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
           continue;
         }
         // Browser work for this step overlaps the previous step's AI review.
+        const tCap = Date.now();
         const outcome = await captureStepEvidence(targetPage, item.step, item.stepNum, tabName);
+        const capMs = Date.now() - tCap;
+        const tRev = Date.now();
         await settlePendingReview();
+        process.stdout.write(`[TIMING] step ${item.stepNum} (${item.step.title}): capture=${capMs}ms review-settle=${Date.now() - tRev}ms\n`);
         if (outcome === null) {
           await settleCurrentItem(item);
           continue;
@@ -1341,6 +1368,7 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
     }
 
     let allExecutedSteps: ExecutedStep[] = [];
+    const tCaptureAll = Date.now();
     if (visualQueue.length > 0) {
       const pageVisual = await context.newPage();
       pageVisual.setDefaultTimeout(25_000);
@@ -1384,6 +1412,7 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
     // (cleanup now happens at the next capture's start). Clear them so the
     // inventory/links extraction below reads clean DOM.
     await clearVisualAnnotations(page).catch(() => undefined);
+    mark("capture-all", tCaptureAll);
 
     // Sort steps back into deterministic plan order
     const stepOrderMap = new Map(planSteps.map((s, idx) => [s.title, idx]));
@@ -1412,6 +1441,7 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
     // 5. Extract structured evidence before the AI builds its site model.
     const collectedInventory: InventoryEvidence[] = [];
     const collectedPublicSignals: PublicPageSignal[] = [];
+    const tExtract = Date.now();
 
     try {
       const inventory = await extractInventory(page);
@@ -1441,10 +1471,11 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
     } catch {
       // Non-critical. Screenshot evidence is still usable.
     }
+    mark("extract", tExtract);
 
-    const productTarget = collectedInventory.find(isProductInventoryItem);
-    if (productTarget?.publicUrl) {
-      const signal = await inspectPublicPageSignal(page, productTarget.publicUrl);
+    const productUrl = collectedInventory.find(isProductInventoryItem)?.publicUrl;
+    if (productUrl) {
+      const signal = await timed("public-signal", () => inspectPublicPageSignal(page, productUrl));
       if (signal) collectedPublicSignals.push(signal);
     }
 
@@ -1452,10 +1483,10 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
     let representativeSteps: ExecutedStep[] = executedSteps;
 
     try {
-      const res = await generateSystemUnderstanding(siteContext, executedSteps, {
+      const res = await timed("understanding", () => generateSystemUnderstanding(siteContext, executedSteps, {
         inventory: collectedInventory,
         publicPageSignals: collectedPublicSignals,
-      });
+      }));
       understanding = res.understanding;
       representativeSteps = res.representativeSteps;
       await updateScan(scanId, { systemUnderstanding: understanding, progress });
@@ -1478,7 +1509,7 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
     await updateScan(scanId, { stage: "synthesizing", progress });
     let guidebook: GuidebookOutput;
     try {
-      guidebook = await synthesizeGuidebook(plan, representativeSteps, siteContext, understanding);
+      guidebook = await timed("synthesis", () => synthesizeGuidebook(plan, representativeSteps, siteContext, understanding));
     } catch (e) {
       console.warn("synthesizeGuidebook error, using blueprint fallback:", e);
       const archetypeKey = detectWebsiteArchetype(siteContext.detectedComponents, siteContext.postTypes, siteContext.adminMenus);
@@ -1488,11 +1519,11 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
     await updateScan(scanId, { stage: "quality_review", progress });
     let qualityReport: GuideQualityReport;
     try {
-      qualityReport = await reviewGuidebookQuality(
+      qualityReport = await timed("quality", () => reviewGuidebookQuality(
         guidebook,
         representativeSteps.filter((step) => step.success && step.visualReview?.accepted !== false),
         understanding,
-      );
+      ));
     } catch (e) {
       console.warn("reviewGuidebookQuality error, using passing report:", e);
       qualityReport = {
@@ -1524,6 +1555,21 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
       expectedWorkflows: executedSteps.length,
       capturedWorkflows: representativeSteps.filter((s) => s.success).length,
     };
+
+    // Profiler summary: full stage table to stdout plus one info finding
+    // so timings are queryable per scan without log access.
+    {
+      const total = stageTimings.reduce((sum, t) => sum + t.ms, 0);
+      process.stdout.write(`[TIMING] summary total-tracked=${total}ms wall=${Date.now() - startedAt}ms\n`);
+      for (const t of stageTimings) process.stdout.write(`[TIMING]   ${t.stage}: ${t.ms}ms\n`);
+      await recordFinding({
+        scanId,
+        severity: "info",
+        kind: "scan_profile",
+        message: `Stage timings: ${stageTimings.map((t) => `${t.stage}=${(t.ms / 1000).toFixed(1)}s`).join(", ")}.`,
+        metadata: { timings: stageTimings },
+      }).catch(() => undefined);
+    }
 
     // 8. Complete Scan Successfully
     await updateScan(scanId, {
