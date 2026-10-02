@@ -83,9 +83,19 @@ export interface El11AnnotationResult {
 }
 
 /** Interactive setup per step (run before annotate). Stabilizes the editor;
- * the devices step needs no further setup. */
+ * the devices step needs no further setup. Fail-closed: reload once and
+ * throw if the editor never loads, so the step is excluded instead of
+ * shooting a spinner. */
 export async function prepareEl11Step(page: Page, stepKey: string): Promise<void> {
-  await waitForEl1Stable(page);
+  let loaded = await waitForEl1Stable(page);
+  if (!loaded) {
+    process.stdout.write(`[section-3-elementor-11:prepare:${stepKey}] editor not loaded, reloading once\n`);
+    await page.reload({ waitUntil: "commit", timeout: 15000 }).catch(() => undefined);
+    loaded = await waitForEl1Stable(page);
+  }
+  if (!loaded) {
+    throw new Error(`section-3-elementor-11:prepare:${stepKey}: editor failed to load (still no tiles/preview after reload)`);
+  }
   void stepKey;
 }
 

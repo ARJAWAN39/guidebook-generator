@@ -1,5 +1,6 @@
 import type { Locator, Page } from "playwright";
 import { waitForIconFonts } from "../scans/browser-guards";
+import { allowHeroVideo } from "./section-3-entry";
 import type { PlanStep, SiteDiscoveryContext } from "../ai/planner";
 import type { ExecutedStep } from "../ai/synthesizer";
 import type { SectionModule } from "./types";
@@ -102,21 +103,34 @@ export const buildEl1Steps = (startIndex: number): { steps: PlanStep[]; nextInde
 // stays display:block after load — so gate on tiles + iframe instead).
 // ---------------------------------------------------------------------------
 
-export async function waitForEl1Stable(page: Page): Promise<void> {
+export async function waitForEl1Stable(page: Page): Promise<boolean> {
   const tag = "section-3-elementor-1:stability";
-  // Cold editor loads are heavy: wait for full load, then content.
-  // Each wait logs on timeout (never silent) but never throws: capture
-  // proceeds and visual review judges the result.
-  await page.waitForLoadState("load", { timeout: 20000 }).catch(() => {
+  // Cold editor loads are heavy: wait for full load, then content, then
+  // preview-iframe content. Each wait logs on timeout (never silent) but
+  // never throws here — the boolean verdict lets callers fail closed
+  // (reload once, then exclude) instead of capturing a loading spinner.
+  await page.waitForLoadState("load", { timeout: 25000 }).catch(() => {
     process.stdout.write(`[${tag}] page load state timed out, proceeding\n`);
   });
+  let tilesOK = false;
   await page.waitForFunction(
-    () => document.querySelectorAll(".elementor-element-wrapper").length > 5,
-    { timeout: 20000 },
-  ).catch(() => {
-    process.stdout.write(`[${tag}] widget tiles not hydrated in 20s, proceeding\n`);
+    () => {
+      const tiles = document.querySelectorAll(".elementor-element-wrapper");
+      let visible = 0;
+      for (let i = 0; i < tiles.length; i++) {
+        const r = (tiles[i] as HTMLElement).getBoundingClientRect();
+        if (r.width > 0 && r.height > 0) visible++;
+      }
+      return visible > 5;
+    },
+    { timeout: 25000 },
+  ).then(() => {
+    tilesOK = true;
+  }).catch(() => {
+    process.stdout.write(`[${tag}] widget tiles not hydrated in 25s, proceeding\n`);
   });
   await waitForIconFonts(page);
+  let iframeOK = true;
   const frameEl = await page.$("#elementor-preview-iframe");
   if (frameEl) {
     const frame = await frameEl.contentFrame().catch(() => null);
@@ -124,9 +138,21 @@ export async function waitForEl1Stable(page: Page): Promise<void> {
       await frame.waitForLoadState("domcontentloaded", { timeout: 10000 }).catch(() => {
         process.stdout.write(`[${tag}] preview iframe not ready in 10s, proceeding\n`);
       });
+      iframeOK = await frame.evaluate(() => {
+        const els = document.querySelectorAll(".elementor-element, .elementor-section, [data-element_type]");
+        for (let i = 0; i < els.length; i++) {
+          const r = (els[i] as HTMLElement).getBoundingClientRect();
+          if (r.width > 0 && r.height > 0) return true;
+        }
+        return (document.body?.innerText || "").replace(/\s+/g, " ").length > 200;
+      }).catch(() => true);
+      if (!iframeOK) {
+        process.stdout.write(`[${tag}] preview iframe has no elementor content in 12s, proceeding\n`);
+      }
     }
   }
   await page.waitForTimeout(1500);
+  return tilesOK && iframeOK;
 }
 
 // ---------------------------------------------------------------------------
@@ -136,9 +162,42 @@ export async function waitForEl1Stable(page: Page): Promise<void> {
 
 /** Interactive setup per step (run before annotate). Stabilizes the editor;
  * overview steps need no further setup (panel tab/search setup moved with
- * their steps to section-3-elementor-10). */
+ * their steps to section-3-elementor-10). Fail-closed: if the editor never
+ * loads (even after one reload), throw so the step is excluded instead of
+ * capturing a loading spinner. */
 export async function prepareEl1Step(page: Page, stepKey: string): Promise<void> {
-  await waitForEl1Stable(page);
+  let loaded = await waitForEl1Stable(page);
+  if (!loaded) {
+    process.stdout.write(`[section-3-elementor-1:prepare:${stepKey}] editor not loaded, reloading once\n`);
+    await page.reload({ waitUntil: "commit", timeout: 15000 }).catch(() => undefined);
+    loaded = await waitForEl1Stable(page);
+  }
+  if (!loaded) {
+    throw new Error(`section-3-elementor-1:prepare:${stepKey}: editor failed to load (still no tiles/preview after reload)`);
+  }
+  if (stepKey === "canvas") {
+    // Canvas figure needs the painted preview: opt the hero video back in
+    // (scan guards block media), wait for first frames, then pause it.
+    await allowHeroVideo(page);
+    await page.waitForFunction(() => {
+      const vids = document.querySelectorAll("video");
+      for (let i = 0; i < vids.length; i++) {
+        const v = vids[i] as HTMLVideoElement;
+        if (!v.currentSrc && !v.src) continue;
+        if (v.readyState < 2 || v.videoWidth === 0) return false;
+      }
+      return true;
+    }, undefined, { timeout: 12000 }).catch(() => {
+      process.stdout.write(`[section-3-elementor-1:prepare:${stepKey}] hero video not ready in 12s, proceeding\n`);
+    });
+    await page.evaluate(() => {
+      const vids = document.querySelectorAll("video");
+      for (let i = 0; i < vids.length; i++) {
+        const v = vids[i] as HTMLVideoElement;
+        if (v.readyState >= 2 && !v.paused) v.pause();
+      }
+    }).catch(() => undefined);
+  }
   void stepKey;
 }
 

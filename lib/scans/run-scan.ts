@@ -234,17 +234,37 @@ function actualPostType(analysis: ScreenAnalysis): string | undefined {
 
 async function pageHasInvalidEvidence(page: Page): Promise<string | undefined> {
   return page.evaluate(() => {
-    // If on Elementor, verify the editor is fully loaded and widgets or inspector controls are populated
+    // If on Elementor, verify the editor is fully loaded and widgets or inspector controls are populated.
+    // A visible loader, a loader-failure ("Can't Edit?" safe-mode) notice,
+    // or an empty preview frame all mean the editor never got there: exclude
+    // the step instead of capturing a spinner (fail closed, never shoot it).
     if (window.location.href.includes("action=elementor")) {
-      const loader = document.querySelector("#elementor-loading");
-      const isStillLoading = loader &&
-        window.getComputedStyle(loader).display !== "none" &&
-        window.getComputedStyle(loader).opacity !== "0" &&
-        window.getComputedStyle(loader).visibility !== "hidden";
+      const loader = document.querySelector("#elementor-loading, .elementor-loading");
+      let loaderVisible = false;
+      if (loader) {
+        const lr = (loader as HTMLElement).getBoundingClientRect();
+        const ls = window.getComputedStyle(loader as HTMLElement);
+        loaderVisible = lr.width > 0 && lr.height > 0 && ls.display !== "none" && ls.visibility !== "hidden" && ls.opacity !== "0";
+      }
+      const bodyText = (document.body?.innerText || "").replace(/\s+/g, " ");
+      const loaderFailed = /can't edit\?/i.test(bodyText) && /safe mode/i.test(bodyText);
+      let frameEmpty = false;
+      try {
+        const frameEl = document.querySelector("#elementor-preview-iframe") as HTMLIFrameElement | null;
+        const doc = frameEl && frameEl.contentDocument ? frameEl.contentDocument : null;
+        if (frameEl && doc) {
+          frameEmpty = (doc.body?.innerText || "").replace(/\s+/g, " ").length < 50;
+        }
+      } catch {
+        frameEmpty = false;
+      }
       const hasContent =
         document.querySelectorAll("#elementor-panel, .elementor-panel, .elementor-element, #elementor-preview-iframe, #elementor-controls, .elementor-tab-control, #elementor-panel-page-editor, .elementor-element-wrapper").length > 0;
-      if (isStillLoading && !hasContent) {
+      if ((loaderVisible || loaderFailed || (frameEmpty && !hasContent)) && !hasContent) {
         return "Elementor visual builder is still loading or widgets/controls have not rendered.";
+      }
+      if (loaderFailed || (frameEmpty && !hasContent)) {
+        return "Elementor visual builder failed to load (loader gave up or preview is empty).";
       }
       return undefined;
     }
@@ -1068,6 +1088,59 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
         // Keep planStep labels synchronized with what was actually rendered on the image
         if (annotationResult.labels && annotationResult.labels.length > 0) {
           planStep.labels = annotationResult.labels;
+        }
+
+        // Cheap pre-screen before capture: a still-loading editor shell must
+        // never become a figure (fail closed, no shot, no LLM review spent).
+        if (planStep.urlPath.includes("action=elementor") || targetPage.url().includes("action=elementor")) {
+          const loadingShell = await targetPage.evaluate(() => {
+            const loaders = document.querySelectorAll("#elementor-loading, .elementor-loading");
+            for (let i = 0; i < loaders.length; i++) {
+              const r = (loaders[i] as HTMLElement).getBoundingClientRect();
+              const cs = window.getComputedStyle(loaders[i] as HTMLElement);
+              if (r.width > 0 && r.height > 0 && cs.display !== "none" && cs.visibility !== "hidden" && cs.opacity !== "0") return true;
+            }
+            const t = (document.body?.innerText || "").replace(/\s+/g, " ");
+            if (/can't edit\?/i.test(t) && /safe mode/i.test(t)) return true;
+            return false;
+          }).catch(() => false);
+          if (loadingShell) {
+            progress.skippedActions += 1;
+            await recordFinding({
+              scanId,
+              severity: "info",
+              kind: "loading_shell_excluded",
+              url: redactUrl(targetPage.url()),
+              message: `${planStep.title}: Editor still shows its loading screen; excluded without capture.`,
+            });
+            process.stdout.write(`[${tabName.toUpperCase()} Step ${stepNum}/${planSteps.length}] ${planStep.title} -> Loading shell detected, excluding without capture\n`);
+            await clearVisualAnnotations(targetPage).catch(() => undefined);
+            await restoreAdminPageAfterScreenshot(targetPage).catch(() => undefined);
+            return {
+              step: planStep,
+              success: false,
+              pageTitle: await targetPage.title().catch(() => ""),
+              currentUrl: targetPage.url(),
+              evidenceQuality: "excluded",
+              exclusionReason: "Editor still shows its loading screen.",
+              evidence: {
+                buttons: pageState.buttons.map((button) => button.text),
+                headings: pageState.headings,
+                tableRows: pageState.tableRows,
+                tabs: pageState.tabs.map((tab) => tab.text),
+                screenType: analysis.screenType,
+                adapter: analysis.adapter,
+                customPostType: typeof analysis.metadata.customPostType === "string" ? analysis.metadata.customPostType : undefined,
+                productType: typeof analysis.metadata.productType === "string" ? analysis.metadata.productType : undefined,
+                visibleTextHints: [
+                  ...(((analysis.metadata.fieldLabels as string[]) || [])),
+                  ...pageState.buttons.map((button) => button.text),
+                  ...pageState.headings,
+                  ...pageState.tableRows,
+                ].slice(0, 30),
+              },
+            };
+          }
         }
         capSplit.annotate = Date.now() - tAnnotate;
 

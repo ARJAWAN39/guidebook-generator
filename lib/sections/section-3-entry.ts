@@ -17,7 +17,7 @@ import { waitForPublicPageStable } from "./page-ready";
  */
 const VIDEO_ALLOW_PATTERN = "**/*.{mp4,webm,ogv,m4v}";
 
-async function allowHeroVideo(page: Page): Promise<void> {
+export async function allowHeroVideo(page: Page): Promise<void> {
   await page.route(VIDEO_ALLOW_PATTERN, (route) => route.continue()).catch(() => undefined);
 }
 
