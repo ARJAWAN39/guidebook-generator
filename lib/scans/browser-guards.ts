@@ -94,6 +94,26 @@ export async function installBrowserGuards(
       }
     }
 
+    // Silent third-party feed block: WordPress news/update/community feeds
+    // hang dashboard renders for 10s+ on slow days (server-side WP_HTTP
+    // waits) and never appear in guidebook figures. Aborted quietly (no
+    // finding) unlike mutation blocks below.
+    let feedHost = "";
+    try {
+      feedHost = new URL(url).hostname.toLowerCase();
+    } catch {
+      feedHost = "";
+    }
+    if (
+      feedHost === "api.wordpress.org" ||
+      feedHost.endsWith(".api.wordpress.org") ||
+      feedHost === "downloads.wordpress.org" ||
+      feedHost === "public-api.wordpress.com"
+    ) {
+      await route.abort("blockedbyclient");
+      return;
+    }
+
     if (request.isNavigationRequest() && new URL(url).protocol !== "https:") {
       await options.onBlocked?.({ method: request.method(), url, reason: "Authenticated browser navigation cannot downgrade from HTTPS" });
       await route.abort("blockedbyclient");
