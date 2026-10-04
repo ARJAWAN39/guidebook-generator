@@ -1525,6 +1525,11 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
           if (outcome === null) {
             executedStepIds.add(item.step.id);
           } else if ("kind" in outcome) {
+            // Single-use page is done: close NOW so its background downloads
+            // (e.g. hero video) stop contending with the other lanes while
+            // the review settles. Sticky editor pages stay for later steps;
+            // the finally-close below is then a harmless no-op.
+            if (!isEditor) await stepPage.close().catch(() => undefined);
             const reviewed = await reviewCapturedEvidence(outcome).catch(() => null);
             if (reviewed) results[qi] = reviewed;
             executedStepIds.add(item.step.id);
