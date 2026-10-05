@@ -468,6 +468,7 @@ function synthesizeBeginnerGuidebook(
     const step = findSectionExecuted(guideSteps, assignedStepIds, match);
     if (step) {
       assignedStepIds.add(step.step.id);
+      process.stdout.write(`[synthesis] section slot "${slot}" took ${describeStep(step)}\n`);
       return step;
     }
     const stolen = guideSteps.find((s) => assignedStepIds.has(s.step.id) && match(s.step));
@@ -556,6 +557,10 @@ function synthesizeBeginnerGuidebook(
       if (step && !imgUrl) {
         process.stdout.write(
           `[synthesis] missing figure: section "${step.step.sectionTitle}" step #${step.step.stepNumber} (${step.step.title}): no screenshot URL\n`,
+        );
+      } else if (step) {
+        process.stdout.write(
+          `[synthesis] figure skipped (already rendered): ${describeStep(step)}\n`,
         );
       }
       return "";
@@ -1197,7 +1202,14 @@ export function synthesizeWithBlueprint(
   const embeddedStepIds = new Set<string>();
 
   const renderStepScreenshot = (step?: ExecutedStep, defaultTitle?: string): string => {
-    if (!step || !step.screenshotUrl) return "";
+    if (!step || !step.screenshotUrl) {
+      if (step) {
+        process.stdout.write(
+          `[synthesis] (blueprint) figure skipped, no screenshot URL: ${step.step.id} (${step.step.title})\n`,
+        );
+      }
+      return "";
+    }
     embeddedStepIds.add(step.step.id);
     const currentFigNum = figureIndex++;
 
