@@ -2,7 +2,7 @@ import type { Locator, Page } from "playwright";
 import type { PlanStep, SiteDiscoveryContext } from "../ai/planner";
 import type { ExecutedStep } from "../ai/synthesizer";
 import type { SectionModule } from "./types";
-import { waitForEl1Stable } from "./section-3-elementor-1";
+import { waitForEl1Stable, waitForEl1Progress } from "./section-3-elementor-1";
 
 /**
  * Section 3 Elementor 10 — Widget Panel (section-3-elementor-10.ts).
@@ -98,7 +98,10 @@ export async function prepareEl10Step(page: Page, stepKey: string): Promise<void
     loaded = await waitForEl1Stable(page);
   }
   if (!loaded) {
-    throw new Error(`section-3-elementor-10:prepare:${stepKey}: editor failed to load (still no tiles/preview after reload)`);
+    const prog = await waitForEl1Progress(page);
+    if (!prog.loaded) {
+      throw new Error(`section-3-elementor-10:prepare:${stepKey}: editor failed to load (trend ${prog.trend})`);
+    }
   }
   try {
     if (stepKey === "tabs") {

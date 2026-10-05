@@ -155,6 +155,59 @@ export async function waitForEl1Stable(page: Page): Promise<boolean> {
   return tilesOK && iframeOK;
 }
 
+/**
+ * Trend-based patience after a failed gate: distinguishes slow-but-alive
+ * (DOM still hydrating → keep waiting, up to ~50s) from stuck (counts
+ * frozen → fail fast). Returns the tile/frame trend for the throw message
+ * so logs tell slow apart from stuck without another probe.
+ * Flat evaluate only (see __name note above).
+ */
+export async function waitForEl1Progress(page: Page): Promise<{ loaded: boolean; trend: string }> {
+  const tag = "section-3-elementor-1:progress";
+  const samples: string[] = [];
+  let lastTiles = -1;
+  let lastFrame = false;
+  for (let i = 0; i < 5; i++) {
+    const snap = await page.evaluate(() => {
+      let tiles = 0;
+      const els = document.querySelectorAll(".elementor-element-wrapper");
+      for (let k = 0; k < els.length; k++) {
+        const r = (els[k] as HTMLElement).getBoundingClientRect();
+        if (r.width > 0 && r.height > 0) tiles++;
+      }
+      let frame = false;
+      try {
+        const f = document.querySelector("#elementor-preview-iframe") as HTMLIFrameElement | null;
+        const d = f && f.contentDocument ? f.contentDocument : null;
+        if (d) {
+          const es = d.querySelectorAll(".elementor-element, [data-element_type]");
+          for (let k = 0; k < es.length && !frame; k++) {
+            const r = (es[k] as HTMLElement).getBoundingClientRect();
+            if (r.width > 0 && r.height > 0) frame = true;
+          }
+        }
+      } catch {
+        frame = false;
+      }
+      return { tiles, frame };
+    }).catch(() => null);
+    if (!snap) {
+      samples.push("?");
+      await page.waitForTimeout(10000).catch(() => undefined);
+      continue;
+    }
+    samples.push(`${snap.tiles}${snap.frame ? "+f" : ""}`);
+    if (snap.tiles > 5 && snap.frame) return { loaded: true, trend: samples.join("→") };
+    const progressed = snap.tiles > lastTiles || (snap.frame && !lastFrame);
+    process.stdout.write(`[${tag}] tiles=${snap.tiles} frame=${snap.frame} ${progressed ? "growing" : "stalled"}\n`);
+    lastTiles = snap.tiles;
+    lastFrame = snap.frame;
+    if (!progressed && i > 0) return { loaded: false, trend: samples.join("→") };
+    await page.waitForTimeout(10000).catch(() => undefined);
+  }
+  return { loaded: false, trend: samples.join("→") };
+}
+
 // ---------------------------------------------------------------------------
 // Annotation: one fixed box + pointer arrow per step. Flat evaluate
 // only — nested named functions get __name-wrapped and throw in-browser.
@@ -173,7 +226,10 @@ export async function prepareEl1Step(page: Page, stepKey: string): Promise<void>
     loaded = await waitForEl1Stable(page);
   }
   if (!loaded) {
-    throw new Error(`section-3-elementor-1:prepare:${stepKey}: editor failed to load (still no tiles/preview after reload)`);
+    const prog = await waitForEl1Progress(page);
+    if (!prog.loaded) {
+      throw new Error(`section-3-elementor-1:prepare:${stepKey}: editor failed to load (trend ${prog.trend})`);
+    }
   }
   if (stepKey === "canvas") {
     // Canvas figure needs the painted preview: opt the hero video back in

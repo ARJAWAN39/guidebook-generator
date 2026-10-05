@@ -1302,42 +1302,52 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
         // tell version drift apart from slowness without needing their login.
         if (String(stepErr instanceof Error ? stepErr.message : stepErr).includes("editor failed to load")) {
           try {
-            const forensics = await targetPage.evaluate(() => {
-              const scripts: string[] = [];
-              const tags = document.querySelectorAll("script[src]");
-              for (let i = 0; i < tags.length && scripts.length < 40; i++) {
-                const src = (tags[i] as HTMLScriptElement).getAttribute("src") || "";
-                if (/elementor|wp-|jquery|react|wp\.com/i.test(src)) scripts.push(src.slice(-100));
-              }
-              const css: string[] = [];
-              const links = document.querySelectorAll("link[rel='stylesheet']");
-              for (let i = 0; i < links.length && css.length < 20; i++) {
-                const href = (links[i] as HTMLLinkElement).getAttribute("href") || "";
-                if (/elementor|wp-|admin-bar/i.test(href)) css.push(href.slice(-100));
-              }
-              const count = (sel: string): number => {
-                try {
-                  return document.querySelectorAll(sel).length;
-                } catch {
-                  return -1;
+            const forensics = await Promise.race([
+              targetPage.evaluate(() => {
+                const scripts: string[] = [];
+                const tags = document.querySelectorAll("script[src]");
+                for (let i = 0; i < tags.length && scripts.length < 40; i++) {
+                  const src = (tags[i] as HTMLScriptElement).getAttribute("src") || "";
+                  if (/elementor|wp-|jquery|react|wp\.com/i.test(src)) scripts.push(src.slice(-100));
                 }
-              };
-              return {
-                url: window.location.href.slice(0, 160),
-                title: document.title.slice(0, 120),
-                bodyTextLen: (document.body?.innerText || "").replace(/\s+/g, " ").length,
-                scripts,
-                css,
-                counts: {
-                  elementorWrappers: count(".elementor-element-wrapper"),
-                  elementorPanel: count("#elementor-panel, .elementor-panel"),
-                  previewIframe: count("#elementor-preview-iframe"),
-                  loader: count("#elementor-loading, .elementor-loading"),
-                  topBarButtons: count("header button"),
-                },
-              };
-            }).catch(() => null);
-            if (forensics) {
+                const css: string[] = [];
+                const links = document.querySelectorAll("link[rel='stylesheet']");
+                for (let i = 0; i < links.length && css.length < 20; i++) {
+                  const href = (links[i] as HTMLLinkElement).getAttribute("href") || "";
+                  if (/elementor|wp-|admin-bar/i.test(href)) css.push(href.slice(-100));
+                }
+                // NOTE: flat statements only — const arrow helpers assigned
+                // here get __name-wrapped by tsx and throw in the browser
+                // (this exact bug silently killed these findings once).
+                return {
+                  url: window.location.href.slice(0, 160),
+                  title: document.title.slice(0, 120),
+                  bodyTextLen: (document.body?.innerText || "").replace(/\s+/g, " ").length,
+                  scripts,
+                  css,
+                  counts: {
+                    elementorWrappers: document.querySelectorAll(".elementor-element-wrapper").length,
+                    elementorPanel: document.querySelectorAll("#elementor-panel, .elementor-panel").length,
+                    previewIframe: document.querySelectorAll("#elementor-preview-iframe").length,
+                    loader: document.querySelectorAll("#elementor-loading, .elementor-loading").length,
+                    topBarButtons: document.querySelectorAll("header button").length,
+                  },
+                };
+              }).catch(() => null),
+              targetPage.waitForTimeout(10000).then(() => "timeout" as const),
+            ]);
+            if (forensics === "timeout") {
+              // Page too wedged to inspect: itself diagnostic (starved
+              // renderer, not merely slow DOM).
+              await recordFinding({
+                scanId,
+                severity: "warning",
+                kind: "editor_load_forensics",
+                url: redactUrl(targetPage.url()),
+                message: `${planStep.title}: editor failed to load; page unresponsive to inspection for 10s (wedged renderer).`,
+                metadata: { wedged: true },
+              });
+            } else if (forensics) {
               await recordFinding({
                 scanId,
                 severity: "warning",
