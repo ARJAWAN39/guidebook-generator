@@ -111,6 +111,7 @@ import {
   restoreEl11Step,
 } from "../sections/section-3-elementor-11";
 import {
+  allowHeroVideo,
   annotateArrivalElementor,
   annotateEntryMethodA,
   annotateEntryMethodB,
@@ -752,6 +753,12 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
 
         const tNav = Date.now();
         if (!isAlreadyOnSameUrl) {
+          // Arrival steps need the hero video allowed BEFORE navigation:
+          // Elementor may set the video src during initial load, and a
+          // request fired before the annotate-time route exists dies in the
+          // media guard with no retry (grey hero). Pre-installing lets first
+          // frames stream alongside everything else.
+          if (isArrivalElementor(planStep)) await allowHeroVideo(targetPage);
           // commit returns at response headers (~1-3s); readiness is covered
           // below by the domcontentloaded cap plus each step's own waits
           // (hover/click timeouts, section gates), so slow deferred

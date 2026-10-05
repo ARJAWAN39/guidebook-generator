@@ -55,19 +55,47 @@ export async function waitForPublicPageStable(page: Page, tag: string): Promise<
 
   // Hero background videos: require first frames for in-viewport videos that
   // have a src (skip preload="none" offscreen ones that never load).
-  await page.waitForFunction(() => {
-    const vids = document.querySelectorAll("video");
-    for (let i = 0; i < vids.length; i++) {
-      const v = vids[i] as HTMLVideoElement;
-      const r = v.getBoundingClientRect();
-      const inView = r.bottom > 0 && r.top < window.innerHeight && r.width > 10 && r.height > 10;
-      const src = v.currentSrc || v.src || v.querySelector("source")?.getAttribute("src");
-      if (!src) continue;
-      if (!inView && v.preload === "none" && v.readyState === 0) continue;
-      if (v.readyState < 2 || v.videoWidth === 0) return false;
+  // Load-order race: if Elementor set the video src during initial page load
+  // — before our allow-route existed — the request died in the media guard
+  // and never retries. Detect that (src present, zero frames) and retrigger
+  // via load() so it re-fires through the allow-route, then wait again.
+  const videosReady = async (timeout: number): Promise<boolean> =>
+    page.waitForFunction(() => {
+      const vids = document.querySelectorAll("video");
+      for (let i = 0; i < vids.length; i++) {
+        const v = vids[i] as HTMLVideoElement;
+        const r = v.getBoundingClientRect();
+        const inView = r.bottom > 0 && r.top < window.innerHeight && r.width > 10 && r.height > 10;
+        const src = v.currentSrc || v.src || v.querySelector("source")?.getAttribute("src");
+        if (!src) continue;
+        if (!inView && v.preload === "none" && v.readyState === 0) continue;
+        if (v.readyState < 2 || v.videoWidth === 0) return false;
+      }
+      return true;
+    }, undefined, { timeout }).then(() => true).catch(() => false);
+  if (!(await videosReady(5000))) {
+    const retriggered = await page.evaluate(() => {
+      let n = 0;
+      const vids = document.querySelectorAll("video");
+      for (let i = 0; i < vids.length; i++) {
+        const v = vids[i] as HTMLVideoElement;
+        if ((!v.currentSrc && !v.src) || v.readyState >= 2) continue;
+        try {
+          v.load();
+          n++;
+        } catch {
+          // ignore per-element failures
+        }
+      }
+      return n;
+    }).catch(() => 0);
+    if (retriggered > 0) {
+      log(`retriggered ${retriggered} hero video(s) after early abort, waiting for frames`);
     }
-    return true;
-  }, undefined, { timeout: 12000 }).catch(() => log("some hero videos not ready in 12s"));
+    if (!(await videosReady(12000))) {
+      log("some hero videos not ready in 12s");
+    }
+  }
 
   // Pause in-viewport videos on their first real frame: a playing video
   // makes every screenshot differ, so the identical-frames gate below would
