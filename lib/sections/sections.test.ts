@@ -396,7 +396,7 @@ describe("section registry", () => {
       expect(steps[0].id).toBe("el2-open-structure");
       expect(steps[steps.length - 1].id).toBe("el2-close-structure");
       const book = await synthesizeGuidebook(plan, [], ctx);
-      expect(book.markdown).toContain("## 5. Structure Navigator");
+      expect(book.markdown).toContain("## 6. Navigator Panel");
       expect(book.markdown).not.toContain("## 6. Edit Text Inline");
       expect(book.markdown).not.toContain("## 4. Elementor Editor Overview");
       expect(book.sections).toHaveLength(1);
@@ -427,8 +427,8 @@ describe("section registry", () => {
       expect(steps[0].id).toBe("el2-open-structure");
       expect(steps[steps.length - 1].id).toBe("el9-revisions-tab");
       const book = await synthesizeGuidebook(plan, [], ctx);
-      expect(book.markdown).toContain("## 5. Structure Navigator");
-      expect(book.markdown).toContain("## 12. Revision History and Undo");
+      expect(book.markdown).toContain("## 6. Navigator Panel");
+      expect(book.markdown).toContain("## 14. Revision History and Undo");
       expect(book.sections).toHaveLength(8);
       // Registry is load-time gated: fresh modules under EXTRA=1 resolve all.
       vi.resetModules();

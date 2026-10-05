@@ -9,7 +9,7 @@ import type { SectionModule } from "./types";
  * No save is ever clicked; restore reloads to discard the unsaved change.
  */
 
-export const EL4_SECTION_TITLE = "7. Change Images";
+export const EL4_SECTION_TITLE = "9. Change Images";
 
 function identityHaystack(step: PlanStep): string {
   return `${step.urlPath} ${step.title} ${step.targetSelector || ""} ${(step.labels || []).join(" ")} ${(step.highlightSelectors || []).join(" ")}`;
@@ -238,13 +238,13 @@ export interface El4RenderArgs {
 export function renderChangeImagesSection(args: El4RenderArgs): string {
   const { steps, renderScreenshot, missingNote } = args;
   const byId = new Map(steps.map((s) => [s.step.id, s]));
-  let md = `## 7. Change Images\n\n`;
+  let md = `## 9. Change Images\n\n`;
   md += `Swap photos without touching layout: select, browse, replace.\n\n`;
   const keys = ["select-image", "open-library", "pick-image"];
   for (let i = 0; i < keys.length; i++) {
     const step = byId.get(`el4-${keys[i]}`);
     const label = step?.step.labels?.join(" + ") || keys[i];
-    md += `### 7.${i + 1} ${label}\n`;
+    md += `### 9.${i + 1} ${label}\n`;
     md += `${step?.step.instruction || ""}\n\n`;
     md += renderScreenshot(step, step?.step.title || label, `7.${i + 1}`) || missingNote;
   }

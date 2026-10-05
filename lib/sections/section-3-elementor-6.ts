@@ -9,7 +9,7 @@ import type { SectionModule } from "./types";
  * verify it, then delete it. Restore reloads to discard everything.
  */
 
-export const EL6_SECTION_TITLE = "9. Add and Remove Sections";
+export const EL6_SECTION_TITLE = "11. Add and Remove Sections";
 
 function identityHaystack(step: PlanStep): string {
   return `${step.urlPath} ${step.title} ${step.targetSelector || ""} ${(step.labels || []).join(" ")} ${(step.highlightSelectors || []).join(" ")}`;
@@ -208,13 +208,13 @@ export interface El6RenderArgs {
 export function renderSectionsManage(args: El6RenderArgs): string {
   const { steps, renderScreenshot, missingNote } = args;
   const byId = new Map(steps.map((s) => [s.step.id, s]));
-  let md = `## 9. Add and Remove Sections\n\n`;
+  let md = `## 11. Add and Remove Sections\n\n`;
   md += `Grow the page with new sections, drop the ones you don't need.\n\n`;
   const keys = ["add-section", "verify-section", "remove-section"];
   for (let i = 0; i < keys.length; i++) {
     const step = byId.get(`el6-${keys[i]}`);
     const label = step?.step.labels?.join(" + ") || keys[i];
-    md += `### 9.${i + 1} ${label}\n`;
+    md += `### 11.${i + 1} ${label}\n`;
     md += `${step?.step.instruction || ""}\n\n`;
     md += renderScreenshot(step, step?.step.title || label, `9.${i + 1}`) || missingNote;
   }

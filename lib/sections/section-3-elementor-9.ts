@@ -9,7 +9,7 @@ import type { SectionModule } from "./types";
  * tabs. View-only: nothing is restored and nothing is saved.
  */
 
-export const EL9_SECTION_TITLE = "12. Revision History and Undo";
+export const EL9_SECTION_TITLE = "14. Revision History and Undo";
 
 function identityHaystack(step: PlanStep): string {
   return `${step.urlPath} ${step.title} ${step.targetSelector || ""} ${(step.labels || []).join(" ")} ${(step.highlightSelectors || []).join(" ")}`;
@@ -206,13 +206,13 @@ export interface El9RenderArgs {
 export function renderHistorySection(args: El9RenderArgs): string {
   const { steps, renderScreenshot, missingNote } = args;
   const byId = new Map(steps.map((s) => [s.step.id, s]));
-  let md = `## 12. Revision History and Undo\n\n`;
+  let md = `## 14. Revision History and Undo\n\n`;
   md += `Every edit is reversible: step back actions or restore saved snapshots.\n\n`;
   const keys = ["open-history", "actions-tab", "revisions-tab"];
   for (let i = 0; i < keys.length; i++) {
     const step = byId.get(`el9-${keys[i]}`);
     const label = step?.step.labels?.join(" + ") || keys[i];
-    md += `### 12.${i + 1} ${label}\n`;
+    md += `### 14.${i + 1} ${label}\n`;
     md += `${step?.step.instruction || ""}\n\n`;
     md += renderScreenshot(step, step?.step.title || label, `12.${i + 1}`) || missingNote;
   }

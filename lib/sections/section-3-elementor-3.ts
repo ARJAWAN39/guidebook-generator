@@ -12,7 +12,7 @@ import type { SectionModule } from "./types";
  * Mirrors section-3-elementor-1.ts patterns. Verified live on gx.site.
  */
 
-export const EL3_SECTION_TITLE = "6. Edit Text Inline";
+export const EL3_SECTION_TITLE = "8. Edit Text Inline";
 
 function identityHaystack(step: PlanStep): string {
   return `${step.urlPath} ${step.title} ${step.targetSelector || ""} ${(step.labels || []).join(" ")} ${(step.highlightSelectors || []).join(" ")}`;
@@ -255,13 +255,13 @@ export interface El3RenderArgs {
 export function renderInlineTextSection(args: El3RenderArgs): string {
   const { steps, renderScreenshot, missingNote } = args;
   const byId = new Map(steps.map((s) => [s.step.id, s]));
-  let md = `## 6. Edit Text Inline\n\n`;
+  let md = `## 8. Edit Text Inline\n\n`;
   md += `Headlines edit right on the canvas — click, type, done. No panel needed.\n\n`;
   const keys = ["select-heading", "edit-text", "confirm-change"];
   for (let i = 0; i < keys.length; i++) {
     const step = byId.get(`el3-${keys[i]}`);
     const label = step?.step.labels?.join(" + ") || keys[i];
-    md += `### 6.${i + 1} ${label}\n`;
+    md += `### 8.${i + 1} ${label}\n`;
     md += `${step?.step.instruction || ""}\n\n`;
     md += renderScreenshot(step, step?.step.title || label, `6.${i + 1}`) || missingNote;
   }

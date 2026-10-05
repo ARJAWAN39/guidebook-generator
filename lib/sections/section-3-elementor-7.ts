@@ -9,7 +9,7 @@ import type { SectionModule } from "./types";
  * the twin. Restore reloads to discard (nothing saved).
  */
 
-export const EL7_SECTION_TITLE = "10. Duplicate a Section";
+export const EL7_SECTION_TITLE = "12. Duplicate a Section";
 
 function identityHaystack(step: PlanStep): string {
   return `${step.urlPath} ${step.title} ${step.targetSelector || ""} ${(step.labels || []).join(" ")} ${(step.highlightSelectors || []).join(" ")}`;
@@ -212,13 +212,13 @@ export interface El7RenderArgs {
 export function renderDuplicateSection(args: El7RenderArgs): string {
   const { steps, renderScreenshot, missingNote } = args;
   const byId = new Map(steps.map((s) => [s.step.id, s]));
-  let md = `## 10. Duplicate a Section\n\n`;
+  let md = `## 12. Duplicate a Section\n\n`;
   md += `Repeat a styled block in seconds — no rebuilding.\n\n`;
   const keys = ["select-section", "duplicate-section", "verify-copy"];
   for (let i = 0; i < keys.length; i++) {
     const step = byId.get(`el7-${keys[i]}`);
     const label = step?.step.labels?.join(" + ") || keys[i];
-    md += `### 10.${i + 1} ${label}\n`;
+    md += `### 12.${i + 1} ${label}\n`;
     md += `${step?.step.instruction || ""}\n\n`;
     md += renderScreenshot(step, step?.step.title || label, `10.${i + 1}`) || missingNote;
   }

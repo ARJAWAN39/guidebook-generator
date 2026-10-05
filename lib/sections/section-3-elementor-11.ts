@@ -20,7 +20,7 @@ import { allowHeroVideo } from "./section-3-entry";
  * "Mobile Portrait (up to 767px)".
  */
 
-export const EL11_SECTION_TITLE = "Responsive Mode Switcher";
+export const EL11_SECTION_TITLE = "7. Responsive Mode Switcher";
 
 function identityHaystack(step: PlanStep): string {
   return `${step.urlPath} ${step.title} ${step.targetSelector || ""} ${(step.labels || []).join(" ")} ${(step.highlightSelectors || []).join(" ")}`;
@@ -268,13 +268,13 @@ export interface El11RenderArgs {
 export function renderResponsiveSwitcher(args: El11RenderArgs): string {
   const { steps, renderScreenshot, missingNote } = args;
   const byId = new Map(steps.map((s) => [s.step.id, s]));
-  let md = `### Responsive Mode Switcher (Desktop / Tablet / Mobile)\n\n`;
+  let md = `## 7. Responsive Mode Switcher (Desktop / Tablet / Mobile)\n\n`;
   md += `The top-bar device icons preview the page at each width. Always check Mobile before publishing.\n\n`;
   const keys = ["devices"];
   for (let i = 0; i < keys.length; i++) {
     const step = byId.get(`el11-${keys[i]}`);
     const label = step?.step.labels?.join(" + ") || keys[i];
-    md += `#### ${label}\n`;
+    md += `### ${label}\n`;
     md += `${step?.step.instruction || ""}\n\n`;
     md += renderScreenshot(step, step?.step.title || label) || missingNote;
   }

@@ -627,22 +627,22 @@ function synthesizeBeginnerGuidebook(
     md += `- [4. Elementor Editor Overview](#4-elementor-editor-overview)\n`;
   }
   if (tocScope === "elementor-widgets") {
-    md += `- [Widget Panel (Left Sidebar)](#widget-panel-left-sidebar)\n`;
+    md += `- [5. Widget Panel (Left Sidebar)](#5-widget-panel-left-sidebar)\n`;
   }
   if (tocScope === "elementor-responsive") {
-    md += `- [Responsive Mode Switcher](#responsive-mode-switcher)\n`;
+    md += `- [7. Responsive Mode Switcher](#7-responsive-mode-switcher)\n`;
   }
   if (tocScope === "elementor-tasks") {
     md += `\n**Elementor Editing Tasks**\n\n`;
-    md += `- [5. Structure Navigator](#5-structure-navigator)\n`;
+    md += `- [6. Navigator Panel](#6-navigator-panel)\n`;
     if (elementorTasksExtra()) {
-      md += `- [6. Edit Text Inline](#6-edit-text-inline)\n`;
-      md += `- [7. Change Images](#7-change-images)\n`;
-      md += `- [8. Update Buttons and Links](#8-update-buttons-and-links)\n`;
-      md += `- [9. Add and Remove Sections](#9-add-and-remove-sections)\n`;
-      md += `- [10. Duplicate a Section](#10-duplicate-a-section)\n`;
-      md += `- [11. Save, Update, and Publish](#11-save-update-and-publish)\n`;
-      md += `- [12. Revision History and Undo](#12-revision-history-and-undo)\n`;
+      md += `- [8. Edit Text Inline](#8-edit-text-inline)\n`;
+      md += `- [9. Change Images](#9-change-images)\n`;
+      md += `- [10. Update Buttons and Links](#10-update-buttons-and-links)\n`;
+      md += `- [11. Add and Remove Sections](#11-add-and-remove-sections)\n`;
+      md += `- [12. Duplicate a Section](#12-duplicate-a-section)\n`;
+      md += `- [13. Save, Update, and Publish](#13-save-update-and-publish)\n`;
+      md += `- [14. Revision History and Undo](#14-revision-history-and-undo)\n`;
     }
   }
   if (tocScope === "all") {
@@ -703,7 +703,7 @@ function synthesizeBeginnerGuidebook(
       readTimeMinutes: Math.max(5, Math.ceil(md.split(/\s+/).length / 200)),
       archetype: blueprint.archetype,
       sections: [
-        { title: "Widget Panel (Left Sidebar)", stepsCount: el10Claimed.filter((s) => s.screenshotUrl || s.fullPageScreenshotUrl).length },
+        { title: "5. Widget Panel (Left Sidebar)", stepsCount: el10Claimed.filter((s) => s.screenshotUrl || s.fullPageScreenshotUrl).length },
       ],
     };
   }
@@ -724,7 +724,7 @@ function synthesizeBeginnerGuidebook(
       readTimeMinutes: Math.max(5, Math.ceil(md.split(/\s+/).length / 200)),
       archetype: blueprint.archetype,
       sections: [
-        { title: "Responsive Mode Switcher", stepsCount: el11Claimed.filter((s) => s.screenshotUrl || s.fullPageScreenshotUrl).length },
+        { title: "7. Responsive Mode Switcher", stepsCount: el11Claimed.filter((s) => s.screenshotUrl || s.fullPageScreenshotUrl).length },
       ],
     };
   }
@@ -748,23 +748,23 @@ function synthesizeBeginnerGuidebook(
     const mn = MISSING_SCREENSHOT_NOTE;
     const extra = elementorTasksExtra();
     const summaries = [
-      renderTask("5. Structure Navigator", ofType(isEl2Step), (steps) =>
+      renderTask("6. Navigator Panel", ofType(isEl2Step), (steps) =>
         renderNavigatorSection({ domain, steps, renderScreenshot: rs, missingNote: mn })),
       ...(extra
         ? [
-            renderTask("6. Edit Text Inline", ofType(isEl3Step), (steps) =>
+            renderTask("8. Edit Text Inline", ofType(isEl3Step), (steps) =>
               renderInlineTextSection({ domain, steps, renderScreenshot: rs, missingNote: mn })),
-            renderTask("7. Change Images", ofType(isEl4Step), (steps) =>
+            renderTask("9. Change Images", ofType(isEl4Step), (steps) =>
               renderChangeImagesSection({ domain, steps, renderScreenshot: rs, missingNote: mn })),
-            renderTask("8. Update Buttons and Links", ofType(isEl5Step), (steps) =>
+            renderTask("10. Update Buttons and Links", ofType(isEl5Step), (steps) =>
               renderButtonsSection({ domain, steps, renderScreenshot: rs, missingNote: mn })),
-            renderTask("9. Add and Remove Sections", ofType(isEl6Step), (steps) =>
+            renderTask("11. Add and Remove Sections", ofType(isEl6Step), (steps) =>
               renderSectionsManage({ domain, steps, renderScreenshot: rs, missingNote: mn })),
-            renderTask("10. Duplicate a Section", ofType(isEl7Step), (steps) =>
+            renderTask("12. Duplicate a Section", ofType(isEl7Step), (steps) =>
               renderDuplicateSection({ domain, steps, renderScreenshot: rs, missingNote: mn })),
-            renderTask("11. Save, Update, and Publish", ofType(isEl8Step), (steps) =>
+            renderTask("13. Save, Update, and Publish", ofType(isEl8Step), (steps) =>
               renderSaveStatesSection({ domain, steps, renderScreenshot: rs, missingNote: mn })),
-            renderTask("12. Revision History and Undo", ofType(isEl9Step), (steps) =>
+            renderTask("14. Revision History and Undo", ofType(isEl9Step), (steps) =>
               renderHistorySection({ domain, steps, renderScreenshot: rs, missingNote: mn })),
           ]
         : []),

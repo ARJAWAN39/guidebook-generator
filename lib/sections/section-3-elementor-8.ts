@@ -9,7 +9,7 @@ import type { SectionModule } from "./types";
  * without saving, and learn the safe exit. NOTHING here clicks save.
  */
 
-export const EL8_SECTION_TITLE = "11. Save, Update, and Publish";
+export const EL8_SECTION_TITLE = "13. Save, Update, and Publish";
 
 function identityHaystack(step: PlanStep): string {
   return `${step.urlPath} ${step.title} ${step.targetSelector || ""} ${(step.labels || []).join(" ")} ${(step.highlightSelectors || []).join(" ")}`;
@@ -202,13 +202,13 @@ export interface El8RenderArgs {
 export function renderSaveStatesSection(args: El8RenderArgs): string {
   const { steps, renderScreenshot, missingNote } = args;
   const byId = new Map(steps.map((s) => [s.step.id, s]));
-  let md = `## 11. Save, Update, and Publish\n\n`;
+  let md = `## 13. Save, Update, and Publish\n\n`;
   md += `Know exactly what each save action does before touching the green button.\n\n`;
   const keys = ["publish-states", "save-options", "exit-without-saving"];
   for (let i = 0; i < keys.length; i++) {
     const step = byId.get(`el8-${keys[i]}`);
     const label = step?.step.labels?.join(" + ") || keys[i];
-    md += `### 11.${i + 1} ${label}\n`;
+    md += `### 13.${i + 1} ${label}\n`;
     md += `${step?.step.instruction || ""}\n\n`;
     md += renderScreenshot(step, step?.step.title || label, `11.${i + 1}`) || missingNote;
   }

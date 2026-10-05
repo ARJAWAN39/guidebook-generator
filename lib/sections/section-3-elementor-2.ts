@@ -14,7 +14,7 @@ import type { SectionModule } from "./types";
  * #elementor-navigator, rows .elementor-navigator__element).
  */
 
-export const EL2_SECTION_TITLE = "5. Structure Navigator";
+export const EL2_SECTION_TITLE = "6. Navigator Panel";
 
 function identityHaystack(step: PlanStep): string {
   return `${step.urlPath} ${step.title} ${step.targetSelector || ""} ${(step.labels || []).join(" ")} ${(step.highlightSelectors || []).join(" ")}`;
@@ -342,13 +342,13 @@ export interface El2RenderArgs {
 export function renderNavigatorSection(args: El2RenderArgs): string {
   const { steps, renderScreenshot, missingNote } = args;
   const byId = new Map(steps.map((s) => [s.step.id, s]));
-  let md = `## 5. Structure Navigator\n\n`;
+  let md = `## 6. Navigator Panel\n\n`;
   md += `Lost inside nested containers? The Structure panel is the map of the whole page.\n\n`;
   const keys = ["open-structure", "expand-container", "select-widget", "close-structure"];
   for (let i = 0; i < keys.length; i++) {
     const step = byId.get(`el2-${keys[i]}`);
     const label = step?.step.labels?.join(" + ") || keys[i];
-    md += `### 5.${i + 1} ${label}\n`;
+    md += `### 6.${i + 1} ${label}\n`;
     md += `${step?.step.instruction || ""}\n\n`;
     md += renderScreenshot(step, step?.step.title || label, `5.${i + 1}`) || missingNote;
   }

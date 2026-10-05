@@ -9,7 +9,7 @@ import type { SectionModule } from "./types";
  * repoint its URL. No save is ever clicked; restore reloads to discard.
  */
 
-export const EL5_SECTION_TITLE = "8. Update Buttons and Links";
+export const EL5_SECTION_TITLE = "10. Update Buttons and Links";
 
 function identityHaystack(step: PlanStep): string {
   return `${step.urlPath} ${step.title} ${step.targetSelector || ""} ${(step.labels || []).join(" ")} ${(step.highlightSelectors || []).join(" ")}`;
@@ -235,13 +235,13 @@ export interface El5RenderArgs {
 export function renderButtonsSection(args: El5RenderArgs): string {
   const { steps, renderScreenshot, missingNote } = args;
   const byId = new Map(steps.map((s) => [s.step.id, s]));
-  let md = `## 8. Update Buttons and Links\n\n`;
+  let md = `## 10. Update Buttons and Links\n\n`;
   md += `Buttons are widgets: select one, rewrite its label, repoint its link.\n\n`;
   const keys = ["select-button", "edit-button-text", "set-button-url"];
   for (let i = 0; i < keys.length; i++) {
     const step = byId.get(`el5-${keys[i]}`);
     const label = step?.step.labels?.join(" + ") || keys[i];
-    md += `### 8.${i + 1} ${label}\n`;
+    md += `### 10.${i + 1} ${label}\n`;
     md += `${step?.step.instruction || ""}\n\n`;
     md += renderScreenshot(step, step?.step.title || label, `8.${i + 1}`) || missingNote;
   }
