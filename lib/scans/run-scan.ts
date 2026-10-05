@@ -1,5 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
-import { chromium, type BrowserContextOptions, type Locator, type Page } from "playwright";
+import fs from "node:fs";
+import path from "node:path";
+import { chromium, type BrowserContext, type BrowserContextOptions, type Locator, type Page } from "playwright";
 import { authenticateWordPress, AuthenticationBlockedError } from "./authenticate";
 import { installBrowserGuards } from "./browser-guards";
 import { waitForIconFonts } from "../sections/page-ready";
@@ -475,26 +477,89 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
     const origin = new URL(auth.siteBaseUrl).origin;
     const screenshotPrefix = `scans/${scanId}/screens`;
 
-    // Launch Playwright Browser for DOM discovery & step execution
-    const browser = await chromium.launch({
-      headless: true,
-      args: [
-        `--host-resolver-rules=${chromiumHostResolverRule(target.hostname, pinnedAddress)}`,
-        "--disable-dev-shm-usage",
-        "--no-sandbox",
-        "--disable-setuid-sandbox",
-        "--disable-gpu",
-      ],
-    });
+    // Shared HTTP asset cache (NOT result reuse): Chromium profile surgery.
+    // Each scan gets a FRESH profile (empty cookies/storage every time, so no
+    // session or state bleeds across clients), but the previous scan's HTTP
+    // Cache + V8 Code Cache are copied in: static JS/CSS/fonts skip
+    // re-downloading while every navigation, annotation, review and
+    // screenshot still runs live. Authenticated HTML is no-store and never
+    // persists; Chromium evicts cache entries by its own policy. Single-scan
+    // worker assumed for the best-effort seed write-back below.
+    const profileRoot = path.join(process.cwd(), ".cache", "chromium-profiles");
+    const seedProfileDir = path.join(profileRoot, "_http-seed");
+    const scanProfileDir = path.join(profileRoot, `scan-${scanId}`);
+    const cacheSubdirs = ["Default/Cache", "Default/Code Cache"];
+    const seedInto = (destDir: string): void => {
+      for (const sub of cacheSubdirs) {
+        const src = path.join(seedProfileDir, sub);
+        if (!fs.existsSync(src)) continue;
+        fs.mkdirSync(path.join(destDir, sub), { recursive: true });
+        fs.cpSync(src, path.join(destDir, sub), { recursive: true });
+      }
+    };
+    try {
+      fs.rmSync(scanProfileDir, { recursive: true, force: true });
+    } catch {
+      // fresh start anyway
+    }
+    try {
+      seedInto(scanProfileDir);
+    } catch {
+      // corrupt seed: proceed cold, the scan still works
+    }
 
-    const context = await browser.newContext({
-      storageState,
-      viewport: { width: 1440, height: 1000 },
-      userAgent:
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
-      colorScheme: "light",
-      locale: "en-US",
-    });
+    // Launch Playwright Browser for DOM discovery & step execution
+    const launchArgs = [
+      `--host-resolver-rules=${chromiumHostResolverRule(target.hostname, pinnedAddress)}`,
+      "--disable-dev-shm-usage",
+      "--no-sandbox",
+      "--disable-setuid-sandbox",
+      "--disable-gpu",
+    ];
+    let context: BrowserContext;
+    try {
+      context = await chromium.launchPersistentContext(scanProfileDir, {
+        headless: true,
+        args: launchArgs,
+        viewport: { width: 1440, height: 1000 },
+        userAgent:
+          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+        colorScheme: "light",
+        locale: "en-US",
+      });
+    } catch {
+      // Seed may be from an incompatible build: retry with a clean profile.
+      try {
+        fs.rmSync(scanProfileDir, { recursive: true, force: true });
+      } catch {
+        // ignore
+      }
+      context = await chromium.launchPersistentContext(scanProfileDir, {
+        headless: true,
+        args: launchArgs,
+        viewport: { width: 1440, height: 1000 },
+        userAgent:
+          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+        colorScheme: "light",
+        locale: "en-US",
+      });
+    }
+
+    // Apply this scan's login cookies only (localStorage unused by WP auth).
+    // Clearing first is belt-and-braces: the profile is fresh, but a retried
+    // launch above could theoretically reuse remnants.
+    await context.clearCookies().catch(() => undefined);
+    const jarCookies = ((storageState as { cookies?: Array<{ name: string; value: string; domain?: string; path?: string; expires?: number; httpOnly?: boolean; secure?: boolean; sameSite?: "Strict" | "Lax" | "None" }> }).cookies || [])
+      .filter((c) => c.name && typeof c.value === "string")
+      .map((c) => ({
+        name: c.name,
+        value: c.value,
+        ...(c.domain ? { domain: c.domain } : {}),
+        ...(c.path ? { path: c.path } : {}),
+      }));
+    if (jarCookies.length > 0) {
+      await context.addCookies(jarCookies as Parameters<BrowserContext["addCookies"]>[0]);
+    }
 
     await installBrowserGuards(context, {
       allowLoginPost: false,
@@ -1781,7 +1846,25 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
     });
 
     await context.close().catch(() => undefined);
-    await browser.close().catch(() => undefined);
+    // Write this scan's warmed HTTP cache back to the seed for the next
+    // scan, then delete the per-scan profile (cookies included). Best
+    // effort only: a missing/corrupt seed just means the next scan starts
+    // cold, which is today's behavior anyway.
+    try {
+      for (const sub of cacheSubdirs) {
+        const src = path.join(scanProfileDir, sub);
+        if (!fs.existsSync(src)) continue;
+        fs.mkdirSync(path.join(seedProfileDir, sub), { recursive: true });
+        fs.cpSync(src, path.join(seedProfileDir, sub), { recursive: true });
+      }
+    } catch {
+      // ignore seed failures
+    }
+    try {
+      fs.rmSync(scanProfileDir, { recursive: true, force: true });
+    } catch {
+      // ignore cleanup failures
+    }
 
     const coverage: CoverageReport = {
       adapters: [...components].sort(),
