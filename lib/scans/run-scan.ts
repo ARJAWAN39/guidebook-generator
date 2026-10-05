@@ -1587,24 +1587,12 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
       );
     };
 
-    /**
-     * Unified capture pool (Phase B): every step runs on one of up to `limit`
-     * worker lanes. Stateless steps get a fresh dedicated page each; editor
-     * steps (`action=elementor`) share a sticky page per lane, prewarmed once
-     * the first time that lane takes one. Reviews run serially per item, so
-     * overlap happens across lanes naturally. Ordering is restored by the
-     * plan-order sort afterwards; all bookkeeping is set/counter based.
-     * No caches, no shared browser state between items.
-     */
     async function runPool(
       queue: typeof indexedSteps,
       limit: number,
     ): Promise<ExecutedStep[]> {
       const results: Array<ExecutedStep | null> = new Array(queue.length).fill(null);
       let next = 0;
-      interface LaneState {
-        editor: Page | null;
-      }
       const tapConsole = (stepPage: Page) => {
         stepPage.on("console", (message) => {
           if (message.type() === "error") {
@@ -1618,29 +1606,7 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
           }
         });
       };
-      const newLanePage = async (): Promise<Page> => {
-        const stepPage = await context.newPage();
-        stepPage.setDefaultTimeout(25_000);
-        stepPage.setDefaultNavigationTimeout(25_000);
-        tapConsole(stepPage);
-        return stepPage;
-      };
-      const ensureEditorPage = async (lane: LaneState): Promise<Page> => {
-        if (!lane.editor) {
-          const editorPage = await newLanePage();
-          if (discoveredElementorUrl) {
-            try {
-              await editorPage.goto(discoveredElementorUrl, { waitUntil: "commit", timeout: 15_000 });
-              await settlePage(editorPage);
-            } catch {
-              // non-fatal: capture navigates as needed
-            }
-          }
-          lane.editor = editorPage;
-        }
-        return lane.editor;
-      };
-      const runOne = async (qi: number, lane: LaneState): Promise<void> => {
+      const runOne = async (qi: number): Promise<void> => {
         const item = queue[qi];
         const laneTab: "core" | "visual" = isVisualStep(item.step) ? "visual" : "core";
         await checkControl();
@@ -1654,18 +1620,18 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
           await updateScan(scanId, { stage: "capturing_evidence", progress, detectedComponents: [...components] });
           return;
         }
-        const isEditor = item.step.urlPath.includes("action=elementor");
-        const stepPage = isEditor ? await ensureEditorPage(lane) : await newLanePage();
+        const stepPage = await context.newPage();
+        stepPage.setDefaultTimeout(25_000);
+        stepPage.setDefaultNavigationTimeout(25_000);
+        tapConsole(stepPage);
         try {
           const outcome = await captureStepEvidence(stepPage, item.step, item.stepNum, laneTab);
           if (outcome === null) {
             executedStepIds.add(item.step.id);
           } else if ("kind" in outcome) {
             // Single-use page is done: close NOW so its background downloads
-            // (e.g. hero video) stop contending with the other lanes while
-            // the review settles. Sticky editor pages stay for later steps;
-            // the finally-close below is then a harmless no-op.
-            if (!isEditor) await stepPage.close().catch(() => undefined);
+            // stop contending with the other lanes while the review settles.
+            await stepPage.close().catch(() => undefined);
             const reviewed = await reviewCapturedEvidence(outcome).catch(() => null);
             if (reviewed) results[qi] = reviewed;
             executedStepIds.add(item.step.id);
@@ -1676,24 +1642,17 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
           markSectionCheckpoint();
           await updateScan(scanId, { stage: "capturing_evidence", progress, detectedComponents: [...components] });
         } finally {
-          // Stateless pages are single-use; sticky editor pages survive for
-          // the lane's later editor steps and close with the lane.
-          if (!isEditor) await stepPage.close().catch(() => undefined);
+          await stepPage.close().catch(() => undefined);
         }
       };
       const workerCount = Math.max(1, Math.min(limit, queue.length));
       const lanes: Array<Promise<void>> = [];
       for (let w = 0; w < workerCount; w++) {
         lanes.push((async () => {
-          const lane: LaneState = { editor: null };
-          try {
-            while (next < queue.length) {
-              const qi = next;
-              next += 1;
-              await runOne(qi, lane);
-            }
-          } finally {
-            await lane.editor?.close().catch(() => undefined);
+          while (next < queue.length) {
+            const qi = next;
+            next += 1;
+            await runOne(qi);
           }
         })());
       }
@@ -1701,12 +1660,85 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
       return results.filter((r): r is ExecutedStep => r !== null);
     }
 
-    // Unified pool: every step runs on a worker lane with an optional sticky
-    // editor page (prewarmed once per lane that actually takes editor
-    // steps). Max 3 concurrent pages. Ordering restored by plan sort below.
+    /**
+     * Editor lane: strictly serial on ONE shared prewarmed page. Parallel
+     * full editor loads thundering-herd the thin pipe (measured: 2 of 3
+     * lanes starve with trend 0→0 while one limps through in 200s+), so
+     * editor steps never run concurrently with each other — one editor
+     * load per scan, then cheap serial steps on the warm DOM.
+     */
+    async function runEditorSerial(queue: typeof indexedSteps): Promise<ExecutedStep[]> {
+      const results: ExecutedStep[] = [];
+      if (queue.length === 0) return results;
+      const editorPage = await context.newPage();
+      editorPage.setDefaultTimeout(25_000);
+      editorPage.setDefaultNavigationTimeout(25_000);
+      editorPage.on("console", (message) => {
+        if (message.type() === "error") {
+          void recordFinding({
+            scanId,
+            severity: "warning",
+            kind: "console_error",
+            url: redactUrl(editorPage.url()),
+            message: redactSensitiveText(message.text()).slice(0, 2_000),
+          });
+        }
+      });
+      try {
+        if (discoveredElementorUrl) {
+          try {
+            await editorPage.goto(discoveredElementorUrl, { waitUntil: "commit", timeout: 15_000 });
+            await settlePage(editorPage);
+          } catch {
+            // non-fatal: capture navigates as needed
+          }
+        }
+        for (const item of queue) {
+          await checkControl();
+          const sid = sectionIdForPlanStep(item.step);
+          if (sid) progress.currentSection = sid;
+          const reused = await reusedExecutedStep(item.step);
+          if (reused) {
+            results.push(reused);
+            executedStepIds.add(item.step.id);
+            markSectionCheckpoint();
+            await updateScan(scanId, { stage: "capturing_evidence", progress, detectedComponents: [...components] });
+            continue;
+          }
+          const outcome = await captureStepEvidence(editorPage, item.step, item.stepNum, "visual");
+          if (outcome === null) {
+            executedStepIds.add(item.step.id);
+          } else if ("kind" in outcome) {
+            const reviewed = await reviewCapturedEvidence(outcome).catch(() => null);
+            if (reviewed) results.push(reviewed);
+            executedStepIds.add(item.step.id);
+          } else {
+            results.push(outcome);
+            executedStepIds.add(item.step.id);
+          }
+          markSectionCheckpoint();
+          await updateScan(scanId, { stage: "capturing_evidence", progress, detectedComponents: [...components] });
+        }
+      } finally {
+        await editorPage.close().catch(() => undefined);
+      }
+      return results;
+    }
+
+    // Editor steps share ONE serial lane (never concurrent with each other):
+    // parallel full editor loads thundering-herd the thin pipe (measured:
+    // 2 of 3 lanes starve while one limps through). Stateless steps keep
+    // the 3-lane pool. Max 4 pages briefly, 1 heavy + 3 light.
+    // Ordering restored by plan sort below.
+    const editorItems = indexedSteps.filter((s) => s.step.urlPath.includes("action=elementor"));
+    const statelessItems = indexedSteps.filter((s) => !s.step.urlPath.includes("action=elementor"));
     let allExecutedSteps: ExecutedStep[] = [];
     const tCaptureAll = Date.now();
-    allExecutedSteps = await runPool(indexedSteps, 3);
+    const [editorResults, statelessResults] = await Promise.all([
+      runEditorSerial(editorItems),
+      runPool(statelessItems, 3),
+    ]);
+    allExecutedSteps = [...editorResults, ...statelessResults];
 
     // The final step's review leaves its annotation boxes in this page's DOM
     // (cleanup now happens at the next capture's start). Clear them so the
