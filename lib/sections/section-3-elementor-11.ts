@@ -3,6 +3,7 @@ import type { PlanStep, SiteDiscoveryContext } from "../ai/planner";
 import type { ExecutedStep } from "../ai/synthesizer";
 import type { SectionModule } from "./types";
 import { waitForEl1Stable, waitForEl1Progress } from "./section-3-elementor-1";
+import { allowHeroVideo } from "./section-3-entry";
 
 /**
  * Section 3 Elementor 11 — Responsive Mode Switcher
@@ -99,6 +100,9 @@ export async function prepareEl11Step(page: Page, stepKey: string): Promise<void
       throw new Error(`section-3-elementor-11:prepare:${stepKey}: editor failed to load (trend ${prog.trend})`);
     }
   }
+  // Preview canvas shows behind panels: let the hero video through so it
+  // paints instead of staying grey.
+  await allowHeroVideo(page);
   void stepKey;
 }
 

@@ -1699,6 +1699,9 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
       const editorPage = await context.newPage();
       editorPage.setDefaultTimeout(25_000);
       editorPage.setDefaultNavigationTimeout(25_000);
+      // Preview canvas shows behind every editor figure: let hero videos
+      // through once per editor page so previews paint instead of grey.
+      await allowHeroVideo(editorPage);
       editorPage.on("console", (message) => {
         if (message.type() === "error") {
           void recordFinding({

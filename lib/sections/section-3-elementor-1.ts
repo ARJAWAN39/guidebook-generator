@@ -231,10 +231,13 @@ export async function prepareEl1Step(page: Page, stepKey: string): Promise<void>
       throw new Error(`section-3-elementor-1:prepare:${stepKey}: editor failed to load (trend ${prog.trend})`);
     }
   }
+  // Every editor figure shows the preview canvas behind panels: opt the
+  // hero video back in (scan guards block media) so it paints instead of
+  // staying grey. Cheap after the first step (stream continues on page).
+  await allowHeroVideo(page);
   if (stepKey === "canvas") {
-    // Canvas figure needs the painted preview: opt the hero video back in
-    // (scan guards block media), wait for first frames, then pause it.
-    await allowHeroVideo(page);
+    // Canvas figure needs the painted preview frozen: wait for first frames,
+    // then pause it.
     await page.waitForFunction(() => {
       const vids = document.querySelectorAll("video");
       for (let i = 0; i < vids.length; i++) {
