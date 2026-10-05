@@ -10,7 +10,7 @@ import {
   recordFinding,
   recordScreen,
 } from "./db";
-import { deleteArtifact, getCredentials, putArtifact, signedArtifactUrl } from "./object-store";
+import { getCredentials, putArtifact, signedArtifactUrl } from "./object-store";
 import {
   assertPublicHttpUrl,
   chromiumHostResolverRule,
