@@ -1297,6 +1297,60 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
       } catch (stepErr) {
         await restoreAdminPageAfterScreenshot(targetPage).catch(() => undefined);
         console.warn(`[${tabName.toUpperCase()}] Step ${stepNum} failed during execution:`, stepErr);
+        // Editor-load forensics: when the fail-closed gate fires (editor never
+        // loads on some client site), bring back the DOM fingerprint so we can
+        // tell version drift apart from slowness without needing their login.
+        if (String(stepErr instanceof Error ? stepErr.message : stepErr).includes("editor failed to load")) {
+          try {
+            const forensics = await targetPage.evaluate(() => {
+              const scripts: string[] = [];
+              const tags = document.querySelectorAll("script[src]");
+              for (let i = 0; i < tags.length && scripts.length < 40; i++) {
+                const src = (tags[i] as HTMLScriptElement).getAttribute("src") || "";
+                if (/elementor|wp-|jquery|react|wp\.com/i.test(src)) scripts.push(src.slice(-100));
+              }
+              const css: string[] = [];
+              const links = document.querySelectorAll("link[rel='stylesheet']");
+              for (let i = 0; i < links.length && css.length < 20; i++) {
+                const href = (links[i] as HTMLLinkElement).getAttribute("href") || "";
+                if (/elementor|wp-|admin-bar/i.test(href)) css.push(href.slice(-100));
+              }
+              const count = (sel: string): number => {
+                try {
+                  return document.querySelectorAll(sel).length;
+                } catch {
+                  return -1;
+                }
+              };
+              return {
+                url: window.location.href.slice(0, 160),
+                title: document.title.slice(0, 120),
+                bodyTextLen: (document.body?.innerText || "").replace(/\s+/g, " ").length,
+                scripts,
+                css,
+                counts: {
+                  elementorWrappers: count(".elementor-element-wrapper"),
+                  elementorPanel: count("#elementor-panel, .elementor-panel"),
+                  previewIframe: count("#elementor-preview-iframe"),
+                  loader: count("#elementor-loading, .elementor-loading"),
+                  topBarButtons: count("header button"),
+                },
+              };
+            }).catch(() => null);
+            if (forensics) {
+              await recordFinding({
+                scanId,
+                severity: "warning",
+                kind: "editor_load_forensics",
+                url: redactUrl(targetPage.url()),
+                message: `${planStep.title}: editor failed to load; DOM fingerprint captured.`,
+                metadata: { forensics },
+              });
+            }
+          } catch {
+            // forensics must never break the scan
+          }
+        }
         return null;
       }
     }
