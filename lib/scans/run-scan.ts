@@ -726,7 +726,15 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
         const duplicateReason = !isExemptFromDeduplication && capturedScreenSignatures.has(analysis.signature)
           ? "This screen already has a captured representative screenshot."
           : undefined;
-        const exclusionReason = invalidReason || mismatchReason || duplicateReason;
+        let exclusionReason = invalidReason || mismatchReason || duplicateReason;
+        if (isElementorStep && invalidReason && !mismatchReason && !duplicateReason) {
+          // Editor steps get patience, not instant exclusion: the prepare
+          // gate (reload + trend patience) decides with far more evidence
+          // than this first-look check. Hard page-type mismatches still
+          // exclude below.
+          process.stdout.write(`[${tabName.toUpperCase()} Step ${stepNum}/${planSteps.length}] ${planStep.title} -> Invalid-evidence ignored for editor step (${invalidReason}), prepare gate decides\n`);
+          exclusionReason = undefined;
+        }
         if (exclusionReason) {
           progress.skippedActions += 1;
           await recordFinding({
@@ -945,13 +953,12 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
           planStep.labels = annotationResult.labels;
         }
 
-        // Pre-capture relief for editor steps: pause any (replayed) video and
-        // drain the event loop briefly so the screenshot IPC gets through.
-        // A bare wait alone would not help — the download continues regardless.
-        if (planStep.urlPath.includes("action=elementor") || targetPage.url().includes("action=elementor")) {
-          await pauseEditorVideos(targetPage);
-          await targetPage.waitForTimeout(2500).catch(() => undefined);
-        }
+        // Global pre-capture relief for every step: a playing video on ANY
+        // lane (e.g. the arrival hero streaming concurrently) pegs weak CPUs
+        // until screenshot IPC starves — measured dead screenshots on healthy
+        // pages. Pause everything, drain briefly, then shoot.
+        await pauseEditorVideos(targetPage);
+        await targetPage.waitForTimeout(1500).catch(() => undefined);
 
         // Cheap pre-screen before capture: a still-loading editor shell must
         // never become a figure (fail closed, no shot, no LLM review spent).
