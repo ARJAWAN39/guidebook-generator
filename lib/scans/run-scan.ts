@@ -169,6 +169,39 @@ function taskOwnerFor(step: PlanStep): { owner: SectionTaskOwner; key: string } 
   return { owner, key: step.id.startsWith(owner.prefix) ? step.id.slice(owner.prefix.length) : step.id };
 }
 
+/**
+ * Pause every video on the page AND inside the Elementor preview iframe.
+ * A playing 4K background video pegs weak CPUs (software decode), starving
+ * the renderer until even screenshot IPC times out — measured 36s of dead
+ * screenshots on editor steps while the video streamed. Pausing stops decode
+ * instantly (download may trickle on, harmlessly); the frozen frame still
+ * shows painted content. Flat evaluates only (no arrow helpers).
+ */
+async function pauseEditorVideos(targetPage: Page): Promise<void> {
+  try {
+    await targetPage.evaluate(() => {
+      const vids = document.querySelectorAll("video");
+      for (let i = 0; i < vids.length; i++) {
+        const v = vids[i] as HTMLVideoElement;
+        if (!v.paused) v.pause();
+      }
+    }).catch(() => undefined);
+    const frameEl = await targetPage.$("#elementor-preview-iframe").catch(() => null);
+    const frame = frameEl ? await frameEl.contentFrame().catch(() => null) : null;
+    if (frame) {
+      await frame.evaluate(() => {
+        const vids = document.querySelectorAll("video");
+        for (let i = 0; i < vids.length; i++) {
+          const v = vids[i] as HTMLVideoElement;
+          if (!v.paused) v.pause();
+        }
+      }).catch(() => undefined);
+    }
+  } catch {
+    // never break capture
+  }
+}
+
 async function settlePage(page: Page) {
   const currentUrl = page.url();
   const isElementor = currentUrl.includes("action=elementor") || currentUrl.includes("elementor");
@@ -863,6 +896,11 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
           await settlePage(targetPage);
         }
         capSplit.nav = Date.now() - tNav;
+        // Editor pages stream background video from here on: pause decode
+        // early so analyze/annotate don't run on a pegged renderer.
+        if (planStep.urlPath.includes("action=elementor") || targetPage.url().includes("action=elementor")) {
+          await pauseEditorVideos(targetPage);
+        }
 
         const tInteract = Date.now();
         if (planStep.action === "hover" && planStep.targetSelector) {
@@ -1186,6 +1224,14 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
         // Keep planStep labels synchronized with what was actually rendered on the image
         if (annotationResult.labels && annotationResult.labels.length > 0) {
           planStep.labels = annotationResult.labels;
+        }
+
+        // Pre-capture relief for editor steps: pause any (replayed) video and
+        // drain the event loop briefly so the screenshot IPC gets through.
+        // A bare wait alone would not help — the download continues regardless.
+        if (planStep.urlPath.includes("action=elementor") || targetPage.url().includes("action=elementor")) {
+          await pauseEditorVideos(targetPage);
+          await targetPage.waitForTimeout(2500).catch(() => undefined);
         }
 
         // Cheap pre-screen before capture: a still-loading editor shell must
