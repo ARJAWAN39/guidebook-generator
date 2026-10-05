@@ -636,14 +636,28 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
       // Priority stays deterministic: REST > edit.php table > homepage bar.
       // No caching: every scan re-discovers live.
       const probeRest: Promise<string | undefined> = (async () => {
-        // 1. Fast-path: Check WordPress REST API pages first
+        // 1. Fast-path: Check WordPress REST API pages first. Prefer the
+        // homepage (root link) built with Elementor, else any Elementor
+        // page, else the old first-non-sample fallback.
         if (!apiDiscovery.postTypes) return undefined;
         try {
-          const apiPagesUrl = new URL("wp-json/wp/v2/pages?per_page=10", auth.siteBaseUrl);
+          const apiPagesUrl = new URL("wp-json/wp/v2/pages?per_page=10&_fields=id,slug,link,content", auth.siteBaseUrl);
           const pagesRes = await fetch(apiPagesUrl.toString(), { signal: AbortSignal.timeout(5000) });
           if (!pagesRes.ok) return undefined;
-          const pagesJson = (await pagesRes.json()) as Array<{ id: number; slug?: string }>;
-          const targetPage = pagesJson.find((p) => p.slug !== "sample-page" && p.slug !== "privacy-policy") || pagesJson[0];
+          const pagesJson = (await pagesRes.json()) as Array<{ id: number; slug?: string; link?: string; content?: { rendered?: string } }>;
+          const hasMarkers = (p: { content?: { rendered?: string } }): boolean =>
+            /data-elementor-type|elementor-element|elementor-section/i.test(p.content?.rendered || "");
+          const isHomepage = (p: { link?: string }): boolean => {
+            try {
+              return new URL(p.link || "", auth.siteBaseUrl).pathname.replace(/\/+$/, "") === "";
+            } catch {
+              return false;
+            }
+          };
+          const targetPage =
+            pagesJson.find((p) => isHomepage(p) && hasMarkers(p)) ||
+            pagesJson.find((p) => hasMarkers(p)) ||
+            pagesJson.find((p) => p.slug !== "sample-page" && p.slug !== "privacy-policy") || pagesJson[0];
           if (targetPage?.id) {
             return new URL(`post.php?post=${targetPage.id}&action=elementor`, auth.adminUrl).toString();
           }
@@ -662,12 +676,19 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
           await editProbePage.goto(new URL("edit.php?post_type=page", auth.adminUrl).toString(), { waitUntil: "commit", timeout: 15_000 }).catch(() => null);
           await editProbePage.waitForSelector("#the-list tr", { state: "attached", timeout: 8_000 }).catch(() => undefined);
           return editProbePage.evaluate(() => {
+            // Prefer the Home-titled row so editor figures open the homepage;
+            // fall back to the first Elementor row as before.
             const rows = document.querySelectorAll("#the-list tr");
+            let fallback: string | undefined;
             for (const row of Array.from(rows)) {
               const editWithElementor = row.querySelector("a[href*='post.php'][href*='action=elementor']") as HTMLAnchorElement | null;
-              if (editWithElementor?.href) return editWithElementor.href;
+              if (!editWithElementor?.href) continue;
+              if (!fallback) fallback = editWithElementor.href;
+              const titleEl = row.querySelector(".row-title");
+              const title = (titleEl?.textContent || "").trim().toLowerCase();
+              if (/^(home|homepage|front page)(\s|-|$)/.test(title)) return editWithElementor.href;
             }
-            return undefined;
+            return fallback;
           }).catch(() => undefined);
         })();
         // 3. Public homepage admin bar.
