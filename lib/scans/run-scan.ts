@@ -1385,6 +1385,26 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
       );
     };
 
+    // Heavy-op mutex: the arrival video download and the first (cold) editor
+    // load each saturate the thin pipe + weak CPUs alone; running either
+    // alongside other lanes starves everyone (measured 36s dead screenshots
+    // and frozen 0→0 trends). Heavy captures run exclusively; light steps
+    // keep all lanes. Reviews/analysis never hold the slot.
+    let heavySlot: Promise<void> = Promise.resolve();
+    const runHeavyExclusive = async <T>(fn: () => Promise<T>): Promise<T> => {
+      const prev = heavySlot;
+      let release!: () => void;
+      heavySlot = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await prev;
+      try {
+        return await fn();
+      } finally {
+        release();
+      }
+    };
+
     async function runPool(
       queue: typeof indexedSteps,
       limit: number,
@@ -1423,7 +1443,11 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
         stepPage.setDefaultNavigationTimeout(25_000);
         tapConsole(stepPage);
         try {
-          const outcome = await captureStepEvidence(stepPage, item.step, item.stepNum, laneTab);
+          // Arrival carries the 50MB hero: capture it exclusively so its
+          // download doesn't starve the other lanes' renderers.
+          const outcome = isArrivalElementor(item.step)
+            ? await runHeavyExclusive(() => captureStepEvidence(stepPage, item.step, item.stepNum, laneTab))
+            : await captureStepEvidence(stepPage, item.step, item.stepNum, laneTab);
           if (outcome === null) {
             executedStepIds.add(item.step.id);
           } else if ("kind" in outcome) {
@@ -1494,6 +1518,10 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
             // non-fatal: capture navigates as needed
           }
         }
+        // First real capture does the cold editor load: run it exclusively so
+        // no stateless lane contends for pipe/CPU mid-hydration. Later steps
+        // ride the warm page concurrently with the pool.
+        let coldLoadDone = false;
         for (const item of queue) {
           await checkControl();
           const sid = sectionIdForPlanStep(item.step);
@@ -1506,7 +1534,13 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
             await updateScan(scanId, { stage: "capturing_evidence", progress, detectedComponents: [...components] });
             continue;
           }
-          const outcome = await captureStepEvidence(editorPage, item.step, item.stepNum, "visual");
+          const captureOnce = () => captureStepEvidence(editorPage, item.step, item.stepNum, "visual");
+          const outcome = !coldLoadDone
+            ? await runHeavyExclusive(async () => {
+                coldLoadDone = true;
+                return captureOnce();
+              })
+            : await captureOnce();
           if (outcome === null) {
             executedStepIds.add(item.step.id);
           } else if ("kind" in outcome) {
