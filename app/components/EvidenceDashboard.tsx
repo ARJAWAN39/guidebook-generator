@@ -4,6 +4,7 @@ import { useState, useMemo } from "react";
 import Image from "next/image";
 import { marked } from "marked";
 import type { ScanSnapshot } from "@/lib/scans/types";
+import RecapturePanel from "./RecapturePanel";
 
 interface Props {
   snapshot: ScanSnapshot;
@@ -13,7 +14,7 @@ interface Props {
 }
 
 export default function EvidenceDashboard({ snapshot, session, onReset, onSnapshotUpdate }: Props) {
-  const [activeTab, setActiveTab] = useState<"guidebook" | "understanding" | "screens" | "plan" | "links">("guidebook");
+  const [activeTab, setActiveTab] = useState<"guidebook" | "understanding" | "screens" | "plan" | "links" | "fix">("guidebook");
   const [copied, setCopied] = useState(false);
   const [resynthesizing, setResynthesizing] = useState(false);
   const [toastMessage, setToastMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
@@ -260,6 +261,13 @@ export default function EvidenceDashboard({ snapshot, session, onReset, onSnapsh
         >
           🛡️ Safety Log
         </button>
+        <button
+          className={activeTab === "fix" ? "btn-primary" : "btn-secondary"}
+          onClick={() => setActiveTab("fix")}
+          style={{ padding: "8px 20px" }}
+        >
+          🔧 Fix Missing Figures
+        </button>
       </div>
 
       {/* Tab 1: Rendered Guidebook */}
@@ -457,6 +465,31 @@ export default function EvidenceDashboard({ snapshot, session, onReset, onSnapsh
               </div>
             ))}
           </div>
+        </section>
+      )}
+
+      {/* Tab: Fix Missing Figures (single-step recapture) */}
+      {activeTab === "fix" && (
+        <section className="glass-card" style={{ padding: "32px" }}>
+          <h2 style={{ marginBottom: "8px" }}>Fix Missing Figures</h2>
+          <p style={{ color: "var(--text-secondary)", marginBottom: "24px" }}>
+            Re-capture one figure at a time without re-running the whole scan. The guide rebuilds itself when the new screenshot lands.
+          </p>
+          <RecapturePanel
+            scanId={session.scanId}
+            accessToken={session.accessToken}
+            plan={snapshot.plan}
+            screens={snapshot.screens}
+            onRefreshed={async () => {
+              const res = await fetch(`/api/scans/${session.scanId}`, {
+                headers: { Authorization: `Bearer ${session.accessToken}` },
+              });
+              if (!res.ok) return;
+              const data = await res.json().catch(() => null);
+              const snap = data?.snapshot || data;
+              if (snap && onSnapshotUpdate) onSnapshotUpdate(snap);
+            }}
+          />
         </section>
       )}
 

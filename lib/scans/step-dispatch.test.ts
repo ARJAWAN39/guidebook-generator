@@ -1,0 +1,59 @@
+import { describe, expect, it } from "vitest";
+import { classifyStep, taskOwnerFor, TASK_OWNERS } from "./step-dispatch";
+import type { PlanStep } from "../ai/planner";
+
+function fakeStep(partial: Partial<PlanStep> & { id: string }): PlanStep {
+  return {
+    stepNumber: 1,
+    sectionTitle: "t",
+    title: "T",
+    instruction: "x",
+    urlPath: "index.php",
+    action: "navigate",
+    highlightSelectors: [],
+    figureCaption: "f",
+    ...partial,
+  } as PlanStep;
+}
+
+describe("step-dispatch", () => {
+  it("routes dashboard, entry and el1 steps to their owners", () => {
+    const dash = classifyStep(
+      fakeStep({ id: "d", title: "Main WordPress Dashboard Overview", urlPath: "index.php" }),
+    );
+    expect(dash.isDashboardOwned).toBe(true);
+    expect(dash.task).toBeNull();
+
+    const arrival = classifyStep(
+      fakeStep({
+        id: "section-arrival-elementor",
+        title: "Live Public Website — Edit with Elementor Button",
+        urlPath: "https://site.test/",
+        targetSelector: '[id^="wp-admin-bar-elementor_edit"]',
+        labels: ["Edit with Elementor"],
+        highlightSelectors: ['[id^="wp-admin-bar-elementor_edit"]'],
+      }),
+    );
+    expect(arrival.isArrivalElementorOwned).toBe(true);
+
+    const el1 = classifyStep(fakeStep({ id: "el1-add", title: "Top Bar — Add Element" }));
+    expect(el1.isEl1Owned).toBe(true);
+  });
+
+  it("routes el2–el11 steps to task owners with stripped keys", () => {
+    expect(TASK_OWNERS.length).toBe(10);
+    const el9 = classifyStep(fakeStep({ id: "el9-revisions-tab", title: "History" }));
+    expect(el9.task?.owner.prefix).toBe("el9-");
+    expect(el9.task?.key).toBe("revisions-tab");
+    const el10 = classifyStep(fakeStep({ id: "el10-grid", title: "Widget Grid" }));
+    expect(el10.task?.owner.prefix).toBe("el10-");
+    expect(taskOwnerFor(fakeStep({ id: "el11-devices", title: "Responsive" }))?.key).toBe("devices");
+  });
+
+  it("falls through to generic for unknown steps", () => {
+    const c = classifyStep(fakeStep({ id: "misc-1", title: "Something custom" }));
+    expect(c.isDashboardOwned).toBe(false);
+    expect(c.isEl1Owned).toBe(false);
+    expect(c.task).toBeNull();
+  });
+});

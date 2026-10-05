@@ -4,6 +4,8 @@ import path from "node:path";
 import { chromium, type BrowserContext, type BrowserContextOptions, type Locator, type Page } from "playwright";
 import { authenticateWordPress, AuthenticationBlockedError } from "./authenticate";
 import { installBrowserGuards } from "./browser-guards";
+import { pauseEditorVideos, settlePage } from "./settle";
+import { pageHasInvalidEvidence, screenMatchesPlan } from "./evidence-checks";
 import { waitForIconFonts } from "../sections/page-ready";
 import {
   getScanWorkerRecord,
@@ -33,85 +35,13 @@ import { SECTION_REGISTRY, sectionIdForPlanStep } from "../sections/registry";
 import {
   annotateDashboardControls,
   captureDashboardScreenshot,
-  isDashboardStep,
 } from "../sections/section-2";
 import {
   annotateEl1Step,
   captureEl1Screenshot,
-  isEl1Step,
   prepareEl1Step,
   restoreEl1Step,
 } from "../sections/section-3-elementor-1";
-import {
-  annotateEl2Step,
-  captureEl2Screenshot,
-  isEl2Step,
-  prepareEl2Step,
-  restoreEl2Step,
-} from "../sections/section-3-elementor-2";
-import {
-  annotateEl3Step,
-  captureEl3Screenshot,
-  isEl3Step,
-  prepareEl3Step,
-  restoreEl3Step,
-} from "../sections/section-3-elementor-3";
-import {
-  annotateEl4Step,
-  captureEl4Screenshot,
-  isEl4Step,
-  prepareEl4Step,
-  restoreEl4Step,
-} from "../sections/section-3-elementor-4";
-import {
-  annotateEl5Step,
-  captureEl5Screenshot,
-  isEl5Step,
-  prepareEl5Step,
-  restoreEl5Step,
-} from "../sections/section-3-elementor-5";
-import {
-  annotateEl6Step,
-  captureEl6Screenshot,
-  isEl6Step,
-  prepareEl6Step,
-  restoreEl6Step,
-} from "../sections/section-3-elementor-6";
-import {
-  annotateEl7Step,
-  captureEl7Screenshot,
-  isEl7Step,
-  prepareEl7Step,
-  restoreEl7Step,
-} from "../sections/section-3-elementor-7";
-import {
-  annotateEl8Step,
-  captureEl8Screenshot,
-  isEl8Step,
-  prepareEl8Step,
-  restoreEl8Step,
-} from "../sections/section-3-elementor-8";
-import {
-  annotateEl9Step,
-  captureEl9Screenshot,
-  isEl9Step,
-  prepareEl9Step,
-  restoreEl9Step,
-} from "../sections/section-3-elementor-9";
-import {
-  annotateEl10Step,
-  captureEl10Screenshot,
-  isEl10Step,
-  prepareEl10Step,
-  restoreEl10Step,
-} from "../sections/section-3-elementor-10";
-import {
-  annotateEl11Step,
-  captureEl11Screenshot,
-  isEl11Step,
-  prepareEl11Step,
-  restoreEl11Step,
-} from "../sections/section-3-elementor-11";
 import {
   allowHeroVideo,
   annotateArrivalElementor,
@@ -121,9 +51,8 @@ import {
   captureEntryMethodAScreenshot,
   captureEntryMethodBScreenshot,
   isArrivalElementor,
-  isEntryMethodA,
-  isEntryMethodB,
 } from "../sections/section-3-entry";
+import { classifyStep } from "./step-dispatch";
 import { generateAutomationPlan, type AutomationPlan, type PlanStep, type SiteDiscoveryContext } from "../ai/planner";
 import { synthesizeGuidebook, synthesizeWithBlueprint, type ExecutedStep, type GuidebookOutput } from "../ai/synthesizer";
 import { detectWebsiteArchetype, ARCHETYPE_BLUEPRINTS } from "../ai/archetypes";
@@ -137,220 +66,8 @@ class CancelledError extends Error {
   code = "cancelled";
 }
 
-/**
- * Section-owned task handlers (el2–el9): prepare → annotate → capture →
- * restore, all implemented in the section file. The runner only dispatches.
- */
-interface SectionTaskOwner {
-  prefix: string;
-  owns: (step: PlanStep) => boolean;
-  prepare: (page: Page, key: string) => Promise<void>;
-  annotate: (page: Page, key: string) => Promise<{ count: number; labels: string[] }>;
-  capture: (page: Page, mask?: Locator[]) => Promise<Buffer | null>;
-  restore: (page: Page, key: string) => Promise<void>;
-}
 
-const TASK_OWNERS: SectionTaskOwner[] = [
-  { prefix: "el2-", owns: isEl2Step, prepare: prepareEl2Step, annotate: annotateEl2Step, capture: captureEl2Screenshot, restore: restoreEl2Step },
-  { prefix: "el3-", owns: isEl3Step, prepare: prepareEl3Step, annotate: annotateEl3Step, capture: captureEl3Screenshot, restore: restoreEl3Step },
-  { prefix: "el4-", owns: isEl4Step, prepare: prepareEl4Step, annotate: annotateEl4Step, capture: captureEl4Screenshot, restore: restoreEl4Step },
-  { prefix: "el5-", owns: isEl5Step, prepare: prepareEl5Step, annotate: annotateEl5Step, capture: captureEl5Screenshot, restore: restoreEl5Step },
-  { prefix: "el6-", owns: isEl6Step, prepare: prepareEl6Step, annotate: annotateEl6Step, capture: captureEl6Screenshot, restore: restoreEl6Step },
-  { prefix: "el7-", owns: isEl7Step, prepare: prepareEl7Step, annotate: annotateEl7Step, capture: captureEl7Screenshot, restore: restoreEl7Step },
-  { prefix: "el8-", owns: isEl8Step, prepare: prepareEl8Step, annotate: annotateEl8Step, capture: captureEl8Screenshot, restore: restoreEl8Step },
-  { prefix: "el9-", owns: isEl9Step, prepare: prepareEl9Step, annotate: annotateEl9Step, capture: captureEl9Screenshot, restore: restoreEl9Step },
-  { prefix: "el10-", owns: isEl10Step, prepare: prepareEl10Step, annotate: annotateEl10Step, capture: captureEl10Screenshot, restore: restoreEl10Step },
-  { prefix: "el11-", owns: isEl11Step, prepare: prepareEl11Step, annotate: annotateEl11Step, capture: captureEl11Screenshot, restore: restoreEl11Step },
-];
 
-function taskOwnerFor(step: PlanStep): { owner: SectionTaskOwner; key: string } | null {
-  const owner = TASK_OWNERS.find((t) => step.id.startsWith(t.prefix) || t.owns(step));
-  if (!owner) return null;
-  return { owner, key: step.id.startsWith(owner.prefix) ? step.id.slice(owner.prefix.length) : step.id };
-}
-
-/**
- * Pause every video on the page AND inside the Elementor preview iframe.
- * A playing 4K background video pegs weak CPUs (software decode), starving
- * the renderer until even screenshot IPC times out — measured 36s of dead
- * screenshots on editor steps while the video streamed. Pausing stops decode
- * instantly (download may trickle on, harmlessly); the frozen frame still
- * shows painted content. Flat evaluates only (no arrow helpers).
- */
-async function pauseEditorVideos(targetPage: Page): Promise<void> {
-  try {
-    await targetPage.evaluate(() => {
-      const vids = document.querySelectorAll("video");
-      for (let i = 0; i < vids.length; i++) {
-        const v = vids[i] as HTMLVideoElement;
-        if (!v.paused) v.pause();
-      }
-    }).catch(() => undefined);
-    const frameEl = await targetPage.$("#elementor-preview-iframe").catch(() => null);
-    const frame = frameEl ? await frameEl.contentFrame().catch(() => null) : null;
-    if (frame) {
-      await frame.evaluate(() => {
-        const vids = document.querySelectorAll("video");
-        for (let i = 0; i < vids.length; i++) {
-          const v = vids[i] as HTMLVideoElement;
-          if (!v.paused) v.pause();
-        }
-      }).catch(() => undefined);
-    }
-  } catch {
-    // never break capture
-  }
-}
-
-async function settlePage(page: Page) {
-  const currentUrl = page.url();
-  const isElementor = currentUrl.includes("action=elementor") || currentUrl.includes("elementor");
-
-  if (isElementor) {
-    try {
-      // 1. Wait for Elementor loading overlay to be hidden or removed (up to 6s)
-      await page.waitForSelector("#elementor-loading", { state: "hidden", timeout: 6_000 }).catch(() => undefined);
-
-      // 2. Wait for Elementor panel and widgets or inspector controls to hydrate (up to 5s)
-      await page.waitForFunction(() => {
-        const loader = document.querySelector("#elementor-loading");
-        const loaderHidden = !loader || window.getComputedStyle(loader).display === "none" || window.getComputedStyle(loader).opacity === "0";
-        const hasContent =
-          document.querySelectorAll("#elementor-panel, .elementor-panel, .elementor-element, #elementor-preview-iframe, #elementor-controls, .elementor-tab-control, #elementor-panel-page-editor, .elementor-element-wrapper").length > 0;
-        return loaderHidden && hasContent;
-      }, { timeout: 5_000 }).catch(() => undefined);
-
-      // 3. Dismiss any template/library modal or welcome popup if present
-      await page.locator(".elementor-templates-modal__header__close-button, .dialog-close-button, [aria-label*='close' i]").first().click({ timeout: 1000 }).catch(() => undefined);
-
-      // 4. Wait for preview iframe to finish loading its DOM
-      const iframeElement = await page.$("#elementor-preview-iframe");
-      if (iframeElement) {
-        const frame = await iframeElement.contentFrame();
-        if (frame) {
-          await frame.waitForLoadState("domcontentloaded", { timeout: 4_000 }).catch(() => undefined);
-          await frame.waitForSelector("body.elementor-page, .elementor-element", { state: "attached", timeout: 4_000 }).catch(() => undefined);
-        }
-      }
-
-      // 5. Wait for icon fonts, then a short pause for CSS settling
-      await waitForIconFonts(page);
-      await page.waitForTimeout(300);
-      return;
-    } catch {
-      // Non-fatal, continue with standard wait
-    }
-  }
-
-  await page.waitForLoadState("domcontentloaded", { timeout: 5_000 }).catch(() => undefined);
-  await page.waitForTimeout(150);
-}
-
-function expectedPostType(urlPath: string): string | undefined {
-  try {
-    const parsed = new URL(urlPath, "https://example.test/wp-admin/");
-    if (parsed.pathname.endsWith("/edit.php") && !parsed.searchParams.has("post_type")) return "post";
-    if (parsed.pathname.endsWith("/post-new.php") && !parsed.searchParams.has("post_type")) return "post";
-    return parsed.searchParams.get("post_type") || undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-function actualPostType(analysis: ScreenAnalysis): string | undefined {
-  try {
-    const parsed = new URL(analysis.url);
-    if (parsed.pathname.endsWith("/edit.php") && !parsed.searchParams.has("post_type")) return "post";
-    if (parsed.pathname.endsWith("/post-new.php") && !parsed.searchParams.has("post_type")) return "post";
-    return parsed.searchParams.get("post_type") || (typeof analysis.metadata.customPostType === "string" ? analysis.metadata.customPostType : undefined);
-  } catch {
-    return typeof analysis.metadata.customPostType === "string" ? analysis.metadata.customPostType : undefined;
-  }
-}
-
-async function pageHasInvalidEvidence(page: Page): Promise<string | undefined> {
-  return page.evaluate(() => {
-    // If on Elementor, verify the editor is fully loaded and widgets or inspector controls are populated.
-    // A visible loader, a loader-failure ("Can't Edit?" safe-mode) notice,
-    // or an empty preview frame all mean the editor never got there: exclude
-    // the step instead of capturing a spinner (fail closed, never shoot it).
-    if (window.location.href.includes("action=elementor")) {
-      const loader = document.querySelector("#elementor-loading, .elementor-loading");
-      let loaderVisible = false;
-      if (loader) {
-        const lr = (loader as HTMLElement).getBoundingClientRect();
-        const ls = window.getComputedStyle(loader as HTMLElement);
-        loaderVisible = lr.width > 0 && lr.height > 0 && ls.display !== "none" && ls.visibility !== "hidden" && ls.opacity !== "0";
-      }
-      const bodyText = (document.body?.innerText || "").replace(/\s+/g, " ");
-      const loaderFailed = /can't edit\?/i.test(bodyText) && /safe mode/i.test(bodyText);
-      let frameEmpty = false;
-      try {
-        const frameEl = document.querySelector("#elementor-preview-iframe") as HTMLIFrameElement | null;
-        const doc = frameEl && frameEl.contentDocument ? frameEl.contentDocument : null;
-        if (frameEl && doc) {
-          frameEmpty = (doc.body?.innerText || "").replace(/\s+/g, " ").length < 50;
-        }
-      } catch {
-        frameEmpty = false;
-      }
-      const hasContent =
-        document.querySelectorAll("#elementor-panel, .elementor-panel, .elementor-element, #elementor-preview-iframe, #elementor-controls, .elementor-tab-control, #elementor-panel-page-editor, .elementor-element-wrapper").length > 0;
-      // Split reasons so findings name the exact failure (loader still up
-      // vs loader gave up vs empty preview) instead of one opaque message.
-      if ((loaderVisible || (frameEmpty && !hasContent)) && !hasContent) {
-        return "Elementor visual builder is still loading or widgets/controls have not rendered.";
-      }
-      if (loaderFailed) {
-        return "Elementor visual builder gave up loading (visible Can't-Edit notice); preview cannot be edited.";
-      }
-      if (frameEmpty && !hasContent) {
-        return "Elementor preview frame is empty with no editor content rendered.";
-      }
-      return undefined;
-    }
-
-    const text = (document.body?.innerText || "").replace(/\s+/g, " ").toLowerCase();
-    if (/\binvalid post type\b/.test(text)) return "WordPress reported an invalid post type.";
-    if (/\binvalid taxonomy\b/.test(text)) return "WordPress reported an invalid taxonomy.";
-    if (/sorry, you are not allowed|you need a higher level of permission|cheatin/.test(text)) return "WordPress blocked access to this admin screen.";
-    if (/there has been a critical error|fatal error|database error/.test(text)) return "WordPress showed an error page instead of the requested workflow.";
-    if (/please wait|loading/.test(text) && text.length < 500) return "The page was still loading and did not provide useful workflow evidence.";
-    return undefined;
-  }).catch(() => "The page could not be inspected before screenshot capture.");
-}
-
-function screenMatchesPlan(planStep: { title: string; urlPath: string }, analysis: ScreenAnalysis): string | undefined {
-  const expected = expectedPostType(planStep.urlPath);
-  const actual = actualPostType(analysis);
-  if (expected && actual && expected !== actual) {
-    return `Expected post type "${expected}" but WordPress opened "${actual}".`;
-  }
-
-  const expectedPath = (() => {
-    try {
-      return new URL(planStep.urlPath, "https://example.test/wp-admin/").pathname;
-    } catch {
-      return "";
-    }
-  })();
-  const actualPath = (() => {
-    try {
-      return new URL(analysis.url).pathname;
-    } catch {
-      return "";
-    }
-  })();
-
-  if (expectedPath.endsWith("/upload.php") && analysis.screenType !== "media_library") return "Expected Media Library but WordPress opened a different screen.";
-  if (expectedPath.endsWith("/media-new.php") && analysis.screenType !== "media_upload") return "Expected Media Upload screen but WordPress opened a different screen.";
-  if (expectedPath.endsWith("/nav-menus.php") && !actualPath.endsWith("/nav-menus.php")) return "Expected Menus screen but WordPress opened a different screen.";
-  if (expectedPath.endsWith("/index.php") && analysis.screenType !== "dashboard") return "Expected Dashboard but WordPress opened a different screen.";
-  if (expectedPath.endsWith("/wp-login.php") && !/login/i.test(`${analysis.title} ${analysis.url}`)) return "Expected login screen but WordPress opened a different screen.";
-  if (expectedPath.endsWith("/edit-tags.php") && !actualPath.endsWith("/edit-tags.php")) return "Expected taxonomy/category screen but WordPress opened a different screen.";
-
-  return undefined;
-}
 
 async function safelyDeleteSecret(secretRef: string) {
   await deleteArtifact(secretRef).catch(() => undefined);
@@ -1158,18 +875,20 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
 
         // Section-owned annotation: Figure 2 via section-2, 3.1 + live-site
         // button + Pages-row link via section-3. All other sections use the
-        // generic annotator.
+        // generic annotator. Ownership chain lives in step-dispatch.ts,
+        // shared with single-step recapture — never reimplement here.
         const tAnnotate = Date.now();
-        const isDashboardOwned = isDashboardStep(planStep);
-        const isEntryMethodAOwned = !isDashboardOwned && isEntryMethodA(planStep);
-        const isArrivalElementorOwned = !isDashboardOwned && !isEntryMethodAOwned && isArrivalElementor(planStep);
-        const isEntryMethodBOwned =
-          !isDashboardOwned && !isEntryMethodAOwned && !isArrivalElementorOwned && isEntryMethodB(planStep);
-        const isEl1Owned = !isDashboardOwned && !isEntryMethodAOwned && !isArrivalElementorOwned && !isEntryMethodBOwned && isEl1Step(planStep);
+        const {
+          isDashboardOwned,
+          isEntryMethodAOwned,
+          isArrivalElementorOwned,
+          isEntryMethodBOwned,
+          isEl1Owned,
+          task,
+        } = classifyStep(planStep);
         if (isEl1Owned) {
           await prepareEl1Step(targetPage, planStep.id.replace("el1-", ""));
         }
-        const task = taskOwnerFor(planStep);
         if (task) {
           await task.owner.prepare(targetPage, task.key);
         }

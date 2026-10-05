@@ -20,3 +20,13 @@ export function getScanQueue(): Queue {
 export async function enqueueScan(scanId: string): Promise<void> {
   await getScanQueue().add("scan", { scanId }, { jobId: scanId });
 }
+
+export async function enqueueRecapture(scanId: string, stepId: string): Promise<string> {
+  const jobId = `${scanId}:recapture:${stepId}`;
+  const job = await getScanQueue().add(
+    "recapture",
+    { scanId, stepId, kind: "recapture" },
+    { jobId, attempts: 2 },
+  );
+  return job.id || jobId;
+}

@@ -1,12 +1,20 @@
 import { Worker } from "bullmq";
 import { redisConnection, SCAN_QUEUE_NAME, workerConcurrency } from "../lib/scans/config";
 import { runScan } from "../lib/scans/run-scan";
+import { runRecaptureStep } from "../lib/scans/recapture";
 import { deleteExpiredScan, expiredScanArtifacts, updateScan } from "../lib/scans/db";
 import { deleteArtifact } from "../lib/scans/object-store";
 
 const worker = new Worker(
   SCAN_QUEUE_NAME,
   async (job) => {
+    if (job.name === "recapture" && typeof job.data?.stepId === "string") {
+      const scanId = job.data?.scanId;
+      if (typeof scanId !== "string") throw new Error("Recapture job is missing scanId");
+      const result = await runRecaptureStep(scanId, job.data.stepId);
+      if (!result.ok) throw new Error(result.reason || "recapture failed");
+      return;
+    }
     const scanId = job.data?.scanId;
     if (typeof scanId !== "string") throw new Error("Scan job is missing scanId");
     const attempts = job.opts.attempts || 1;
@@ -24,6 +32,9 @@ const worker = new Worker(
 worker.on("completed", (job) => process.stdout.write(`Completed scan ${job.id}\n`));
 worker.on("failed", async (job, error) => {
   process.stderr.write(`Failed scan ${job?.id || "unknown"}: ${error.message}\n`);
+  // Recapture jobs must not fail the parent scan: their outcome is already
+  // recorded as recapture_completed/recapture_failed findings.
+  if (job?.name === "recapture") return;
   const scanId = job?.data?.scanId || job?.id;
   if (scanId && typeof scanId === "string") {
     await updateScan(scanId, {

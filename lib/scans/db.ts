@@ -583,6 +583,16 @@ export async function listScanScreens(scanId: string): Promise<
   }));
 }
 
+/**
+ * Delete stored screens for one step title (targets cascade). Used by
+ * single-step recapture so the fresh screenshot replaces, not duplicates.
+ */
+export async function deleteScanScreensByTitle(scanId: string, title: string): Promise<number> {
+  await ensureSchema();
+  const result = await getPool().query("DELETE FROM scan_screens WHERE scan_id = $1 AND title = $2", [scanId, title]);
+  return result.rowCount || 0;
+}
+
 export interface DashboardUser {
   id: string;
   username: string;
