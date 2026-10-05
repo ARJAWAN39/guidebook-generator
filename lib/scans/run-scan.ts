@@ -263,11 +263,16 @@ async function pageHasInvalidEvidence(page: Page): Promise<string | undefined> {
       }
       const hasContent =
         document.querySelectorAll("#elementor-panel, .elementor-panel, .elementor-element, #elementor-preview-iframe, #elementor-controls, .elementor-tab-control, #elementor-panel-page-editor, .elementor-element-wrapper").length > 0;
-      if ((loaderVisible || loaderFailed || (frameEmpty && !hasContent)) && !hasContent) {
+      // Split reasons so findings name the exact failure (loader still up
+      // vs loader gave up vs empty preview) instead of one opaque message.
+      if ((loaderVisible || (frameEmpty && !hasContent)) && !hasContent) {
         return "Elementor visual builder is still loading or widgets/controls have not rendered.";
       }
-      if (loaderFailed || (frameEmpty && !hasContent)) {
-        return "Elementor visual builder failed to load (loader gave up or preview is empty).";
+      if (loaderFailed) {
+        return "Elementor visual builder gave up loading (visible Can't-Edit notice); preview cannot be edited.";
+      }
+      if (frameEmpty && !hasContent) {
+        return "Elementor preview frame is empty with no editor content rendered.";
       }
       return undefined;
     }
