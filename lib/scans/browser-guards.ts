@@ -85,10 +85,23 @@ export async function installBrowserGuards(
 
     // Silent heartbeat block: WP admin polls admin-ajax every 15-60s and each
     // poll holds a connection that contends with captures. Screenshots need
-    // none of it. Aborted quietly (no finding) unlike mutation blocks below.
+    // none of it — EXCEPT Elementor editor pages, whose post-lock flow rides
+    // the heartbeat channel: blocking it there hangs the boot at the loader
+    // with zero tiles (measured). Aborted quietly (no finding) unlike
+    // mutation blocks below.
     if (request.method() === "POST" && url.includes("/wp-admin/admin-ajax.php")) {
       const heartbeatBody = route.request().postData() || "";
       if (heartbeatBody.includes("action=heartbeat")) {
+        let frameUrl = "";
+        try {
+          frameUrl = route.request().frame()?.url() || "";
+        } catch {
+          frameUrl = "";
+        }
+        if (frameUrl.includes("action=elementor")) {
+          await route.continue();
+          return;
+        }
         await route.abort("blockedbyclient");
         return;
       }
