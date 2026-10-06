@@ -880,11 +880,8 @@ function synthesizeBeginnerGuidebook(
     };
   }
 
-  // 3. Elementor Visual Builder — Entry Methods
-  md += `## 3. Elementor Visual Builder: What It Is & Two Entry Methods\n\n`;
-  md += `**Elementor** is the visual page builder installed on ${domain}. Instead of writing HTML code, you click directly on any part of your page — text, images, buttons — and edit them visually in real time. No coding knowledge is needed.\n\n`;
-  md += `There are two ways to open a page in Elementor:\n\n`;
-
+  // 3. Elementor Visual Builder — Entry Methods. Header + intro come from
+  // renderEntryMethodA below (single source; no inline duplicate).
   // 3.1 Entry Method A — rendered by section-3, continuous with section-2.
   // Section 3.1 only in section3 scope; the rest of section 3 stays commented.
   // stepFrontend is already the visit-site step (same section-3 identity).

@@ -4,7 +4,7 @@ import path from "node:path";
 import { chromium, type BrowserContext, type BrowserContextOptions, type Locator, type Page } from "playwright";
 import { authenticateWordPress, AuthenticationBlockedError } from "./authenticate";
 import { installBrowserGuards } from "./browser-guards";
-import { pauseEditorVideos, settlePage } from "./settle";
+import { pauseEditorVideos, settlePage, waitForEvidenceReady } from "./settle";
 import { pageHasInvalidEvidence, screenMatchesPlan } from "./evidence-checks";
 import { waitForIconFonts } from "../sections/page-ready";
 import {
@@ -611,6 +611,7 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
           }
           await targetPage.waitForLoadState("domcontentloaded", { timeout: 10_000 }).catch(() => undefined);
           await settlePage(targetPage);
+          await waitForEvidenceReady(targetPage);
         }
         capSplit.nav = Date.now() - tNav;
         // Editor pages stream background video from here on: pause decode

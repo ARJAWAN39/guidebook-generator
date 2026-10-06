@@ -2,6 +2,39 @@ import type { Page } from "playwright";
 import { waitForIconFonts } from "../sections/page-ready";
 
 /**
+ * Evidence readiness: analyze + pageState extraction run immediately after
+ * settle, but on slow origins the DOM they read may still be empty (admin
+ * menu not rendered, login form absent) — producing zero-button evidence
+ * that the heuristic review then rejects. Wait for page-appropriate
+ * signals, bounded and non-fatal. Call after settle, before analysis.
+ */
+export async function waitForEvidenceReady(page: Page): Promise<void> {
+  const tag = "settle:evidence-ready";
+  try {
+    const url = page.url();
+    if (url.includes("wp-login.php")) {
+      await page.waitForSelector("#user_login", { state: "visible", timeout: 10_000 }).catch(() => {
+        process.stdout.write(`[${tag}] login form not visible in 10s, proceeding\n`);
+      });
+      return;
+    }
+    if (url.includes("/wp-admin/")) {
+      await page.waitForSelector("#adminmenu", { state: "attached", timeout: 12_000 }).catch(() => {
+        process.stdout.write(`[${tag}] admin menu not attached in 12s, proceeding\n`);
+      });
+      return;
+    }
+    await page.waitForFunction(() => (document.body?.innerText || "").replace(/\s+/g, " ").length > 200, undefined, {
+      timeout: 8_000,
+    }).catch(() => {
+      process.stdout.write(`[${tag}] body text thin after 8s, proceeding\n`);
+    });
+  } catch {
+    // never break capture
+  }
+}
+
+/**
  * Pause every video on the page AND inside the Elementor preview iframe.
  * A playing 4K background video pegs weak CPUs (software decode), starving
  * the renderer until even screenshot IPC times out — measured 36s of dead

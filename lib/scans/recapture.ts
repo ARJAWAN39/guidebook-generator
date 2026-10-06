@@ -18,7 +18,7 @@ import {
   redactUrl,
   resolvePublicHttpUrl,
 } from "./security";
-import { pauseEditorVideos, settlePage } from "./settle";
+import { pauseEditorVideos, settlePage, waitForEvidenceReady } from "./settle";
 import { pageHasInvalidEvidence, screenMatchesPlan } from "./evidence-checks";
 import { classifyStep } from "./step-dispatch";
 import { analyzeScreen } from "./extract";
@@ -226,6 +226,7 @@ export async function runRecaptureStep(scanId: string, stepId: string): Promise<
     }
     await page.waitForLoadState("domcontentloaded", { timeout: 10_000 }).catch(() => undefined);
     await settlePage(page);
+    await waitForEvidenceReady(page);
     if (isEditorStep) await pauseEditorVideos(page);
 
     if (planStep.action === "hover" && planStep.targetSelector) {
