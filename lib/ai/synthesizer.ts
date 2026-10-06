@@ -551,6 +551,19 @@ function synthesizeBeginnerGuidebook(
   const MISSING_SCREENSHOT_NOTE =
     `> ⚠️ **Screenshot missing:** the automated scan did not capture this screen, so only written steps are shown. ` +
     `Re-run the scan and check the scan findings log for \`screenshot_excluded\` or \`visual_evidence_rejected\` entries for this workflow.\n\n`;
+  // Specific missing-figure note: excluded steps carry their exact reason
+  // (timeout, loading shell, visual rejection) — print it instead of the
+  // generic template so the guide names the failure, not just the symptom.
+  const specificMissingNote = (step: ExecutedStep): string => {
+    const reason =
+      step.exclusionReason ||
+      (step.visualReview && !step.visualReview.accepted ? step.visualReview.blockerReasons.join(" ") : "");
+    if (!reason) return "";
+    return (
+      `> ⚠️ **Screenshot missing:** ${reason} ` +
+      `Re-run the scan and check the scan findings log for \`screenshot_excluded\` or \`visual_evidence_rejected\` entries for this workflow.\n\n`
+    );
+  };
   const renderScreenshot = (step?: ExecutedStep, captionTitle?: string, figureLabel?: string): string => {
     const imgUrl = step?.screenshotUrl || step?.fullPageScreenshotUrl;
     if (!step || !imgUrl || usedStepIds.has(step.step.id)) {
@@ -558,6 +571,8 @@ function synthesizeBeginnerGuidebook(
         process.stdout.write(
           `[synthesis] missing figure: section "${step.step.sectionTitle}" step #${step.step.stepNumber} (${step.step.title}): no screenshot URL\n`,
         );
+        const specific = specificMissingNote(step);
+        if (specific) return specific;
       } else if (step) {
         process.stdout.write(
           `[synthesis] figure skipped (already rendered): ${describeStep(step)}\n`,
@@ -1204,6 +1219,18 @@ export function synthesizeWithBlueprint(
   const renderStepScreenshot = (step?: ExecutedStep, defaultTitle?: string): string => {
     if (!step || !step.screenshotUrl) {
       if (step) {
+        const reason =
+          step.exclusionReason ||
+          (step.visualReview && !step.visualReview.accepted ? step.visualReview.blockerReasons.join(" ") : "");
+        if (reason) {
+          process.stdout.write(
+            `[synthesis] (blueprint) figure skipped with reason: ${step.step.id} (${step.step.title}): ${reason}\n`,
+          );
+          return (
+            `> ⚠️ **Screenshot missing:** ${reason} ` +
+            `Re-run the scan and check the scan findings log for \`screenshot_excluded\` or \`visual_evidence_rejected\` entries for this workflow.\n\n`
+          );
+        }
         process.stdout.write(
           `[synthesis] (blueprint) figure skipped, no screenshot URL: ${step.step.id} (${step.step.title})\n`,
         );
