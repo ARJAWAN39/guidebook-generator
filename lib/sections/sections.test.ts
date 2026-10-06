@@ -122,7 +122,7 @@ describe("section registry", () => {
       const plan = generateDeterministicPlan("test", ctx);
       expect(plan.sections).toEqual([]);
       const book = await synthesizeGuidebook(plan, [], ctx);
-      expect(book.markdown).toContain("## 4. Elementor Editor Overview");
+      expect(book.markdown).toContain("## 5. Widget Panel (Left Sidebar)");
       expect(book.markdown).toContain("Screenshot missing");
       expect(book.markdown).not.toContain("## 2. System Access");
       expect(book.markdown).not.toContain("![Figure");
@@ -148,7 +148,7 @@ describe("section registry", () => {
       const titles = plan.sections.flatMap((s) => s.steps).map((s) => s.title);
       expect(titles).toEqual(["WordPress Admin Login Portal", "Main WordPress Dashboard Overview"]);
       const book = await synthesizeGuidebook(plan, [], ctx);
-      expect(book.markdown).toContain("## 4. Elementor Editor Overview");
+      expect(book.markdown).toContain("## 5. Widget Panel (Left Sidebar)");
       expect(book.markdown).not.toContain("## 2. System Access");
       expect(book.markdown).not.toContain("![Figure");
       expect(book.sections).toHaveLength(1);
@@ -179,8 +179,8 @@ describe("section registry", () => {
         "All Pages — Edit with Elementor Row Shortcut",
       ]);
       const book = await synthesizeGuidebook(plan, [], ctx);
-      expect(book.markdown).toContain("## 4. Elementor Editor Overview");
-      expect(book.markdown).toContain("### 4.1");
+      expect(book.markdown).toContain("## 5. Widget Panel (Left Sidebar)");
+      expect(book.markdown).not.toContain("## 4. Elementor Editor Overview");
       expect(book.markdown).not.toContain("## 2. System Access");
       expect(book.markdown).not.toContain("Entry Method A");
       expect(book.sections).toHaveLength(1);
@@ -198,10 +198,11 @@ describe("section registry", () => {
         evidence: { buttons: ["B"], headings: ["H"], tableRows: [] as string[], tabs: [] as string[] },
       }));
       const book2 = await synthesizeGuidebook(plan, withEvidence, ctx);
-      expect(book2.markdown).toContain("Figure 4.1 —");
-      expect(book2.markdown).toContain("Figure 4.2 —");
-      expect(book2.markdown).toContain("Figure 4.3 —");
-      expect(book2.markdown).not.toContain("Screenshot missing");
+      expect(book2.markdown).toContain("## 5. Widget Panel (Left Sidebar)");
+      expect(book2.markdown).not.toContain("Figure 4.1 —");
+      // No el10 steps in a section3 plan: panel slots show missing notes.
+      expect(book2.markdown).toContain("Screenshot missing");
+      expect(book2.markdown).not.toContain("![Figure");
     } finally {
       if (prev === undefined) delete process.env.GUIDEBOOK_SECTION_SCOPE;
       else process.env.GUIDEBOOK_SECTION_SCOPE = prev;
@@ -239,7 +240,7 @@ describe("section registry", () => {
     expect(duplicateGroups).toEqual([]);
   });
 
-  it("elementor1 scope falls back to Sections 1-3 only (editor removed)", async () => {
+  it("elementor1 scope renders widget panel only (editor steps dropped)", async () => {
     const prev = process.env.GUIDEBOOK_SECTION_SCOPE;
     process.env.GUIDEBOOK_SECTION_SCOPE = "elementor1";
     try {
@@ -258,8 +259,7 @@ describe("section registry", () => {
       expect(steps[0].title).toBe("Top Bar — Add Element");
       const book = await synthesizeGuidebook(plan, [], ctx);
       // Synthesizer only calls section-3-elementor-1.
-      expect(book.markdown).toContain("## 4. Elementor Editor Overview");
-      expect(book.markdown).toContain("### 4.1");
+      expect(book.markdown).toContain("## 5. Widget Panel (Left Sidebar)");
       expect(book.markdown).toContain("Screenshot missing");
       expect(book.markdown).not.toContain("## 2. System Access");
       expect(book.sections).toHaveLength(1);
@@ -269,7 +269,7 @@ describe("section registry", () => {
     }
   });
 
-  it("elementor-widgets scope falls back to Sections 1-3 only (panel removed)", async () => {
+  it("elementor-widgets scope renders the widget panel with figures", async () => {
     const prev = process.env.GUIDEBOOK_SECTION_SCOPE;
     process.env.GUIDEBOOK_SECTION_SCOPE = "elementor-widgets";
     try {
@@ -293,8 +293,10 @@ describe("section registry", () => {
         evidence: { buttons: ["B"], headings: ["H"], tableRows: [] as string[], tabs: [] as string[] },
       }));
       const book = await synthesizeGuidebook(plan, withEvidence, ctx);
-      expect(book.markdown).toContain("## 4. Elementor Editor Overview");
+      expect(book.markdown).toContain("## 5. Widget Panel (Left Sidebar)");
+      expect(book.markdown).toContain("![Figure");
       expect(book.markdown).not.toContain("## 2. System Access");
+      expect(book.markdown).not.toContain("Screenshot missing");
       expect(book.sections).toHaveLength(1);
     } finally {
       if (prev === undefined) delete process.env.GUIDEBOOK_SECTION_SCOPE;
@@ -302,7 +304,7 @@ describe("section registry", () => {
     }
   });
 
-  it("elementor-responsive scope falls back to Sections 1-3 only (switcher removed)", async () => {
+  it("elementor-responsive scope renders widget panel only (switcher removed)", async () => {
     const prev = process.env.GUIDEBOOK_SECTION_SCOPE;
     process.env.GUIDEBOOK_SECTION_SCOPE = "elementor-responsive";
     try {
@@ -326,7 +328,9 @@ describe("section registry", () => {
         evidence: { buttons: ["B"], headings: ["H"], tableRows: [] as string[], tabs: [] as string[] },
       }));
       const book = await synthesizeGuidebook(plan, withEvidence, ctx);
-      expect(book.markdown).toContain("## 4. Elementor Editor Overview");
+      expect(book.markdown).toContain("## 5. Widget Panel (Left Sidebar)");
+      expect(book.markdown).toContain("Screenshot missing");
+      expect(book.markdown).not.toContain("![Figure");
       expect(book.markdown).not.toContain("## 2. System Access");
       expect(book.sections).toHaveLength(1);
     } finally {
@@ -337,7 +341,7 @@ describe("section registry", () => {
 
   it("excluded steps with reasons survive into the guide as specific notes", async () => {
     const prev = process.env.GUIDEBOOK_SECTION_SCOPE;
-    process.env.GUIDEBOOK_SECTION_SCOPE = "elementor1";
+    process.env.GUIDEBOOK_SECTION_SCOPE = "elementor-widgets";
     try {
       const ctx = {
         siteUrl: "https://scopex.test/wp-admin",
@@ -395,7 +399,7 @@ describe("section registry", () => {
         evidence: { buttons: ["B"], headings: ["H"], tableRows: [] as string[], tabs: [] as string[] },
       }));
       const book = await synthesizeGuidebook(plan, withEvidence, ctx);
-      expect(book.markdown).toContain("## 4. Elementor Editor Overview");
+      expect(book.markdown).toContain("## 5. Widget Panel (Left Sidebar)");
       expect(book.markdown).not.toContain("Figure 3.1 —");
       expect(book.markdown).not.toContain("## 1. Welcome");
       expect(book.markdown).not.toContain("## 2. System Access");
@@ -426,7 +430,7 @@ describe("section registry", () => {
       expect(steps[0].id).toBe("el2-open-structure");
       expect(steps[steps.length - 1].id).toBe("el2-close-structure");
       const book = await synthesizeGuidebook(plan, [], ctx);
-      expect(book.markdown).toContain("## 4. Elementor Editor Overview");
+      expect(book.markdown).toContain("## 5. Widget Panel (Left Sidebar)");
       expect(book.markdown).not.toContain("## 2. System Access");
       expect(book.markdown).not.toContain("## 6. Navigator Panel");
       expect(book.sections).toHaveLength(1);
@@ -457,7 +461,7 @@ describe("section registry", () => {
       expect(steps[0].id).toBe("el2-open-structure");
       expect(steps[steps.length - 1].id).toBe("el9-revisions-tab");
       const book = await synthesizeGuidebook(plan, [], ctx);
-      expect(book.markdown).toContain("## 4. Elementor Editor Overview");
+      expect(book.markdown).toContain("## 5. Widget Panel (Left Sidebar)");
       expect(book.markdown).not.toContain("## 2. System Access");
       expect(book.markdown).not.toContain("## 6. Navigator Panel");
       expect(book.markdown).not.toContain("## 14. Revision History and Undo");
@@ -565,7 +569,7 @@ describe("section registry", () => {
       expect(md).not.toContain("Figure 2 — WordPress Admin Dashboard");
       // Only el1 takes claim steps: unrelated steps are dropped, no figures.
       expect(md).not.toContain("Figure 3.1 — WordPress Admin Bar");
-      expect(md).toContain("## 4. Elementor Editor Overview");
+      expect(md).toContain("## 5. Widget Panel (Left Sidebar)");
       expect(md).toContain("Screenshot missing");
     } finally {
       if (prev === undefined) delete process.env.GUIDEBOOK_SECTION_SCOPE;

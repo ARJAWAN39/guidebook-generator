@@ -54,9 +54,8 @@ describe("AI Action Planner & Synthesizer", () => {
     expect(guidebook.markdown).toContain("CONFIDENTIAL");
     expect(guidebook.markdown).toContain("Table of Contents");
     expect(guidebook.markdown).toContain("Shinjiru Technology Sdn. Bhd.");
-    // El1-only guide: editor overview, nothing else.
-    expect(guidebook.markdown).toContain("## 4. Elementor Editor Overview");
-    expect(guidebook.markdown).toContain("### 4.1");
+    // El10-only guide: widget panel, nothing else.
+    expect(guidebook.markdown).toContain("## 5. Widget Panel (Left Sidebar)");
     expect(guidebook.markdown).not.toContain("Media Library");
     expect(guidebook.markdown).not.toContain("DO NOT TOUCH");
     expect(guidebook.markdown).not.toContain("## 2. System Access");

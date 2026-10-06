@@ -5,7 +5,7 @@ import { detectWebsiteArchetype, ARCHETYPE_BLUEPRINTS } from "./archetypes";
 import type { SiteSystemUnderstanding } from "./system-understanding";
 import type { VisualReview } from "./visual-review";
 import type { GuideQualityReport } from "./quality-review";
-import { isEl1Step, renderEditorOverview } from "../sections/section-3-elementor-1";
+import { isEl10Step, renderWidgetsPanel } from "../sections/section-3-elementor-10";
 
 export interface ExecutedStep {
   step: PlanStep;
@@ -435,8 +435,8 @@ function synthesizeBeginnerGuidebook(
   blueprint: typeof ARCHETYPE_BLUEPRINTS[keyof typeof ARCHETYPE_BLUEPRINTS],
   understanding?: SiteSystemUnderstanding,
 ): GuidebookOutput {
-  // Section-3-elementor-1 only: editor overview (Add Element, Preview
-  // Changes, Visual Canvas). No other section file calls.
+  // Section-3-elementor-10 only: widget panel (tabs, Globals, search,
+  // grid). No other section file calls.
   void understanding;
   const domain = new URL(context.siteUrl).hostname.replace(/^www\./i, "");
   const guideSteps = selectGuideSteps(executedSteps);
@@ -447,16 +447,16 @@ function synthesizeBeginnerGuidebook(
     `${s.step.id} (${s.step.sectionTitle} #${s.step.stepNumber} ${s.step.title})`;
   // One step = one figure: claim every owned step up front so nothing
   // renderable is left behind.
-  const el1Claimed = guideSteps.filter((s) => {
+  const el10Claimed = guideSteps.filter((s) => {
     if (assignedStepIds.has(s.step.id)) return false;
-    if (!isEl1Step(s.step)) return false;
+    if (!isEl10Step(s.step)) return false;
     assignedStepIds.add(s.step.id);
     return true;
   });
-  if (el1Claimed.length === 0) {
-    process.stdout.write(`[synthesis] section slot "el1" empty: no matching executed step\n`);
+  if (el10Claimed.length === 0) {
+    process.stdout.write(`[synthesis] section slot "el10" empty: no matching executed step\n`);
   } else {
-    el1Claimed.forEach((s) => process.stdout.write(`[synthesis] section slot "el1" took ${describeStep(s)}\n`));
+    el10Claimed.forEach((s) => process.stdout.write(`[synthesis] section slot "el10" took ${describeStep(s)}\n`));
   }
 
   let figureIndex = 1;
@@ -499,7 +499,7 @@ function synthesizeBeginnerGuidebook(
   };
 
   const beginnerSections = [
-    { title: "4. Elementor Editor Overview", stepsCount: el1Claimed.filter((s) => s.screenshotUrl || s.fullPageScreenshotUrl).length },
+    { title: "5. Widget Panel (Left Sidebar)", stepsCount: el10Claimed.filter((s) => s.screenshotUrl || s.fullPageScreenshotUrl).length },
   ];
 
   let md = `# WEBSITE HANDBOOK\n`;
@@ -510,20 +510,20 @@ function synthesizeBeginnerGuidebook(
   md += `---\n\n`;
 
   md += `## Table of Contents\n\n`;
-  md += `- [4. Elementor Editor Overview](#4-elementor-editor-overview)\n`;
+  md += `- [5. Widget Panel (Left Sidebar)](#5-widget-panel-left-sidebar)\n`;
   md += `\n---\n\n`;
 
-  // Editor overview only — section-3-elementor-1.ts is the single file called.
-  md += renderEditorOverview({
+  // Widget panel only — section-3-elementor-10.ts is the single file called.
+  md += renderWidgetsPanel({
     domain,
-    steps: el1Claimed,
+    steps: el10Claimed,
     renderScreenshot,
     missingNote: MISSING_SCREENSHOT_NOTE,
   });
 
   // No appendix: captures belonging to not-called section files stay out
   // of the guide until their section file is wired back in.
-  const summary = `Client operations guidebook for ${domain}: editor overview only (add element, preview, canvas).`;
+  const summary = `Client operations guidebook for ${domain}: widget panel only (tabs, globals, search, grid).`;
 
   return {
     title: `Website Operations Handbook for ${domain}`,
