@@ -446,7 +446,9 @@ function synthesizeBeginnerGuidebook(
   // Section 2 only. No section-1 / section-3-entry calls.
   void understanding;
   const domain = new URL(context.siteUrl).hostname.replace(/^www\./i, "");
-  const cleanUrl = context.siteUrl.replace(/\/+$/, "");
+  // Strip a trailing /wp-admin (scans store the admin URL as siteUrl) so
+  // section-2's `${cleanUrl}/wp-admin/` link never doubles the path.
+  const cleanUrl = context.siteUrl.replace(/\/+$/, "").replace(/\/wp-admin$/, "");
   const guideSteps = selectGuideSteps(executedSteps);
   const usedStepIds = new Set<string>();
 
