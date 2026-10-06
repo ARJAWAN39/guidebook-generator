@@ -654,19 +654,9 @@ function synthesizeBeginnerGuidebook(
     missingNote: MISSING_SCREENSHOT_NOTE,
   });
 
-  // Appendix: leftover screenshots in click order (generic figures only, no section imports).
-  const leftoverSteps = guideSteps.filter(
-    (step) => !usedStepIds.has(step.step.id) && (step.screenshotUrl || step.fullPageScreenshotUrl),
-  );
-  if (leftoverSteps.length > 0) {
-    md += `## Appendix — Additional Step-by-Step Captures\n\n`;
-    md += `Every screen captured during the scan is shown below in the order it was visited.\n\n`;
-    leftoverSteps.forEach((step, idx) => {
-      md += `### Capture ${idx + 1}: ${cleanGuideText(step.step.figureCaption || step.step.title)}\n\n`;
-      md += `*Workflow: ${cleanGuideText(step.step.sectionTitle)} — ${cleanGuideText(step.step.instruction).slice(0, 220)}*\n\n`;
-      md += renderScreenshot(step) || MISSING_SCREENSHOT_NOTE;
-    });
-  }
+  // No appendix: only sections 1, 2, 3-entry render. Captures belonging to
+  // not-yet-called section files (e.g. el1 editor overview) stay out of the
+  // guide until their section file is wired back in.
   const summary = `Client operations guidebook for ${domain}: sections 1-3 only (welcome, control room, entry methods).`;
 
   return {

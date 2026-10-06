@@ -97,7 +97,7 @@ describe("Section 3 entry-path screenshots", () => {
     expect(s31).toContain(`step-1-full.png`);
   });
 
-  it("embeds every leftover capture in the appendix in click order", () => {
+  it("drops non-entry captures instead of appendix-dumping them", () => {
     const plan = generateDeterministicPlan("Elementor guide", context);
     const planSteps = plan.sections.flatMap((s) => s.steps);
     const extraSteps: ExecutedStep["step"][] = [
@@ -139,18 +139,11 @@ describe("Section 3 entry-path screenshots", () => {
 
     const guidebook = synthesizeWithTemplate(plan, executed, context);
 
-    expect(guidebook.markdown).toContain("## Appendix — Additional Step-by-Step Captures");
-    const appendix = guidebook.markdown.slice(guidebook.markdown.indexOf("## Appendix"));
-    expect(appendix).toContain("extra-0.png");
-    expect(appendix).toContain("extra-1.png");
-    expect(appendix).toContain("Appearance Widgets Panel");
-    expect(appendix).toContain("General Site Settings");
-    // Click order preserved: widgets captured before settings.
-    expect(appendix.indexOf("extra-0.png")).toBeLessThan(appendix.indexOf("extra-1.png"));
-    // No silent drops: every usable evidence URL is embedded somewhere.
-    for (const step of executed) {
-      if (step.screenshotUrl) expect(guidebook.markdown).toContain(step.screenshotUrl);
-    }
+    // Sections 1-3 only, no appendix: unrelated captures stay out.
+    expect(guidebook.markdown).not.toContain("## Appendix");
+    expect(guidebook.markdown).not.toContain("extra-0.png");
+    expect(guidebook.markdown).not.toContain("Appearance Widgets Panel");
+    expect(guidebook.markdown).toContain("Figure 3.1 —");
   });
 });
 

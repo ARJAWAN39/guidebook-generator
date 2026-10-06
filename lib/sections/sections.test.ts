@@ -482,7 +482,7 @@ describe("section registry", () => {
     }
   });
 
-  it("tasks evidence lands in appendix when tasks sections are removed", async () => {
+  it("tasks evidence is dropped when tasks sections are removed", async () => {
     const prev = process.env.GUIDEBOOK_SECTION_SCOPE;
     process.env.GUIDEBOOK_SECTION_SCOPE = "elementor-tasks";
     try {
@@ -503,9 +503,9 @@ describe("section registry", () => {
         evidence: { buttons: ["B"], headings: ["H"], tableRows: [] as string[], tabs: [] as string[] },
       }));
       const book = await synthesizeGuidebook(plan, withEvidence, ctx);
-      // Tasks sections removed: evidence survives only in appendix captures.
-      expect(book.markdown).toContain("## Appendix");
-      expect(book.markdown).toContain("https://img/0.png");
+      // No appendix: tasks captures stay out until their section file is called.
+      expect(book.markdown).not.toContain("## Appendix");
+      expect(book.markdown).not.toContain("https://img/0.png");
     } finally {
       if (prev === undefined) delete process.env.GUIDEBOOK_SECTION_SCOPE;
       else process.env.GUIDEBOOK_SECTION_SCOPE = prev;
