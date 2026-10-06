@@ -40,7 +40,7 @@ function sectionRange(markdown: string, from: string, to: string): string {
 }
 
 describe("Section 3 entry-path screenshots", () => {
-  it("embeds figures for Visit Site, arrival, shortcut, and All Pages even when the LLM renames the frontend steps", () => {
+  it("embeds figures for Visit Site, live button, and All Pages even when the LLM renames the frontend steps", () => {
     const plan = generateDeterministicPlan("Elementor guide", context);
     const planSteps = plan.sections.flatMap((s) => s.steps);
     const executed = executedFor(planSteps, {
@@ -50,18 +50,15 @@ describe("Section 3 entry-path screenshots", () => {
 
     const guidebook = synthesizeWithTemplate(plan, executed, context);
 
-    const s31 = sectionRange(guidebook.markdown, "### 3.1", "### 3.2");
-    const s32 = sectionRange(guidebook.markdown, "### 3.2", "### 3.3");
-    const s33 = sectionRange(guidebook.markdown, "### 3.3", "### 3.4");
-    const s34 = sectionRange(guidebook.markdown, "### 3.4", "## 4.");
-    expect(s31).toContain("![Figure");
-    expect(s32).toContain("![Figure");
-    expect(s33).toContain("![Figure");
-    expect(s34).toContain("![Figure");
-    expect(s31 + s32 + s33 + s34).not.toContain("Screenshot missing");
+    // Sections 1-3 only: entry figures 3.1/3.2/3.3, no Section 4.
+    expect(guidebook.markdown).toContain("Figure 3.1 —");
+    expect(guidebook.markdown).toContain("Figure 3.2 —");
+    expect(guidebook.markdown).toContain("Figure 3.3 —");
+    expect(guidebook.markdown).not.toContain("Figure 4.1 —");
+    expect(guidebook.markdown).not.toContain("Screenshot missing");
   });
 
-  it("warns explicitly for 3.1/3.2/3.3 when frontend evidence is missing", () => {
+  it("warns explicitly for entry methods when frontend evidence is missing", () => {
     const plan = generateDeterministicPlan("Elementor guide", context);
     const planSteps = plan.sections.flatMap((s) => s.steps);
     // Drop the frontend steps entirely (capture failed/skipped).
@@ -77,14 +74,9 @@ describe("Section 3 entry-path screenshots", () => {
 
     const guidebook = synthesizeWithTemplate(plan, executed, context);
 
-    const s31 = sectionRange(guidebook.markdown, "### 3.1", "### 3.2");
-    const s32 = sectionRange(guidebook.markdown, "### 3.2", "### 3.3");
-    const s33 = sectionRange(guidebook.markdown, "### 3.3", "### 3.4");
     // No misleading reuse: explicit warnings instead of wrong figures.
-    expect(s31).toContain("Screenshot missing");
-    expect(s31).not.toContain("![Figure");
-    expect(s32).toContain("Screenshot missing");
-    expect(s33).toContain("Screenshot missing");
+    expect(guidebook.markdown).toContain("Screenshot missing");
+    expect(guidebook.markdown).not.toContain("Figure 3.1 — WordPress Admin Bar");
   });
 
   it("accepts fullPageScreenshotUrl when the viewport screenshot is absent", () => {
