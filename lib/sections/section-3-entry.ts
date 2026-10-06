@@ -351,7 +351,7 @@ export async function captureArrivalElementorScreenshot(page: Page, mask?: Locat
         fullPage: false,
         animations: "disabled",
         ...(mask && mask.length > 0 ? { mask, maskColor: "#64748b" } : {}),
-        timeout: 8000,
+        timeout: 12000,
       });
     } catch {
       // Drain delay: screenshot IPC timeouts happen when the renderer is
@@ -359,7 +359,7 @@ export async function captureArrivalElementorScreenshot(page: Page, mask?: Locat
       // drain before the retry; costs nothing on the happy path.
       await page.waitForTimeout(5000).catch(() => undefined);
       try {
-        return await page.screenshot({ type: "png", fullPage: false, animations: "disabled", timeout: 6000 });
+        return await page.screenshot({ type: "png", fullPage: false, animations: "disabled", timeout: 10000 });
       } catch {
         return null;
       }
@@ -376,7 +376,7 @@ export async function captureEntryMethodAScreenshot(page: Page, mask?: Locator[]
       fullPage: false,
       animations: "disabled",
       ...(mask && mask.length > 0 ? { mask, maskColor: "#64748b" } : {}),
-      timeout: 8000,
+      timeout: 12000,
     });
   } catch {
     // Drain delay: screenshot IPC timeouts happen when the renderer is
@@ -384,7 +384,7 @@ export async function captureEntryMethodAScreenshot(page: Page, mask?: Locator[]
     // drain before the retry; costs nothing on the happy path.
     await page.waitForTimeout(5000).catch(() => undefined);
     try {
-      return await page.screenshot({ type: "png", fullPage: false, animations: "disabled", timeout: 6000 });
+      return await page.screenshot({ type: "png", fullPage: false, animations: "disabled", timeout: 10000 });
     } catch {
       return null;
     }
@@ -608,7 +608,7 @@ export async function captureEntryMethodBScreenshot(page: Page, mask?: Locator[]
       fullPage: false,
       animations: "disabled",
       ...(mask && mask.length > 0 ? { mask, maskColor: "#64748b" } : {}),
-      timeout: 8000,
+      timeout: 12000,
     });
   } catch {
     // Drain delay: screenshot IPC timeouts happen when the renderer is
@@ -616,7 +616,7 @@ export async function captureEntryMethodBScreenshot(page: Page, mask?: Locator[]
     // drain before the retry; costs nothing on the happy path.
     await page.waitForTimeout(5000).catch(() => undefined);
     try {
-      return await page.screenshot({ type: "png", fullPage: false, animations: "disabled", timeout: 6000 });
+      return await page.screenshot({ type: "png", fullPage: false, animations: "disabled", timeout: 10000 });
     } catch {
       return null;
     }

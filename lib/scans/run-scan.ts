@@ -1080,7 +1080,7 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
               animations: "disabled",
               mask: [piiMask],
               maskColor: "#64748b",
-              timeout: 8000,
+              timeout: 12000,
             });
           } catch {
             // Drain delay before retry (see section-3-entry.ts): screenshot
@@ -1091,7 +1091,7 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
                 type: "png",
                 fullPage: false,
                 animations: "disabled",
-                timeout: 6000,
+                timeout: 10000,
               });
             } catch {
               viewport = null;

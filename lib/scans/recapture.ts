@@ -358,7 +358,7 @@ export async function runRecaptureStep(scanId: string, stepId: string): Promise<
           fullPage: false,
           animations: "disabled",
           ...(opts.mask && opts.mask.length > 0 ? { mask: opts.mask, maskColor: "#64748b" as const } : {}),
-          timeout: 8000,
+          timeout: 12000,
         })
         .catch(() => null);
 
