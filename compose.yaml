@@ -10,6 +10,7 @@ services:
       REDIS_URL: redis://redis:6379
       S3_ENDPOINT: http://minio:9000
       S3_PUBLIC_ENDPOINT: https://guidebook.six.my
+      GUIDEBOOK_SECTION_SCOPE: "section2"
     ports:
       - "3000:3000"
     depends_on:
@@ -35,6 +36,7 @@ services:
       REDIS_URL: redis://redis:6379
       S3_ENDPOINT: http://minio:9000
       S3_PUBLIC_ENDPOINT: https://guidebook.six.my
+      GUIDEBOOK_SECTION_SCOPE: "section2"
     depends_on:
       postgres:
         condition: service_healthy
