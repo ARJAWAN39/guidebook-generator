@@ -362,8 +362,12 @@ describe("section registry", () => {
         evidence: { buttons: ["B"], headings: ["H"], tableRows: [] as string[], tabs: [] as string[] },
       }));
       const book = await synthesizeGuidebook(plan, failed, ctx);
-      expect(book.markdown).toContain("Screenshot timed out due to page rendering delay.");
-      expect(book.markdown).not.toContain("the automated scan did not capture this screen, so only written steps are shown.\n\nRe-run");
+      // Exact timeout reason is shown in simple English, no log jargon.
+      expect(book.markdown).toContain("The page took too long to load, so the photo could not be taken.");
+      expect(book.markdown).toContain("Screenshot missing");
+      expect(book.markdown).not.toContain("screenshot_excluded");
+      expect(book.markdown).not.toContain("visual_evidence_rejected");
+      expect(book.markdown).not.toContain("scan findings log");
     } finally {
       if (prev === undefined) delete process.env.GUIDEBOOK_SECTION_SCOPE;
       else process.env.GUIDEBOOK_SECTION_SCOPE = prev;

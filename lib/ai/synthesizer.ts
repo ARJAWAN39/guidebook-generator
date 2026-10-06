@@ -400,6 +400,60 @@ export function sanitizeGuidebookMarkdown(rawMarkdown: string): string {
   return cleanMd;
 }
 
+/**
+ * Explains a screenshot failure in simple English for non-technical readers.
+ * Takes the exact technical reason from the scan (timeout, loading shell,
+ * visual rejection, wrong page, etc.) and returns one short plain sentence.
+ * No log names, no re-run instructions — just what happened.
+ */
+export function missingPhotoSimpleReason(rawReason?: string): string {
+  const r = (rawReason || "").toLowerCase();
+  if (!r.trim()) return "We could not take a photo for this step.";
+  if (r.includes("took too long") || r.includes("timed out") || r.includes("timeout") || r.includes("rendering delay") || r.includes("page rendering delay"))
+    return "The page took too long to load, so the photo could not be taken.";
+  if (r.includes("still loading") || r.includes("loading screen") || r.includes("loading shell") || r.includes("not rendered") || r.includes("not render") || r.includes("loader"))
+    return "The editor was still loading, so the photo could not be taken yet.";
+  if (r.includes("can't edit") || r.includes("cant edit") || r.includes("safe mode") || r.includes("gave up loading"))
+    return "The editor showed an error and could not open.";
+  if (r.includes("preview frame is empty") || r.includes("empty with no editor") || r.includes("no elementor content") || r.includes("no editor content"))
+    return "The preview area was empty, so there was nothing to show.";
+  if (r.includes("could not be inspected") || r.includes("could not be checked"))
+    return "The page could not be checked before taking the photo.";
+  if (r.includes("editor failed to load") || r.includes("wedged") || r.includes("unresponsive to inspection") || r.includes("trend "))
+    return "The editor did not finish loading.";
+  if (r.includes("invalid post type")) return "WordPress could not find this type of content.";
+  if (r.includes("invalid taxonomy")) return "WordPress could not find this category.";
+  if (r.includes("blocked access") || r.includes("not allowed") || r.includes("higher level of permission") || r.includes("cheatin"))
+    return "WordPress did not allow access to this page.";
+  if (r.includes("critical error") || r.includes("fatal error") || r.includes("database error") || r.includes("error page instead"))
+    return "WordPress showed an error page instead.";
+  if (r.includes("wrong page") || r.includes("different screen") || r.includes("expected ") || r.includes("opened a different"))
+    return "The wrong page opened, so the photo was skipped.";
+  if (r.includes("already has a captured") || r.includes("visually equivalent") || r.includes("already has a visually") || r.includes("representative screenshot"))
+    return "This screen looks the same as an earlier photo, so it was skipped.";
+  if (r.includes("too small to be reliable") || r.includes("too small or blank"))
+    return "The photo was blank or too small, so it was skipped.";
+  if (r.includes("error or inaccessible") || r.includes("inaccessible wordpress"))
+    return "The page showed an error.";
+  if (r.includes("appears to still be loading")) return "The screen was still loading.";
+  if (r.includes("no useful visible controls") || r.includes("no clear buttons") || r.includes("no useful visible") || r.includes("beginner guide"))
+    return "No clear buttons or headings were visible.";
+  if (r.includes("below the required threshold") || r.includes("visual score") || r.includes("not clear enough"))
+    return "The photo was not clear enough to use.";
+  if (r.includes("annotation") || r.includes("zero boxes") || r.includes("no boxes drawn") || r.includes("no canvas target") || r.includes("no target resolved"))
+    return "The highlight box could not be placed on the screen.";
+  if (r.includes("hover target") || r.includes("target missing") || r.includes("not found in dom") || r.includes("could not be found"))
+    return "The button to highlight could not be found on the page.";
+  if (r.includes("still loading and did not provide") || r.includes("did not provide useful"))
+    return "The page was still loading.";
+  // Fallback: clean the raw text so at least it reads as one plain sentence.
+  const cleaned = (rawReason || "").replace(/\s+/g, " ").trim().replace(/[_\-]+/g, " ");
+  if (!cleaned) return "We could not take a photo for this step.";
+  const sentence = cleaned.endsWith(".") ? cleaned : `${cleaned}.`;
+  return sentence.length <= 200 ? sentence : `${sentence.slice(0, 197)}...`;
+}
+
+
 function synthesizeBeginnerGuidebook(
   _plan: AutomationPlan,
   executedSteps: ExecutedStep[],
@@ -560,19 +614,18 @@ function synthesizeBeginnerGuidebook(
 
   let figureIndex = 1;
   const MISSING_SCREENSHOT_NOTE =
-    `> ⚠️ **Screenshot missing:** the automated scan did not capture this screen, so only written steps are shown. ` +
-    `Re-run the scan and check the scan findings log for \`screenshot_excluded\` or \`visual_evidence_rejected\` entries for this workflow.\n\n`;
+    `> ⚠️ **Screenshot missing:** We could not take a photo for this step. Follow the written steps above.\n\n`;
   // Specific missing-figure note: excluded steps carry their exact reason
-  // (timeout, loading shell, visual rejection) — print it instead of the
-  // generic template so the guide names the failure, not just the symptom.
+  // (timeout, loading shell, visual rejection) — show it in simple English
+  // so the guide names the failure in plain words, not log codes.
   const specificMissingNote = (step: ExecutedStep): string => {
     const reason =
       step.exclusionReason ||
       (step.visualReview && !step.visualReview.accepted ? step.visualReview.blockerReasons.join(" ") : "");
     if (!reason) return "";
     return (
-      `> ⚠️ **Screenshot missing:** ${reason} ` +
-      `Re-run the scan and check the scan findings log for \`screenshot_excluded\` or \`visual_evidence_rejected\` entries for this workflow.\n\n`
+      `> ⚠️ **Screenshot missing:** ${missingPhotoSimpleReason(reason)} ` +
+      `Follow the written steps above.\n\n`
     );
   };
   const renderScreenshot = (step?: ExecutedStep, captionTitle?: string, figureLabel?: string): string => {
@@ -1235,8 +1288,8 @@ export function synthesizeWithBlueprint(
             `[synthesis] (blueprint) figure skipped with reason: ${step.step.id} (${step.step.title}): ${reason}\n`,
           );
           return (
-            `> ⚠️ **Screenshot missing:** ${reason} ` +
-            `Re-run the scan and check the scan findings log for \`screenshot_excluded\` or \`visual_evidence_rejected\` entries for this workflow.\n\n`
+            `> ⚠️ **Screenshot missing:** ${missingPhotoSimpleReason(reason)} ` +
+            `Follow the written steps above.\n\n`
           );
         }
         process.stdout.write(

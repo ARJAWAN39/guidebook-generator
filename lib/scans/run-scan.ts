@@ -1073,6 +1073,7 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
           viewport = await task.owner.capture(targetPage, [piiMask]);
           await task.owner.restore(targetPage, task.key);
         } else {
+          let lastShotError = "";
           try {
             viewport = await targetPage.screenshot({
               type: "png",
@@ -1082,7 +1083,8 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
               maskColor: "#64748b",
               timeout: 12000,
             });
-          } catch {
+          } catch (shotErr) {
+            lastShotError = shotErr instanceof Error ? shotErr.message : String(shotErr);
             // Drain delay before retry (see section-3-entry.ts): screenshot
             // IPC timeouts strike when the renderer is pegged.
             await targetPage.waitForTimeout(5000).catch(() => undefined);
@@ -1093,9 +1095,17 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
                 animations: "disabled",
                 timeout: 10000,
               });
-            } catch {
+            } catch (retryErr) {
+              lastShotError = retryErr instanceof Error ? retryErr.message : String(retryErr);
               viewport = null;
             }
+          }
+          // Keep the exact browser error for the findings log so the guide
+          // can name the failure in plain words instead of a generic timeout.
+          if (!viewport && lastShotError) {
+            process.stdout.write(
+              `[${tabName.toUpperCase()} Step ${stepNum}/${planSteps.length}] ${planStep.title} -> Screenshot failed: ${lastShotError.slice(0, 300)}\n`,
+            );
           }
         }
 
@@ -1118,7 +1128,7 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
             pageTitle: await targetPage.title().catch(() => ""),
             currentUrl: targetPage.url(),
             evidenceQuality: "excluded",
-            exclusionReason: "Screenshot capture timed out",
+            exclusionReason: "Screenshot capture timed out due to page rendering delay.",
             evidence: {
               buttons: pageState.buttons.map((button) => button.text),
               headings: pageState.headings,
@@ -1161,6 +1171,7 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
       } catch (stepErr) {
         await restoreAdminPageAfterScreenshot(targetPage).catch(() => undefined);
         console.warn(`[${tabName.toUpperCase()}] Step ${stepNum} failed during execution:`, stepErr);
+        const exactError = (stepErr instanceof Error ? stepErr.message : String(stepErr)).replace(/\s+/g, " ").trim().slice(0, 500);
         // Editor-load forensics: when the fail-closed gate fires (editor never
         // loads on some client site), bring back the DOM fingerprint so we can
         // tell version drift apart from slowness without needing their login.
@@ -1225,7 +1236,31 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
             // forensics must never break the scan
           }
         }
-        return null;
+        // Keep the exact failure as an excluded step so the guide can show
+        // the real cause in plain words instead of dropping the workflow.
+        progress.skippedActions += 1;
+        await recordFinding({
+          scanId,
+          severity: "warning",
+          kind: "step_failed",
+          url: (() => { try { return redactUrl(targetPage.url()); } catch { return ""; } })(),
+          message: `${planStep.title}: ${exactError}`,
+        }).catch(() => undefined);
+        logSplit("excluded-step-error");
+        return {
+          step: planStep,
+          success: false,
+          pageTitle: await targetPage.title().catch(() => ""),
+          currentUrl: (() => { try { return targetPage.url(); } catch { return ""; } })(),
+          evidenceQuality: "excluded",
+          exclusionReason: exactError || "The step failed before a photo could be taken.",
+          evidence: {
+            buttons: [],
+            headings: [],
+            tableRows: [],
+            tabs: [],
+          },
+        };
       }
     }
 

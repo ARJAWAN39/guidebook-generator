@@ -500,6 +500,7 @@ export async function annotateEl1Step(page: Page, stepKey: string): Promise<El1A
 export async function captureEl1Screenshot(page: Page, mask?: Locator[]): Promise<Buffer | null> {
   // Editor pages are heavy on cold load: generous timeouts, then a settled retry.
   const attempts = [15000, 10000, 8000];
+  let lastError = "";
   for (let i = 0; i < attempts.length; i++) {
     try {
       return await page.screenshot({
@@ -509,11 +510,12 @@ export async function captureEl1Screenshot(page: Page, mask?: Locator[]): Promis
         ...(mask && mask.length > 0 ? { mask, maskColor: "#64748b" } : {}),
         timeout: attempts[i],
       });
-    } catch {
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : String(err);
       await page.waitForTimeout(1000).catch(() => undefined);
     }
   }
-  process.stdout.write(`[section-3-elementor-1:capture] all capture attempts failed\n`);
+  process.stdout.write(`[section-3-elementor-1:capture] all capture attempts failed${lastError ? `: ${lastError.slice(0, 300)}` : ""}\n`);
   return null;
 }
 
