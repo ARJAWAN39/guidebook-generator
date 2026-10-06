@@ -296,20 +296,28 @@ export function renderControlRoomSection(args: ControlRoomRenderArgs): string {
   const { cleanUrl, stepLogin, stepDashboard, renderScreenshot } = args;
   let md = `## 2. System Access & WordPress Control Room\n\n`;
   md += `### How to Log In Safely\n`;
+  md += `Open your login page and sign in with your assigned account:\n\n`;
+  md += `1. Open your web browser and go to [\`${cleanUrl}/wp-admin/\`](${cleanUrl}/wp-admin/). You will see the login card.\n`;
+  md += `2. Type your username or email address in the **Username or Email Address** field [Username Field].\n`;
+  md += `3. Type your password in the **Password** field [Password Field].\n`;
+  md += `4. Click the blue **Log In** button [Log In Button].\n`;
+  md += `5. Tick **Remember Me** only on your own private computer, never on a shared one. If you forget your password, click **Lost your password?** below the card.\n\n`;
   if (stepLogin) {
     md += renderScreenshot(stepLogin, "WordPress Administrator Login Gateway");
+    if (stepLogin.step.calloutNote) md += `*Tip: ${stepLogin.step.calloutNote}*\n\n`;
   } else {
-    md += `1. Open your web browser and navigate to: [\`${cleanUrl}/wp-admin/\`](${cleanUrl}/wp-admin/).\n`;
-    md += `2. Enter your assigned username or email address in the **Username or Email Address** field.\n`;
-    md += `3. Enter your password in the **Password** field.\n`;
-    md += `4. Click the blue **Log In** button.\n`;
-    md += `5. When you finish your editing session, hover over your name in the top-right corner and click **Log Out**.\n\n`;
+    md += `6. When you finish your editing session, hover over your name in the top-right corner and click **Log Out**.\n\n`;
   }
 
   // 2b. Dashboard overview (merged into section 2)
   md += `### Understanding the WordPress Control Room Layout\n`;
+  md += `After logging in you land in the control room. It has three areas to learn:\n\n`;
+  md += `1. Look at the dark menu down the left side [Navigation Sidebar] — Dashboard, Posts, Media, Pages, Comments, Appearance, Plugins, Users, Tools, Settings. All daily work starts here.\n`;
+  md += `2. Look at the thin bar across the very top [Top Admin Toolbar] — it shows your site name (hover it to visit the live public site) and your account menu on the right (to log out).\n`;
+  md += `3. Read the panels in the middle: **At a Glance** (how many pages and posts the site has), **Quick Draft** (jot down a draft idea), **WordPress Events and News**, and **Site Health Status**.\n\n`;
   if (stepDashboard) {
     md += renderScreenshot(stepDashboard, "WordPress Admin Dashboard and Navigation Sidebar");
+    if (stepDashboard.step.calloutNote) md += `*Tip: ${stepDashboard.step.calloutNote}*\n\n`;
   }
   return md;
 }
