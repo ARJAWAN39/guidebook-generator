@@ -5,7 +5,7 @@ import { detectWebsiteArchetype, ARCHETYPE_BLUEPRINTS } from "./archetypes";
 import type { SiteSystemUnderstanding } from "./system-understanding";
 import type { VisualReview } from "./visual-review";
 import type { GuideQualityReport } from "./quality-review";
-import { section2, renderControlRoomSection } from "../sections/section-2";
+import { findArrivalElementorExecutedStep, isArrivalElementor, isEntryMethodA, isEntryMethodB, renderArrivalElementor, renderEntryMethodA, renderEntryMethodB } from "../sections/section-3-entry";
 
 export interface ExecutedStep {
   step: PlanStep;
@@ -443,27 +443,15 @@ function synthesizeBeginnerGuidebook(
   blueprint: typeof ARCHETYPE_BLUEPRINTS[keyof typeof ARCHETYPE_BLUEPRINTS],
   understanding?: SiteSystemUnderstanding,
 ): GuidebookOutput {
-  // Section 2 only. No section-1 / section-3-entry calls.
+  // Section-3-entry only. No other section file calls.
   void understanding;
   const domain = new URL(context.siteUrl).hostname.replace(/^www\./i, "");
-  // Strip a trailing /wp-admin (scans store the admin URL as siteUrl) so
-  // section-2's `${cleanUrl}/wp-admin/` link never doubles the path.
-  const cleanUrl = context.siteUrl.replace(/\/+$/, "").replace(/\/wp-admin$/, "");
   const guideSteps = selectGuideSteps(executedSteps);
   const usedStepIds = new Set<string>();
 
   const assignedStepIds = new Set<string>();
   const describeStep = (s: ExecutedStep): string =>
     `${s.step.id} (${s.step.sectionTitle} #${s.step.stepNumber} ${s.step.title})`;
-  const takeStep = (pattern: RegExp, exclude?: RegExp, scope: "full" | "identity" = "full"): ExecutedStep | undefined => {
-    const step = findGuideStep(guideSteps, assignedStepIds, pattern, exclude, scope);
-    if (step) {
-      assignedStepIds.add(step.step.id);
-      return step;
-    }
-    process.stdout.write(`[synthesis] slot ${pattern} empty: no matching executed step\n`);
-    return undefined;
-  };
 
   const takeSectionStep = (match: (step: PlanStep) => boolean, slot: string): ExecutedStep | undefined => {
     const step = findSectionExecutedLocal(guideSteps, assignedStepIds, match);
@@ -476,10 +464,24 @@ function synthesizeBeginnerGuidebook(
     return undefined;
   };
 
-  const stepLogin = takeStep(/login|wp-login/i);
-  const stepDashboard = takeSectionStep((s) => section2.ownsPlanStep(s), "dashboard");
+  const stepFrontend = takeSectionStep(isEntryMethodA, "entry-method-a");
+  // Live button: the exact section-3 button step plus planner topbar variants
+  // ("Action Shortcut") carrying the same logged-in toolbar screenshot.
+  // Plain homepage arrivals (no button) are skipped to keep the figure exact.
+  const isLiveButtonLocal = (step: PlanStep): boolean => {
+    if (isArrivalElementor(step)) return true;
+    const h = `${step.title} ${(step.labels || []).join(" ")} ${step.targetSelector || ""}`;
+    return /wp-admin-bar-elementor|elementor_edit|edit with elementor.*(action shortcut|link)/i.test(h);
+  };
+  // Pages row: the exact section-3 row link plus the generic All Pages
+  // directory fallback used by broader plan scopes.
+  const isPagesRowLocal = (step: PlanStep): boolean => {
+    if (isEntryMethodB(step)) return true;
+    return /all pages|pages directory/i.test(step.title) && /edit\.php\?post_type=page/.test(step.urlPath);
+  };
+  const stepLiveButton = takeSectionStep(isLiveButtonLocal, "live-button");
+  const stepEntryMethodB = takeSectionStep(isPagesRowLocal, "entry-method-b");
 
-  let figureIndex = 1;
   const MISSING_SCREENSHOT_NOTE =
     `> ⚠️ **Screenshot missing:** We could not take a photo for this step. Follow the written steps above.\n\n`;
   const specificMissingNote = (step: ExecutedStep): string => {
@@ -492,10 +494,10 @@ function synthesizeBeginnerGuidebook(
       `Follow the written steps above.\n\n`
     );
   };
+  let figureIndex = 1;
   const renderScreenshot = (step?: ExecutedStep, captionTitle?: string, figureLabel?: string): string => {
     const imgUrl = step?.screenshotUrl || step?.fullPageScreenshotUrl;
-    if (!step || !imgUrl || usedStepIds.has(step.step.id)) {
-      if (step && !imgUrl) {
+    if (!step || !imgUrl || usedStepIds.has(step.step.id)) {      if (step && !imgUrl) {
         process.stdout.write(
           `[synthesis] missing figure: section "${step.step.sectionTitle}" step #${step.step.stepNumber} (${step.step.title}): no screenshot URL\n`,
         );
@@ -519,7 +521,9 @@ function synthesizeBeginnerGuidebook(
   };
 
   const beginnerSections = [
-    { title: "2. System Access & WordPress Control Room", stepsCount: (stepLogin ? 1 : 0) + (stepDashboard ? 1 : 0) },
+    { title: "3.1 Entry Method A: From the Live Website", stepsCount: stepFrontend ? 1 : 0 },
+    { title: "3.2 Live Edit Button", stepsCount: stepLiveButton ? 1 : 0 },
+    { title: "3.3 Entry Method B: From WordPress Backend", stepsCount: stepEntryMethodB ? 1 : 0 },
   ];
 
   let md = `# WEBSITE HANDBOOK\n`;
@@ -530,15 +534,35 @@ function synthesizeBeginnerGuidebook(
   md += `---\n\n`;
 
   md += `## Table of Contents\n\n`;
-  md += `- [2. System Access & WordPress Control Room](#2-access)\n`;
+  md += `- [3.1 Entry Method A: From the Live Website](#3-elementor-entry)\n`;
+  md += `- [3.2 Live Edit Button](#3-live-button)\n`;
+  md += `- [3.3 Entry Method B: From WordPress Backend](#3-entry-method-b)\n`;
   md += `\n---\n\n`;
 
-  // 2. System Access — rendered by section-2, the only section file called.
-  md += renderControlRoomSection({ cleanUrl, stepLogin, stepDashboard, renderScreenshot });
+  // Entry methods only — section-3-entry.ts is the single section file called.
+  md += renderEntryMethodA({
+    domain,
+    stepEntryMethodA: stepFrontend,
+    renderScreenshot,
+    missingNote: MISSING_SCREENSHOT_NOTE,
+  });
+
+  const found = findArrivalElementorExecutedStep(guideSteps, assignedStepIds);
+  if (found) assignedStepIds.add(found.step.id);
+  md += renderArrivalElementor({
+    stepArrivalElementor: found || stepLiveButton,
+    renderScreenshot,
+    missingNote: MISSING_SCREENSHOT_NOTE,
+  });
+  md += renderEntryMethodB({
+    stepEntryMethodB,
+    renderScreenshot,
+    missingNote: MISSING_SCREENSHOT_NOTE,
+  });
 
   // No appendix: captures belonging to not-called section files stay out
   // of the guide until their section file is wired back in.
-  const summary = `Client operations guidebook for ${domain}: section 2 only (system access & control room).`;
+  const summary = `Client operations guidebook for ${domain}: entry methods only (visit site, live button, pages row).`;
 
   return {
     title: `Website Operations Handbook for ${domain}`,
