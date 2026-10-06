@@ -1441,6 +1441,30 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
       }
     };
 
+    // Cold editor gate: the first real editor capture hydrates the heavy
+    // Elementor editor (measured: nav up to 69s, annotate up to 245s when
+    // wedged, screenshot attempts starving at 30s+). Stateless pool lanes
+    // wait on this gate before opening pages instead of contending for
+    // pipe/CPU mid-hydration — the measured cause of frequent timeouts on
+    // Visit Site and Add Element. Resolved by the editor lane (idempotent;
+    // also resolved when every editor item is reused or the lane throws).
+    let coldLoadRelease: (() => void) | undefined;
+    let coldLoadGate: Promise<void> = Promise.resolve();
+    const armColdLoadGate = (needed: boolean): void => {
+      if (!needed || coldLoadRelease) return;
+      let release!: () => void;
+      coldLoadGate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      coldLoadRelease = release;
+    };
+    const finishColdLoad = (): void => {
+      if (coldLoadRelease) {
+        coldLoadRelease();
+        coldLoadRelease = undefined;
+      }
+    };
+
     async function runPool(
       queue: typeof indexedSteps,
       limit: number,
@@ -1474,6 +1498,10 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
           await updateScan(scanId, { stage: "capturing_evidence", progress, detectedComponents: [...components] });
           return;
         }
+        // Cold editor hydration in progress: wait for it instead of opening
+        // a page that would contend for pipe/CPU (reused fast-path above
+        // needs no browser, so it skips the wait).
+        await coldLoadGate;
         const stepPage = await context.newPage();
         stepPage.setDefaultTimeout(25_000);
         stepPage.setDefaultNavigationTimeout(25_000);
@@ -1528,7 +1556,14 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
     async function runEditorSerial(queue: typeof indexedSteps): Promise<ExecutedStep[]> {
       const results: ExecutedStep[] = [];
       if (queue.length === 0) return results;
-      const editorPage = await context.newPage();
+      let editorPage: Page;
+      try {
+        editorPage = await context.newPage();
+      } catch {
+        // No editor page: release the pool gate so stateless lanes proceed.
+        finishColdLoad();
+        throw new Error("editor lane could not open a browser page");
+      }
       editorPage.setDefaultTimeout(25_000);
       editorPage.setDefaultNavigationTimeout(25_000);
       // Preview canvas shows behind every editor figure: let hero videos
@@ -1554,9 +1589,9 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
             // non-fatal: capture navigates as needed
           }
         }
-        // First real capture does the cold editor load: run it exclusively so
-        // no stateless lane contends for pipe/CPU mid-hydration. Later steps
-        // ride the warm page concurrently with the pool.
+        // First real capture does the cold editor load: run it exclusively and
+        // hold the pool gate until it settles, so no stateless lane contends
+        // for pipe/CPU mid-hydration. Later steps ride the warm page.
         let coldLoadDone = false;
         for (const item of queue) {
           await checkControl();
@@ -1574,7 +1609,11 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
           const outcome = !coldLoadDone
             ? await runHeavyExclusive(async () => {
                 coldLoadDone = true;
-                return captureOnce();
+                try {
+                  return await captureOnce();
+                } finally {
+                  finishColdLoad();
+                }
               })
             : await captureOnce();
           if (outcome === null) {
@@ -1590,7 +1629,11 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
           markSectionCheckpoint();
           await updateScan(scanId, { stage: "capturing_evidence", progress, detectedComponents: [...components] });
         }
+        // All editor items reused (or queue empty): no hydration happened,
+        // so release the pool gate instead of holding it forever.
+        finishColdLoad();
       } finally {
+        finishColdLoad();
         await editorPage.close().catch(() => undefined);
       }
       return results;
@@ -1603,6 +1646,9 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
     // Ordering restored by plan sort below.
     const editorItems = indexedSteps.filter((s) => s.step.urlPath.includes("action=elementor"));
     const statelessItems = indexedSteps.filter((s) => !s.step.urlPath.includes("action=elementor"));
+    // Arm the cold-load gate before the lanes start: the pool waits until
+    // the editor lane's first real capture settles (or is skipped as reused).
+    armColdLoadGate(editorItems.length > 0);
     let allExecutedSteps: ExecutedStep[] = [];
     const tCaptureAll = Date.now();
     const [editorResults, statelessResults] = await Promise.all([
