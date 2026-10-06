@@ -10,7 +10,8 @@ import {
   recordFinding,
   recordScreen,
 } from "./db";
-import { getCredentials, putArtifact, signedArtifactUrl } from "./object-store";
+import { getCredentials, putArtifact } from "./object-store";
+import { screenshotApiUrl } from "./guidebook-urls";
 import {
   assertPublicHttpUrl,
   chromiumHostResolverRule,
@@ -403,7 +404,7 @@ export async function runRecaptureStep(scanId: string, stepId: string): Promise<
       .slice(0, 16);
     const viewportKey = `scans/${scanId}/screens/recapture-${planStep.id}.png`;
     await putArtifact(viewportKey, viewport, "image/png");
-    const screenshotUrl = await signedArtifactUrl(viewportKey).catch(() => undefined);
+    const screenshotUrl = screenshotApiUrl(scanId, viewportKey);
     await deleteScanScreensByTitle(scanId, planStep.title).catch(() => undefined);
     await recordScreen({
       id: randomUUID(),

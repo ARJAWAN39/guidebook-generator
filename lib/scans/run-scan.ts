@@ -20,7 +20,8 @@ import {
 import { analyzeScreen, extractInventory, extractLinks } from "./extract";
 import type { ScreenAnalysis } from "./extract";
 import { discoverWordPressApi } from "./wordpress-discovery";
-import { deleteArtifact, getCredentials, putArtifact, signedArtifactUrl } from "./object-store";
+import { deleteArtifact, getCredentials, putArtifact } from "./object-store";
+import { screenshotApiUrl } from "./guidebook-urls";
 import {
   assertPublicHttpUrl,
   canonicalizeUrl,
@@ -511,9 +512,11 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
       const md = hit.metadata;
       const strArr = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
       return (async () => {
-        const screenshotUrl = hit.screenshotKey ? await signedArtifactUrl(hit.screenshotKey).catch(() => undefined) : undefined;
+        // Same-origin figure URLs (served by the screens API route) so
+        // reused evidence never embeds expiring presigned links.
+        const screenshotUrl = hit.screenshotKey ? screenshotApiUrl(scanId, hit.screenshotKey) : undefined;
         if (!screenshotUrl) return null;
-        const fullPageScreenshotUrl = hit.fullPageKey ? await signedArtifactUrl(hit.fullPageKey).catch(() => undefined) : undefined;
+        const fullPageScreenshotUrl = hit.fullPageKey ? screenshotApiUrl(scanId, hit.fullPageKey) : undefined;
         progress.screensCaptured += 1;
         return {
           step: planStep,
@@ -1329,7 +1332,7 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
 
         const viewportKey = `${screenshotPrefix}/${stepId}.png`;
         await putArtifact(viewportKey, viewport, "image/png");
-        const signedUrl = await signedArtifactUrl(viewportKey);
+        const signedUrl = screenshotApiUrl(scanId, viewportKey);
 
         await recordScreen({
           id: randomUUID(),

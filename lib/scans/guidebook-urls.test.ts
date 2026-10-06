@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { extractScreenshotKey, refreshGuidebookImageUrls } from "./guidebook-urls";
+import { extractScreenshotKey, isServeableScreenKey, refreshGuidebookImageUrls, screenshotApiUrl } from "./guidebook-urls";
 
 const SCAN = "94cc488c-0a09-4706-9e62-0b96796fcbec";
 const OLD =
@@ -31,5 +31,21 @@ describe("guidebook-urls", () => {
   it("returns markdown unchanged when there is nothing to refresh", () => {
     const markdown = `# Title\n\nNo images here.\n`;
     expect(refreshGuidebookImageUrls(markdown, new Map())).toBe(markdown);
+  });
+
+  it("builds same-origin screens API URLs", () => {
+    expect(screenshotApiUrl(SCAN, `scans/${SCAN}/screens/step-1.png`)).toBe(
+      `/api/scans/${SCAN}/screens/scans/${SCAN}/screens/step-1.png`,
+    );
+  });
+
+  it("accepts only safe image keys under scans/", () => {
+    expect(isServeableScreenKey(`scans/${SCAN}/screens/step-1.png`)).toBe(true);
+    expect(isServeableScreenKey(`scans/old-scan/screens/a.JPG`)).toBe(true);
+    expect(isServeableScreenKey(`scans/${SCAN}/screens/step-1.png?x=1`)).toBe(false);
+    expect(isServeableScreenKey(`scans/${SCAN}/screens/../secret.bin`)).toBe(false);
+    expect(isServeableScreenKey(`private/scans/${SCAN}/credentials.bin`)).toBe(false);
+    expect(isServeableScreenKey(`scans/${SCAN}/screens/notes.txt`)).toBe(false);
+    expect(isServeableScreenKey("")).toBe(false);
   });
 });

@@ -10,7 +10,8 @@ import {
   getUserScans,
   updateScan,
 } from "@/lib/scans/db";
-import { deleteArtifact, putCredentials, signedArtifactUrl } from "@/lib/scans/object-store";
+import { deleteArtifact, putCredentials } from "@/lib/scans/object-store";
+import { screenshotApiUrl } from "@/lib/scans/guidebook-urls";
 import { enqueueScan } from "@/lib/scans/queue";
 import { assertPublicHttpUrl, normalizeSiteUrl } from "@/lib/scans/security";
 import { createScanSchema, DEFAULT_SCAN_LIMITS } from "@/lib/scans/types";
@@ -98,8 +99,8 @@ export async function POST(request: Request) {
                 const fullPageKey = typeof screen.metadata.fullPageKey === "string" ? screen.metadata.fullPageKey : undefined;
                 return {
                   ...screen,
-                  screenshotUrl: screenshotKey ? await signedArtifactUrl(screenshotKey) : undefined,
-                  fullPageScreenshotUrl: fullPageKey ? await signedArtifactUrl(fullPageKey) : undefined,
+                  screenshotUrl: screenshotKey ? screenshotApiUrl(scanId, screenshotKey) : undefined,
+                  fullPageScreenshotUrl: fullPageKey ? screenshotApiUrl(scanId, fullPageKey) : undefined,
                 };
               }),
             );

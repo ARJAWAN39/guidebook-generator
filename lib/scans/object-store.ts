@@ -55,6 +55,16 @@ export async function getCredentials(key: string): Promise<ScanCredentials> {
   return decryptJson<ScanCredentials>(bytes);
 }
 
+export async function getArtifactBytes(key: string): Promise<{ bytes: Buffer; contentType?: string }> {
+  const target = storage();
+  const response = await target.client.send(new GetObjectCommand({ Bucket: target.bucket, Key: key }));
+  if (!response.Body) throw new Error("Artifact is empty");
+  return {
+    bytes: Buffer.from(await response.Body.transformToByteArray()),
+    contentType: response.ContentType,
+  };
+}
+
 export async function deleteArtifact(key: string): Promise<void> {
   const target = storage();
   await target.client.send(new DeleteObjectCommand({ Bucket: target.bucket, Key: key }));

@@ -554,6 +554,22 @@ export async function cloneScanScreens(fromScanId: string, toScanId: string): Pr
   return result.rowCount || 0;
 }
 
+/**
+ * True when a screenshot key is stored for a scan (as viewport or full-page
+ * shot). Used by the same-origin screens route to authorize reads, including
+ * keys cloned from an earlier scan via cloneScanScreens.
+ */
+export async function scanOwnsScreenKey(scanId: string, key: string): Promise<boolean> {
+  await ensureSchema();
+  const result = await getPool().query(
+    `SELECT 1 FROM scan_screens
+      WHERE scan_id = $1 AND (screenshot_key = $2 OR full_page_key = $2)
+      LIMIT 1`,
+    [scanId, key],
+  );
+  return (result.rowCount || 0) > 0;
+}
+
 /** Screens already stored for a scan (used by section retry to skip work). */
 export async function listScanScreens(scanId: string): Promise<
   Array<{

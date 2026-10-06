@@ -1,10 +1,29 @@
 /**
- * Guidebook markdown embeds signed S3 screenshot URLs that expire (see
- * `signedArtifactUrl`, 1h TTL). Screens served via the snapshot API get fresh
- * URLs on every GET, but the markdown did not — so figures broke ~1h after a
- * scan and sections looked text-only. This helper rewrites expired image URLs
- * in stored markdown to fresh signed URLs before serving.
+ * Guidebook figures are served same-origin via
+ * `/api/scans/<scanId>/screens/<key>` (see
+ * `app/api/scans/[scanId]/screens/[...key]/route.ts`) instead of expiring
+ * presigned object-store URLs, so figures never break after the fact.
+ * Screens served via the snapshot API get same-origin URLs on every GET.
  */
+
+/** Same-origin URL serving one stored screenshot PNG/JPG/WebP. */
+export function screenshotApiUrl(scanId: string, key: string): string {
+  return `/api/scans/${scanId}/screens/${key}`;
+}
+
+/**
+ * Pure shape check for a servable screen key (`scans/.../screens/<file>`).
+ * Ownership (including keys cloned from an earlier scan) is verified against
+ * the database by the route — this only rejects path traversal and
+ * non-image keys.
+ */
+export function isServeableScreenKey(key: string): boolean {
+  if (!key.startsWith("scans/")) return false;
+  if (key.includes("..")) return false;
+  const file = key.split("/").pop() || "";
+  if (!file || file.includes("\\")) return false;
+  return /\.(png|jpe?g|webp)$/i.test(file);
+}
 
 /** Extracts the storage key (`scans/<scanId>/screens/<file>`) from a stored artifact URL, if present. */
 export function extractScreenshotKey(url: string, scanId: string): string | undefined {

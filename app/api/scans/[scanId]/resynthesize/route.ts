@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { assertScanAccess, getScanSnapshot, updateScan } from "@/lib/scans/db";
-import { signedArtifactUrl } from "@/lib/scans/object-store";
+import { screenshotApiUrl } from "@/lib/scans/guidebook-urls";
 import { synthesizeGuidebook, synthesizeWithBlueprint, type ExecutedStep, type GuidebookOutput } from "@/lib/ai/synthesizer";
 import { detectWebsiteArchetype, ARCHETYPE_BLUEPRINTS } from "@/lib/ai/archetypes";
 import type { AutomationPlan, SiteDiscoveryContext } from "@/lib/ai/planner";
@@ -34,15 +34,16 @@ export async function POST(request: Request, { params }: { params: Promise<{ sca
       return NextResponse.json({ error: "Scan not found" }, { status: 404 });
     }
 
-    // Resolve signed artifact URLs for all screens
+    // Resolve same-origin figure URLs for all screens
+    const origin = new URL(request.url).origin;
     const screensWithUrls = await Promise.all(
       snapshot.screens.map(async (screen) => {
         const screenshotKey = typeof screen.metadata.screenshotKey === "string" ? screen.metadata.screenshotKey : undefined;
         const fullPageKey = typeof screen.metadata.fullPageKey === "string" ? screen.metadata.fullPageKey : undefined;
         return {
           ...screen,
-          screenshotUrl: screenshotKey ? await signedArtifactUrl(screenshotKey) : undefined,
-          fullPageScreenshotUrl: fullPageKey ? await signedArtifactUrl(fullPageKey) : undefined,
+          screenshotUrl: screenshotKey ? `${origin}${screenshotApiUrl(scanId, screenshotKey)}` : undefined,
+          fullPageScreenshotUrl: fullPageKey ? `${origin}${screenshotApiUrl(scanId, fullPageKey)}` : undefined,
         };
       }),
     );

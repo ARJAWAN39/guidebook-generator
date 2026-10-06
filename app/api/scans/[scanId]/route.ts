@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { assertScanAccess, getScanSnapshot, requestScanCancellation } from "@/lib/scans/db";
-import { signedArtifactUrl } from "@/lib/scans/object-store";
-import { extractScreenshotKey, refreshGuidebookImageUrls } from "@/lib/scans/guidebook-urls";
+import { refreshGuidebookImageUrls, screenshotApiUrl } from "@/lib/scans/guidebook-urls";
 import { ownsScan } from "@/lib/scans/session";
 
 export const runtime = "nodejs";
@@ -35,6 +34,10 @@ export async function GET(request: Request, { params }: { params: Promise<{ scan
     if (!snapshot) return NextResponse.json({ error: "Scan not found" }, { status: 404 });
 
     const keyToUrl = new Map<string, string>();
+    // Absolute same-origin figure URLs: the UI renders them directly, and
+    // copied/downloaded markdown keeps working (with viewer auth).
+    const origin = new URL(request.url).origin;
+    const apiUrl = (key: string): string => `${origin}${screenshotApiUrl(scanId, key)}`;
     snapshot.screens = await Promise.all(
       snapshot.screens.map(async (screen) => {
         const screenshotKey = typeof screen.metadata.screenshotKey === "string" ? screen.metadata.screenshotKey : undefined;
@@ -42,8 +45,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ scan
         const metadata = { ...screen.metadata };
         delete metadata.screenshotKey;
         delete metadata.fullPageKey;
-        const screenshotUrl = screenshotKey ? await signedArtifactUrl(screenshotKey) : undefined;
-        const fullPageScreenshotUrl = fullPageKey ? await signedArtifactUrl(fullPageKey) : undefined;
+        const screenshotUrl = screenshotKey ? apiUrl(screenshotKey) : undefined;
+        const fullPageScreenshotUrl = fullPageKey ? apiUrl(fullPageKey) : undefined;
         if (screenshotKey && screenshotUrl) keyToUrl.set(screenshotKey, screenshotUrl);
         if (fullPageKey && fullPageScreenshotUrl) keyToUrl.set(fullPageKey, fullPageScreenshotUrl);
         return {
@@ -55,8 +58,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ scan
       }),
     );
 
-    // Stored guidebook markdown embeds signed URLs from scan time that expire
-    // after 1h. Refresh any figure URLs pointing at this scan's screenshots so
+    // Stored guidebook markdown may embed presigned URLs from scan time that
+    // expire. Point every figure at the same-origin screens route instead so
     // figures keep rendering instead of degrading to text-only.
     if (snapshot.guidebook?.markdown) {
       const unknownKeys = new Set<string>();
@@ -64,18 +67,19 @@ export async function GET(request: Request, { params }: { params: Promise<{ scan
       let m: RegExpExecArray | null;
       while ((m = imageUrlPattern.exec(snapshot.guidebook.markdown)) !== null) {
         const url = m[0].slice(2, -1);
-        const key = extractScreenshotKey(url, scanId);
+        let key: string | undefined;
+        try {
+          const path = decodeURIComponent(new URL(url).pathname);
+          key = path.match(/scans\/[^/]+\/screens\/[^?)\s]+/)?.[0].replace(/\/+$/, "");
+        } catch {
+          key = undefined;
+        }
         if (key && !keyToUrl.has(key)) unknownKeys.add(key);
       }
-      await Promise.all(
-        [...unknownKeys].map(async (key) => {
-          try {
-            keyToUrl.set(key, await signedArtifactUrl(key));
-          } catch {
-            // Leave the original URL untouched if re-signing fails.
-          }
-        }),
-      );
+      // Point every other figure at the same-origin screens route as
+      // well: no expiry, and missing objects simply 404 instead of
+      // showing a stale signed link.
+      for (const key of unknownKeys) keyToUrl.set(key, apiUrl(key));
       snapshot.guidebook = {
         ...snapshot.guidebook,
         markdown: refreshGuidebookImageUrls(snapshot.guidebook.markdown, keyToUrl),
