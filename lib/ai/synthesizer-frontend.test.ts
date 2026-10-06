@@ -39,65 +39,64 @@ function sectionRange(markdown: string, from: string, to: string): string {
   return markdown.slice(start, end);
 }
 
-describe("Section 3 entry-path screenshots", () => {
-  it("embeds figures for Visit Site, live button, and All Pages even when the LLM renames the frontend steps", () => {
+describe("Section 2 only (section-2.ts)", () => {
+  it("embeds login and dashboard figures with evidence and nothing else", () => {
     const plan = generateDeterministicPlan("Elementor guide", context);
     const planSteps = plan.sections.flatMap((s) => s.steps);
-    const executed = executedFor(planSteps, {
-      "step-1": { title: "Go to the live website from the dashboard" },
-      "step-3": { title: "Open the page builder from the frontend toolbar" },
-    });
+    const executed = executedFor(planSteps);
 
     const guidebook = synthesizeWithTemplate(plan, executed, context);
 
-    // Sections 1-3 only: entry figures 3.1/3.2/3.3, no Section 4.
-    expect(guidebook.markdown).toContain("Figure 3.1 —");
-    expect(guidebook.markdown).toContain("Figure 3.2 —");
-    expect(guidebook.markdown).toContain("Figure 3.3 —");
-    expect(guidebook.markdown).not.toContain("Figure 4.1 —");
+    expect(guidebook.markdown).toContain("## 2. System Access & WordPress Control Room");
+    expect(guidebook.markdown).toContain("Figure 1 —");
+    expect(guidebook.markdown).toContain("Figure 2 —");
+    expect(guidebook.markdown).not.toContain("Figure 3.");
+    expect(guidebook.markdown).not.toContain("## Appendix");
     expect(guidebook.markdown).not.toContain("Screenshot missing");
   });
 
-  it("warns explicitly for entry methods when frontend evidence is missing", () => {
+  it("shows simple-English missing notes when login/dashboard evidence failed", () => {
     const plan = generateDeterministicPlan("Elementor guide", context);
     const planSteps = plan.sections.flatMap((s) => s.steps);
-    // Drop the frontend steps entirely (capture failed/skipped).
-    const remaining = planSteps.filter(
-      (st) =>
-        st.targetSelector !== "#wp-admin-bar-site-name" &&
-        !(st.targetSelector || "").includes("wp-admin-bar-elementor") &&
-        st.title !== "Live Public Website Homepage Arrival",
-    );
-    // Keep only admin steps: no genuine frontend screenshot exists for fallbacks.
-    const adminOnly = remaining.filter((st) => !st.urlPath.startsWith("http"));
-    const executed = executedFor(adminOnly);
+    const failed: ExecutedStep[] = planSteps
+      .filter((st) => /login|dashboard/i.test(`${st.title} ${st.urlPath}`))
+      .map((st) => ({
+        step: st,
+        success: false,
+        pageTitle: st.title,
+        currentUrl: st.urlPath,
+        evidenceQuality: "excluded" as const,
+        exclusionReason: "Screenshot timed out due to page rendering delay.",
+        evidence: { buttons: [], headings: [], tableRows: [], tabs: [] },
+      }));
 
-    const guidebook = synthesizeWithTemplate(plan, executed, context);
+    const guidebook = synthesizeWithTemplate(plan, failed, context);
 
-    // No misleading reuse: explicit warnings instead of wrong figures.
     expect(guidebook.markdown).toContain("Screenshot missing");
-    expect(guidebook.markdown).not.toContain("Figure 3.1 — WordPress Admin Bar");
+    expect(guidebook.markdown).toContain("The page took too long to load, so the photo could not be taken.");
+    expect(guidebook.markdown).not.toContain("screenshot_excluded");
   });
 
   it("accepts fullPageScreenshotUrl when the viewport screenshot is absent", () => {
     const plan = generateDeterministicPlan("Elementor guide", context);
     const planSteps = plan.sections.flatMap((s) => s.steps);
-    const executed: ExecutedStep[] = planSteps.map((st, i) => ({
-      step: st,
-      fullPageScreenshotUrl: `https://storage.example.test/scans/abc/screens/step-${i + 1}-full.png`,
+    const login = planSteps.find((st) => /login/i.test(`${st.title} ${st.urlPath}`));
+    expect(login).toBeDefined();
+    const executed: ExecutedStep[] = [{
+      step: login!,
+      fullPageScreenshotUrl: `https://storage.example.test/scans/abc/screens/login-full.png`,
       success: true,
-      pageTitle: st.title,
-      currentUrl: `https://example.test/wp-admin/${st.urlPath}`,
-    }));
+      pageTitle: login!.title,
+      currentUrl: `https://example.test/wp-admin/${login!.urlPath}`,
+    }];
 
     const guidebook = synthesizeWithTemplate(plan, executed, context);
 
-    const s31 = sectionRange(guidebook.markdown, "### 3.1", "### 3.2");
-    expect(s31).toContain("![Figure");
-    expect(s31).toContain(`step-1-full.png`);
+    expect(guidebook.markdown).toContain("![Figure");
+    expect(guidebook.markdown).toContain(`login-full.png`);
   });
 
-  it("drops non-entry captures instead of appendix-dumping them", () => {
+  it("drops non-section-2 captures instead of appendix-dumping them", () => {
     const plan = generateDeterministicPlan("Elementor guide", context);
     const planSteps = plan.sections.flatMap((s) => s.steps);
     const extraSteps: ExecutedStep["step"][] = [
@@ -139,11 +138,10 @@ describe("Section 3 entry-path screenshots", () => {
 
     const guidebook = synthesizeWithTemplate(plan, executed, context);
 
-    // Sections 1-3 only, no appendix: unrelated captures stay out.
     expect(guidebook.markdown).not.toContain("## Appendix");
     expect(guidebook.markdown).not.toContain("extra-0.png");
     expect(guidebook.markdown).not.toContain("Appearance Widgets Panel");
-    expect(guidebook.markdown).toContain("Figure 3.1 —");
+    expect(guidebook.markdown).toContain("Figure 1 —");
   });
 });
 
@@ -160,10 +158,8 @@ describe("Section 2 control-room screenshot", () => {
     const executed = executedFor(planSteps);
     const guidebook = synthesizeWithTemplate(plan, executed, context);
 
-    const sec2b = sectionRange(
-      guidebook.markdown,
-      "### Understanding the WordPress Control Room Layout",
-      "## 3.",
+    const sec2b = guidebook.markdown.slice(
+      guidebook.markdown.indexOf("### Understanding the WordPress Control Room Layout"),
     );
     const dashIdx = planSteps.indexOf(dashboard!);
     expect(sec2b).toContain("![Figure");

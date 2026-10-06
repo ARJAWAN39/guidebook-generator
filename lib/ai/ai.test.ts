@@ -54,8 +54,10 @@ describe("AI Action Planner & Synthesizer", () => {
     expect(guidebook.markdown).toContain("CONFIDENTIAL");
     expect(guidebook.markdown).toContain("Table of Contents");
     expect(guidebook.markdown).toContain("Shinjiru Technology Sdn. Bhd.");
-    expect(guidebook.markdown).toContain("Media Library");
-    expect(guidebook.markdown).toContain("DO NOT TOUCH");
+    // Section-2-only guide: control room content, nothing else.
+    expect(guidebook.markdown).toContain("## 2. System Access & WordPress Control Room");
+    expect(guidebook.markdown).not.toContain("Media Library");
+    expect(guidebook.markdown).not.toContain("DO NOT TOUCH");
     expect(guidebook.stepsCount).toBe(mockExecuted.length);
   });
 

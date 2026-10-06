@@ -1,13 +1,11 @@
 import { callLlm, detectLlmConfig } from "./provider";
 import type { AutomationPlan, PlanStep, SiteDiscoveryContext } from "./planner";
-import { guidebookSectionScope } from "./planner";
+
 import { detectWebsiteArchetype, ARCHETYPE_BLUEPRINTS } from "./archetypes";
 import type { SiteSystemUnderstanding } from "./system-understanding";
 import type { VisualReview } from "./visual-review";
 import type { GuideQualityReport } from "./quality-review";
 import { section2, renderControlRoomSection } from "../sections/section-2";
-import { renderWelcomeSection } from "../sections/section-1";
-import { findArrivalElementorExecutedStep, isArrivalElementor, isEntryMethodA, isEntryMethodB, renderArrivalElementor, renderEntryMethodA, renderEntryMethodB } from "../sections/section-3-entry";
 
 export interface ExecutedStep {
   step: PlanStep;
@@ -74,16 +72,8 @@ export async function synthesizeGuidebook(
   );
   const blueprint = ARCHETYPE_BLUEPRINTS[archetypeKey];
 
-  const llmConfig = detectLlmConfig();
-  // Section-by-section mode renders Section 1 deterministically, never via LLM.
-  if (llmConfig && llmConfig.apiKey && guidebookSectionScope() === "all") {
-    try {
-      return await synthesizeWithLlm(plan, executedSteps, context, blueprint, understanding);
-    } catch (err) {
-      console.warn("LLM guidebook synthesis failed, falling back to structured beginner synthesizer:", err);
-    }
-  }
-
+  // Section-2-only mode: deterministic renderer, never LLM (the LLM path
+  // renders a full multi-section handbook and bypasses the section files).
   return synthesizeBeginnerGuidebook(plan, executedSteps, context, blueprint, understanding);
 }
 
@@ -453,13 +443,12 @@ function synthesizeBeginnerGuidebook(
   blueprint: typeof ARCHETYPE_BLUEPRINTS[keyof typeof ARCHETYPE_BLUEPRINTS],
   understanding?: SiteSystemUnderstanding,
 ): GuidebookOutput {
-  // Sections 1, 2, 3-entry only. No elementor-1..11, widgets, tasks imports.
+  // Section 2 only. No section-1 / section-3-entry calls.
+  void understanding;
   const domain = new URL(context.siteUrl).hostname.replace(/^www\./i, "");
   const cleanUrl = context.siteUrl.replace(/\/+$/, "");
   const guideSteps = selectGuideSteps(executedSteps);
   const usedStepIds = new Set<string>();
-  const exampleFileStem = domain.replace(/[^a-z0-9]+/gi, "-").replace(/^-+|-+$/g, "").toLowerCase() || "website";
-  const businessType = understanding?.businessType || blueprint.description || "WordPress website";
 
   const assignedStepIds = new Set<string>();
   const describeStep = (s: ExecutedStep): string =>
@@ -487,20 +476,6 @@ function synthesizeBeginnerGuidebook(
 
   const stepLogin = takeStep(/login|wp-login/i);
   const stepDashboard = takeSectionStep((s) => section2.ownsPlanStep(s), "dashboard");
-  const stepFrontend = takeSectionStep(isEntryMethodA, "entry-method-a");
-  // Live button: section-3-entry button plus planner topbar/arrival variants (no frontend-entry import).
-  const isLiveButtonLocal = (s: PlanStep): boolean => {
-    if (isArrivalElementor(s)) return true;
-    const h = `${s.title} ${(s.labels || []).join(" ")} ${s.targetSelector || ""}`;
-    return /edit with elementor.*(action shortcut|button|link)|live public website.*elementor|homepage arrival|visitor view.*homepage/i.test(h);
-  };
-  // Pages row: section-3-entry row link plus generic All Pages directory fallback.
-  const isPagesRowLocal = (s: PlanStep): boolean => {
-    if (isEntryMethodB(s)) return true;
-    return /all pages|pages directory/i.test(s.title) && /edit\.php\?post_type=page/.test(s.urlPath);
-  };
-  const stepLiveButton = takeSectionStep(isLiveButtonLocal, "live-button");
-  const stepEntryMethodB = takeSectionStep(isPagesRowLocal, "entry-method-b");
 
   let figureIndex = 1;
   const MISSING_SCREENSHOT_NOTE =
@@ -542,9 +517,7 @@ function synthesizeBeginnerGuidebook(
   };
 
   const beginnerSections = [
-    { title: "1. Welcome, Purpose & The 'DO NOT TOUCH' Red List Matrix", stepsCount: 1 },
     { title: "2. System Access & WordPress Control Room", stepsCount: (stepLogin ? 1 : 0) + (stepDashboard ? 1 : 0) },
-    { title: "3. Elementor Visual Builder: Entry Methods", stepsCount: (stepFrontend ? 1 : 0) + (stepLiveButton ? 1 : 0) + (stepEntryMethodB ? 1 : 0) },
   ];
 
   let md = `# WEBSITE HANDBOOK\n`;
@@ -555,116 +528,22 @@ function synthesizeBeginnerGuidebook(
   md += `---\n\n`;
 
   md += `## Table of Contents\n\n`;
-  md += `- [1. Welcome, Purpose & The "DO NOT TOUCH" Red List Matrix](#1-welcome)\n`;
   md += `- [2. System Access & WordPress Control Room](#2-access)\n`;
-  md += `- [3.1 Entry Method A: From the Live Website](#3-elementor-entry)\n`;
-  md += `- [3.2 Live Edit Button](#3-live-button)\n`;
-  md += `- [3.3 Entry Method B: From WordPress Backend](#3-entry-method-b)\n`;
   md += `\n---\n\n`;
 
-  // Entry-only mode: section-3-entry.ts renders alone, nothing else.
-  if (guidebookSectionScope() === "entry") {
-    md += renderEntryMethodA({
-      domain,
-      stepEntryMethodA: stepFrontend,
-      renderScreenshot,
-      missingNote: MISSING_SCREENSHOT_NOTE,
-    });
-    const foundArrival = findArrivalElementorExecutedStep(guideSteps, assignedStepIds);
-    if (foundArrival) assignedStepIds.add(foundArrival.step.id);
-    md += renderArrivalElementor({
-      stepArrivalElementor: foundArrival || stepLiveButton,
-      renderScreenshot,
-      missingNote: MISSING_SCREENSHOT_NOTE,
-    });
-    md += renderEntryMethodB({
-      stepEntryMethodB,
-      renderScreenshot,
-      missingNote: MISSING_SCREENSHOT_NOTE,
-    });
-    return {
-      title: `Website Operations Handbook for ${domain} — Entry Methods`,
-      summary: `Entry methods only (section-3-entry.ts): visit site, live button, pages row for ${domain}.`,
-      markdown: sanitizeGuidebookMarkdown(md),
-      stepsCount: guideSteps.length,
-      readTimeMinutes: Math.max(5, Math.ceil(md.split(/\s+/).length / 200)),
-      archetype: blueprint.archetype,
-      sections: [
-        { title: "3.1 Entry Method A: From the Live Website", stepsCount: stepFrontend ? 1 : 0 },
-        { title: "3.2 Entry Method B: From WordPress Backend", stepsCount: stepEntryMethodB ? 1 : 0 },
-      ],
-    };
-  }
-
-  // 1. Welcome & Safety — rendered by section-1, then section-2 continues.
-  md += renderWelcomeSection({ domain, businessType, exampleFileStem });
-
-  // Section-by-section mode: Section 1 ends here.
-  if (guidebookSectionScope() === "welcome") {
-    return {
-      title: `Website Operations Handbook for ${domain} — Section 1`,
-      summary: `Section 1 only: welcome, purpose, DO NOT TOUCH red list, golden rules, and glossary for ${domain}.`,
-      markdown: sanitizeGuidebookMarkdown(md),
-      stepsCount: 0,
-      readTimeMinutes: Math.max(5, Math.ceil(md.split(/\s+/).length / 200)),
-      archetype: blueprint.archetype,
-      sections: [
-        { title: "1. Welcome, Purpose & The 'DO NOT TOUCH' Red List Matrix", stepsCount: 1 },
-      ],
-    };
-  }
-
-  // 2. System Access — rendered by section-2, continuous with section-1.
+  // 2. System Access — rendered by section-2, the only section file called.
   md += renderControlRoomSection({ cleanUrl, stepLogin, stepDashboard, renderScreenshot });
 
-  // Section-by-section mode: Sections 1 + 2 end here in section2 scope.
-  if (guidebookSectionScope() === "section2") {
-    return {
-      title: `Website Operations Handbook for ${domain} — Sections 1–2`,
-      summary: `Sections 1 + 2 only: welcome, login, and control room for ${domain}.`,
-      markdown: sanitizeGuidebookMarkdown(md),
-      stepsCount: guideSteps.length,
-      readTimeMinutes: Math.max(5, Math.ceil(md.split(/\s+/).length / 200)),
-      archetype: blueprint.archetype,
-      sections: [
-        { title: "1. Welcome, Purpose & The 'DO NOT TOUCH' Red List Matrix", stepsCount: 1 },
-        { title: "2. System Access & WordPress Control Room", stepsCount: (stepLogin ? 1 : 0) + (stepDashboard ? 1 : 0) },
-      ],
-    };
-  }
-
-  // 3. Elementor entry methods only — section-3-entry.ts is the single source.
-  md += renderEntryMethodA({
-    domain,
-    stepEntryMethodA: stepFrontend,
-    renderScreenshot,
-    missingNote: MISSING_SCREENSHOT_NOTE,
-  });
-
-  const found = findArrivalElementorExecutedStep(guideSteps, assignedStepIds);
-  if (found) assignedStepIds.add(found.step.id);
-  md += renderArrivalElementor({
-    stepArrivalElementor: found || stepLiveButton,
-    renderScreenshot,
-    missingNote: MISSING_SCREENSHOT_NOTE,
-  });
-  md += renderEntryMethodB({
-    stepEntryMethodB,
-    renderScreenshot,
-    missingNote: MISSING_SCREENSHOT_NOTE,
-  });
-
-  // No appendix: only sections 1, 2, 3-entry render. Captures belonging to
-  // not-yet-called section files (e.g. el1 editor overview) stay out of the
-  // guide until their section file is wired back in.
-  const summary = `Client operations guidebook for ${domain}: sections 1-3 only (welcome, control room, entry methods).`;
+  // No appendix: captures belonging to not-called section files stay out
+  // of the guide until their section file is wired back in.
+  const summary = `Client operations guidebook for ${domain}: section 2 only (system access & control room).`;
 
   return {
     title: `Website Operations Handbook for ${domain}`,
     summary,
     markdown: sanitizeGuidebookMarkdown(md),
     stepsCount: guideSteps.length,
-    readTimeMinutes: Math.max(15, Math.ceil(md.split(/\s+/).length / 200)),
+    readTimeMinutes: Math.max(5, Math.ceil(md.split(/\s+/).length / 200)),
     archetype: blueprint.archetype,
     sections: beginnerSections,
   };
