@@ -339,6 +339,37 @@ describe("section registry", () => {
     }
   });
 
+  it("excluded steps with reasons survive into the guide as specific notes", async () => {
+    const prev = process.env.GUIDEBOOK_SECTION_SCOPE;
+    process.env.GUIDEBOOK_SECTION_SCOPE = "elementor1";
+    try {
+      const ctx = {
+        siteUrl: "https://scopex.test/wp-admin",
+        adminUrl: "https://scopex.test/wp-admin/",
+        adminMenus: [],
+        detectedComponents: ["elementor"],
+        postTypes: [],
+      };
+      const plan = generateDeterministicPlan("test", ctx);
+      const steps = plan.sections.flatMap((s) => s.steps);
+      const failed = steps.map((st) => ({
+        step: st,
+        success: false,
+        pageTitle: st.title,
+        currentUrl: st.urlPath,
+        evidenceQuality: "excluded" as const,
+        exclusionReason: "Screenshot timed out due to page rendering delay.",
+        evidence: { buttons: ["B"], headings: ["H"], tableRows: [] as string[], tabs: [] as string[] },
+      }));
+      const book = await synthesizeGuidebook(plan, failed, ctx);
+      expect(book.markdown).toContain("Screenshot timed out due to page rendering delay.");
+      expect(book.markdown).not.toContain("the automated scan did not capture this screen, so only written steps are shown.\n\nRe-run");
+    } finally {
+      if (prev === undefined) delete process.env.GUIDEBOOK_SECTION_SCOPE;
+      else process.env.GUIDEBOOK_SECTION_SCOPE = prev;
+    }
+  });
+
   it("entry scope plans 3 entry steps and renders entry only", async () => {
     const prev = process.env.GUIDEBOOK_SECTION_SCOPE;
     process.env.GUIDEBOOK_SECTION_SCOPE = "entry";

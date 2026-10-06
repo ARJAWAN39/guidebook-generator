@@ -285,7 +285,11 @@ function normalizeStepKey(step: ExecutedStep): string {
 }
 
 function isWeakGuideEvidence(step: ExecutedStep): boolean {
-  if (!step.success || (!step.screenshotUrl && !step.fullPageScreenshotUrl)) return true;
+  // Excluded steps carrying an exact reason are evidence of failure, not
+  // weak evidence: they must survive so renderers print the specific
+  // missing-figure note instead of the generic template.
+  if (!step.success) return !step.exclusionReason;
+  if (!step.screenshotUrl && !step.fullPageScreenshotUrl) return !step.exclusionReason;
   if (step.visualReview && (!step.visualReview.accepted || step.visualReview.score < Number(process.env.AI_MIN_VISUAL_SCORE || 80))) return true;
   const isElementor = (step.currentUrl || step.step.urlPath || "").includes("action=elementor") || /elementor/i.test(step.step.title);
   if (isElementor) return false;
@@ -300,7 +304,7 @@ function selectGuideSteps(executedSteps: ExecutedStep[]): ExecutedStep[] {
     const key = normalizeStepKey(step);
     const existing = selected.get(key);
     if (!existing) {
-      selected.set(key, { ...step, evidenceQuality: "usable" });
+      selected.set(key, step.success ? { ...step, evidenceQuality: "usable" } : step);
       continue;
     }
 
@@ -314,7 +318,14 @@ function selectGuideSteps(executedSteps: ExecutedStep[]): ExecutedStep[] {
       (step.focusScreenshotUrl ? 2 : 0) +
       (step.evidence?.buttons.length || 0) +
       (step.evidence?.headings.length || 0);
-    if (nextScore > existingScore) selected.set(key, { ...step, evidenceQuality: "usable" });
+    if (nextScore > existingScore) {
+      // Never replace a rendered figure with a URL-less exclusion: the
+      // missing-note path is a fallback, not an upgrade.
+      const existingHasShot = Boolean(existing.screenshotUrl || existing.fullPageScreenshotUrl);
+      const nextHasShot = Boolean(step.screenshotUrl || step.fullPageScreenshotUrl);
+      if (existingHasShot && !nextHasShot) continue;
+      selected.set(key, step.success ? { ...step, evidenceQuality: "usable" } : step);
+    }
   }
   return [...selected.values()];
 }
