@@ -5,7 +5,7 @@ import { detectWebsiteArchetype, ARCHETYPE_BLUEPRINTS } from "./archetypes";
 import type { SiteSystemUnderstanding } from "./system-understanding";
 import type { VisualReview } from "./visual-review";
 import type { GuideQualityReport } from "./quality-review";
-import { findArrivalElementorExecutedStep, isArrivalElementor, isEntryMethodA, isEntryMethodB, renderArrivalElementor, renderEntryMethodA, renderEntryMethodB } from "../sections/section-3-entry";
+import { isEl1Step, renderEditorOverview } from "../sections/section-3-elementor-1";
 
 export interface ExecutedStep {
   step: PlanStep;
@@ -428,14 +428,6 @@ export function missingPhotoSimpleReason(rawReason?: string): string {
 }
 
 
-function findSectionExecutedLocal(
-  steps: ExecutedStep[],
-  usedIds: Set<string>,
-  match: (step: PlanStep) => boolean,
-): ExecutedStep | undefined {
-  return steps.find((s) => !usedIds.has(s.step.id) && match(s.step));
-}
-
 function synthesizeBeginnerGuidebook(
   _plan: AutomationPlan,
   executedSteps: ExecutedStep[],
@@ -443,7 +435,8 @@ function synthesizeBeginnerGuidebook(
   blueprint: typeof ARCHETYPE_BLUEPRINTS[keyof typeof ARCHETYPE_BLUEPRINTS],
   understanding?: SiteSystemUnderstanding,
 ): GuidebookOutput {
-  // Section-3-entry only. No other section file calls.
+  // Section-3-elementor-1 only: editor overview (Add Element, Preview
+  // Changes, Visual Canvas). No other section file calls.
   void understanding;
   const domain = new URL(context.siteUrl).hostname.replace(/^www\./i, "");
   const guideSteps = selectGuideSteps(executedSteps);
@@ -452,36 +445,21 @@ function synthesizeBeginnerGuidebook(
   const assignedStepIds = new Set<string>();
   const describeStep = (s: ExecutedStep): string =>
     `${s.step.id} (${s.step.sectionTitle} #${s.step.stepNumber} ${s.step.title})`;
+  // One step = one figure: claim every owned step up front so nothing
+  // renderable is left behind.
+  const el1Claimed = guideSteps.filter((s) => {
+    if (assignedStepIds.has(s.step.id)) return false;
+    if (!isEl1Step(s.step)) return false;
+    assignedStepIds.add(s.step.id);
+    return true;
+  });
+  if (el1Claimed.length === 0) {
+    process.stdout.write(`[synthesis] section slot "el1" empty: no matching executed step\n`);
+  } else {
+    el1Claimed.forEach((s) => process.stdout.write(`[synthesis] section slot "el1" took ${describeStep(s)}\n`));
+  }
 
-  const takeSectionStep = (match: (step: PlanStep) => boolean, slot: string): ExecutedStep | undefined => {
-    const step = findSectionExecutedLocal(guideSteps, assignedStepIds, match);
-    if (step) {
-      assignedStepIds.add(step.step.id);
-      process.stdout.write(`[synthesis] section slot "${slot}" took ${describeStep(step)}\n`);
-      return step;
-    }
-    process.stdout.write(`[synthesis] section slot "${slot}" empty: no matching executed step\n`);
-    return undefined;
-  };
-
-  const stepFrontend = takeSectionStep(isEntryMethodA, "entry-method-a");
-  // Live button: the exact section-3 button step plus planner topbar variants
-  // ("Action Shortcut") carrying the same logged-in toolbar screenshot.
-  // Plain homepage arrivals (no button) are skipped to keep the figure exact.
-  const isLiveButtonLocal = (step: PlanStep): boolean => {
-    if (isArrivalElementor(step)) return true;
-    const h = `${step.title} ${(step.labels || []).join(" ")} ${step.targetSelector || ""}`;
-    return /wp-admin-bar-elementor|elementor_edit|edit with elementor.*(action shortcut|link)/i.test(h);
-  };
-  // Pages row: the exact section-3 row link plus the generic All Pages
-  // directory fallback used by broader plan scopes.
-  const isPagesRowLocal = (step: PlanStep): boolean => {
-    if (isEntryMethodB(step)) return true;
-    return /all pages|pages directory/i.test(step.title) && /edit\.php\?post_type=page/.test(step.urlPath);
-  };
-  const stepLiveButton = takeSectionStep(isLiveButtonLocal, "live-button");
-  const stepEntryMethodB = takeSectionStep(isPagesRowLocal, "entry-method-b");
-
+  let figureIndex = 1;
   const MISSING_SCREENSHOT_NOTE =
     `> ⚠️ **Screenshot missing:** We could not take a photo for this step. Follow the written steps above.\n\n`;
   const specificMissingNote = (step: ExecutedStep): string => {
@@ -494,10 +472,10 @@ function synthesizeBeginnerGuidebook(
       `Follow the written steps above.\n\n`
     );
   };
-  let figureIndex = 1;
   const renderScreenshot = (step?: ExecutedStep, captionTitle?: string, figureLabel?: string): string => {
     const imgUrl = step?.screenshotUrl || step?.fullPageScreenshotUrl;
-    if (!step || !imgUrl || usedStepIds.has(step.step.id)) {      if (step && !imgUrl) {
+    if (!step || !imgUrl || usedStepIds.has(step.step.id)) {
+      if (step && !imgUrl) {
         process.stdout.write(
           `[synthesis] missing figure: section "${step.step.sectionTitle}" step #${step.step.stepNumber} (${step.step.title}): no screenshot URL\n`,
         );
@@ -521,9 +499,7 @@ function synthesizeBeginnerGuidebook(
   };
 
   const beginnerSections = [
-    { title: "3.1 Entry Method A: From the Live Website", stepsCount: stepFrontend ? 1 : 0 },
-    { title: "3.2 Live Edit Button", stepsCount: stepLiveButton ? 1 : 0 },
-    { title: "3.3 Entry Method B: From WordPress Backend", stepsCount: stepEntryMethodB ? 1 : 0 },
+    { title: "4. Elementor Editor Overview", stepsCount: el1Claimed.filter((s) => s.screenshotUrl || s.fullPageScreenshotUrl).length },
   ];
 
   let md = `# WEBSITE HANDBOOK\n`;
@@ -534,35 +510,20 @@ function synthesizeBeginnerGuidebook(
   md += `---\n\n`;
 
   md += `## Table of Contents\n\n`;
-  md += `- [3.1 Entry Method A: From the Live Website](#3-elementor-entry)\n`;
-  md += `- [3.2 Live Edit Button](#3-live-button)\n`;
-  md += `- [3.3 Entry Method B: From WordPress Backend](#3-entry-method-b)\n`;
+  md += `- [4. Elementor Editor Overview](#4-elementor-editor-overview)\n`;
   md += `\n---\n\n`;
 
-  // Entry methods only — section-3-entry.ts is the single section file called.
-  md += renderEntryMethodA({
+  // Editor overview only — section-3-elementor-1.ts is the single file called.
+  md += renderEditorOverview({
     domain,
-    stepEntryMethodA: stepFrontend,
-    renderScreenshot,
-    missingNote: MISSING_SCREENSHOT_NOTE,
-  });
-
-  const found = findArrivalElementorExecutedStep(guideSteps, assignedStepIds);
-  if (found) assignedStepIds.add(found.step.id);
-  md += renderArrivalElementor({
-    stepArrivalElementor: found || stepLiveButton,
-    renderScreenshot,
-    missingNote: MISSING_SCREENSHOT_NOTE,
-  });
-  md += renderEntryMethodB({
-    stepEntryMethodB,
+    steps: el1Claimed,
     renderScreenshot,
     missingNote: MISSING_SCREENSHOT_NOTE,
   });
 
   // No appendix: captures belonging to not-called section files stay out
   // of the guide until their section file is wired back in.
-  const summary = `Client operations guidebook for ${domain}: entry methods only (visit site, live button, pages row).`;
+  const summary = `Client operations guidebook for ${domain}: editor overview only (add element, preview, canvas).`;
 
   return {
     title: `Website Operations Handbook for ${domain}`,

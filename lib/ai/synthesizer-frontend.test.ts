@@ -39,29 +39,57 @@ function sectionRange(markdown: string, from: string, to: string): string {
   return markdown.slice(start, end);
 }
 
-describe("Entry only (section-3-entry.ts)", () => {
-  it("embeds visit, live button, and pages-row figures with evidence", () => {
-    const plan = generateDeterministicPlan("Elementor guide", context);
-    const planSteps = plan.sections.flatMap((s) => s.steps);
-    const executed = executedFor(planSteps);
+describe("Editor overview only (section-3-elementor-1.ts)", () => {
+  const el1Context: SiteDiscoveryContext = {
+    siteUrl: "https://example.test",
+    adminUrl: "https://example.test/wp-admin/",
+    siteTitle: "Example Site",
+    adminMenus: [],
+    detectedComponents: ["Elementor"],
+    postTypes: [],
+  };
 
-    const guidebook = synthesizeWithTemplate(plan, executed, context);
+  function el1Executed(): { plan: ReturnType<typeof generateDeterministicPlan>; executed: ExecutedStep[] } {
+    const prev = process.env.GUIDEBOOK_SECTION_SCOPE;
+    process.env.GUIDEBOOK_SECTION_SCOPE = "elementor1";
+    try {
+      const plan = generateDeterministicPlan("Elementor guide", el1Context);
+      const steps = plan.sections.flatMap((s) => s.steps);
+      const executed: ExecutedStep[] = steps.map((st, i) => ({
+        step: st,
+        screenshotUrl: `https://storage.example.test/scans/abc/screens/el1-${i}.png`,
+        success: true,
+        pageTitle: st.title,
+        currentUrl: `https://example.test/wp-admin/${st.urlPath}`,
+        evidence: { buttons: ["B"], headings: ["H"], tableRows: [], tabs: [] },
+      }));
+      return { plan, executed };
+    } finally {
+      if (prev === undefined) delete process.env.GUIDEBOOK_SECTION_SCOPE;
+      else process.env.GUIDEBOOK_SECTION_SCOPE = prev;
+    }
+  }
 
-    expect(guidebook.markdown).toContain("### 3.1 Entry Method A");
-    expect(guidebook.markdown).toContain("Figure 3.1 —");
-    expect(guidebook.markdown).toContain("Figure 3.2 —");
-    expect(guidebook.markdown).toContain("Figure 3.3 —");
+  it("embeds add, preview, and canvas figures with evidence", () => {
+    const { plan, executed } = el1Executed();
+    const guidebook = synthesizeWithTemplate(plan, executed, el1Context);
+
+    expect(guidebook.markdown).toContain("## 4. Elementor Editor Overview");
+    expect(guidebook.markdown).toContain("Figure 4.1 —");
+    expect(guidebook.markdown).toContain("Figure 4.2 —");
+    expect(guidebook.markdown).toContain("Figure 4.3 —");
     expect(guidebook.markdown).not.toContain("## 2. System Access");
     expect(guidebook.markdown).not.toContain("## Appendix");
     expect(guidebook.markdown).not.toContain("Screenshot missing");
   });
 
-  it("shows simple-English missing notes when entry evidence failed", () => {
-    const plan = generateDeterministicPlan("Elementor guide", context);
-    const planSteps = plan.sections.flatMap((s) => s.steps);
-    const failed: ExecutedStep[] = planSteps
-      .filter((st) => /visit site|elementor|all pages/i.test(`${st.title} ${st.urlPath}`))
-      .map((st) => ({
+  it("shows simple-English missing notes when editor evidence failed", () => {
+    const prev = process.env.GUIDEBOOK_SECTION_SCOPE;
+    process.env.GUIDEBOOK_SECTION_SCOPE = "elementor1";
+    try {
+      const plan = generateDeterministicPlan("Elementor guide", el1Context);
+      const steps = plan.sections.flatMap((s) => s.steps);
+      const failed: ExecutedStep[] = steps.map((st) => ({
         step: st,
         success: false,
         pageTitle: st.title,
@@ -71,48 +99,47 @@ describe("Entry only (section-3-entry.ts)", () => {
         evidence: { buttons: [], headings: [], tableRows: [], tabs: [] },
       }));
 
-    const guidebook = synthesizeWithTemplate(plan, failed, context);
+      const guidebook = synthesizeWithTemplate(plan, failed, el1Context);
 
-    expect(guidebook.markdown).toContain("Screenshot missing");
-    expect(guidebook.markdown).toContain("The page took too long to load, so the photo could not be taken.");
-    expect(guidebook.markdown).not.toContain("screenshot_excluded");
+      expect(guidebook.markdown).toContain("Screenshot missing");
+      expect(guidebook.markdown).toContain("The page took too long to load, so the photo could not be taken.");
+      expect(guidebook.markdown).not.toContain("screenshot_excluded");
+    } finally {
+      if (prev === undefined) delete process.env.GUIDEBOOK_SECTION_SCOPE;
+      else process.env.GUIDEBOOK_SECTION_SCOPE = prev;
+    }
   });
 
   it("accepts fullPageScreenshotUrl when the viewport screenshot is absent", () => {
-    const plan = generateDeterministicPlan("Elementor guide", context);
-    const planSteps = plan.sections.flatMap((s) => s.steps);
-    const visit = planSteps.find((st) => /visit site/i.test(`${st.title} ${st.urlPath}`));
-    expect(visit).toBeDefined();
-    const executed: ExecutedStep[] = [{
-      step: visit!,
-      fullPageScreenshotUrl: `https://storage.example.test/scans/abc/screens/visit-full.png`,
-      success: true,
-      pageTitle: visit!.title,
-      currentUrl: `https://example.test/wp-admin/${visit!.urlPath}`,
-    }];
+    const prev = process.env.GUIDEBOOK_SECTION_SCOPE;
+    process.env.GUIDEBOOK_SECTION_SCOPE = "elementor1";
+    try {
+      const plan = generateDeterministicPlan("Elementor guide", el1Context);
+      const steps = plan.sections.flatMap((s) => s.steps);
+      const add = steps.find((st) => st.id === "el1-add");
+      expect(add).toBeDefined();
+      const executed: ExecutedStep[] = [{
+        step: add!,
+        fullPageScreenshotUrl: `https://storage.example.test/scans/abc/screens/add-full.png`,
+        success: true,
+        pageTitle: add!.title,
+        currentUrl: `https://example.test/wp-admin/${add!.urlPath}`,
+      }];
 
-    const guidebook = synthesizeWithTemplate(plan, executed, context);
+      const guidebook = synthesizeWithTemplate(plan, executed, el1Context);
 
-    expect(guidebook.markdown).toContain("![Figure");
-    expect(guidebook.markdown).toContain(`visit-full.png`);
+      expect(guidebook.markdown).toContain("![Figure");
+      expect(guidebook.markdown).toContain(`add-full.png`);
+    } finally {
+      if (prev === undefined) delete process.env.GUIDEBOOK_SECTION_SCOPE;
+      else process.env.GUIDEBOOK_SECTION_SCOPE = prev;
+    }
   });
 
-  it("drops non-entry captures instead of appendix-dumping them", () => {
-    const plan = generateDeterministicPlan("Elementor guide", context);
+  it("drops non-el1 captures instead of appendix-dumping them", () => {
+    const { plan } = el1Executed();
     const planSteps = plan.sections.flatMap((s) => s.steps);
     const extraSteps: ExecutedStep["step"][] = [
-      {
-        id: "step-extra-widgets",
-        stepNumber: 900,
-        sectionTitle: "Appearance",
-        title: "Appearance Widgets Panel",
-        instruction: "Drag widgets into sidebars.",
-        urlPath: "widgets.php",
-        action: "navigate",
-        highlightSelectors: ["#widgets-right"],
-        labels: ["Sidebar Panel"],
-        figureCaption: "Figure — Appearance Widgets Panel",
-      },
       {
         id: "step-extra-login",
         stepNumber: 901,
@@ -126,8 +153,9 @@ describe("Entry only (section-3-entry.ts)", () => {
         figureCaption: "Figure — Login",
       },
     ];
-    const executed: ExecutedStep[] = [
-      ...executedFor(planSteps),
+    const { executed } = el1Executed();
+    const all: ExecutedStep[] = [
+      ...executed,
       ...extraSteps.map((st, i) => ({
         step: st,
         screenshotUrl: `https://storage.example.test/scans/abc/screens/extra-${i}.png`,
@@ -137,33 +165,51 @@ describe("Entry only (section-3-entry.ts)", () => {
       })),
     ];
 
-    const guidebook = synthesizeWithTemplate(plan, executed, context);
+    const guidebook = synthesizeWithTemplate(plan, all, el1Context);
 
     expect(guidebook.markdown).not.toContain("## Appendix");
     expect(guidebook.markdown).not.toContain("extra-0.png");
-    expect(guidebook.markdown).not.toContain("Appearance Widgets Panel");
-    expect(guidebook.markdown).not.toContain("Figure 1 — WordPress Administrator Login Gateway");
-    expect(guidebook.markdown).toContain("Figure 3.1 —");
+    expect(guidebook.markdown).not.toContain("WordPress Administrator Login Gateway");
+    expect(guidebook.markdown).toContain("Figure 4.1 —");
   });
 });
 
+describe("Add-element figure", () => {
+  it("shows the Add Element figure for the el1-add step, never a reused capture", () => {
+    const prev = process.env.GUIDEBOOK_SECTION_SCOPE;
+    process.env.GUIDEBOOK_SECTION_SCOPE = "elementor1";
+    try {
+      const elCtx: SiteDiscoveryContext = {
+        siteUrl: "https://example.test",
+        adminUrl: "https://example.test/wp-admin/",
+        siteTitle: "Example Site",
+        adminMenus: [],
+        detectedComponents: ["Elementor"],
+        postTypes: [],
+      };
+      const plan = generateDeterministicPlan("Elementor guide", elCtx);
+      const planSteps = plan.sections.flatMap((s) => s.steps);
+      const add = planSteps.find((s) => s.id === "el1-add");
+      expect(add).toBeDefined();
+      const executed: ExecutedStep[] = planSteps.map((st, i) => ({
+        step: st,
+        screenshotUrl: `https://storage.example.test/scans/abc/screens/el1-${i}.png`,
+        success: true,
+        pageTitle: st.title,
+        currentUrl: `https://example.test/wp-admin/${st.urlPath}`,
+        evidence: { buttons: ["B"], headings: ["H"], tableRows: [], tabs: [] },
+      }));
+      const guidebook = synthesizeWithTemplate(plan, executed, elCtx);
 
-
-describe("Live-button figure", () => {
-  it("shows the live Edit button figure for the arrival step, never a reused capture", () => {
-    const plan = generateDeterministicPlan("Elementor guide", context);
-    const planSteps = plan.sections.flatMap((s) => s.steps);
-    const arrival = planSteps.find((s) => /edit with elementor/i.test(s.title) && /live public website/i.test(s.title));
-    expect(arrival).toBeDefined();
-    const executed = executedFor(planSteps);
-    const guidebook = synthesizeWithTemplate(plan, executed, context);
-
-    const idx = guidebook.markdown.indexOf("Live Public Website with Edit with Elementor Shortcut");
-    expect(idx).toBeGreaterThanOrEqual(0);
-    const after = guidebook.markdown.slice(idx);
-    expect(after).toContain("![Figure");
-    const arrivalIdx = planSteps.indexOf(arrival!);
-    expect(after).toContain(`step-${arrivalIdx + 1}.png`);
+      const idx = guidebook.markdown.indexOf("### 4.1 Add Element");
+      expect(idx).toBeGreaterThanOrEqual(0);
+      const after = guidebook.markdown.slice(idx);
+      expect(after).toContain("![Figure");
+      expect(after).toContain(`el1-0.png`);
+    } finally {
+      if (prev === undefined) delete process.env.GUIDEBOOK_SECTION_SCOPE;
+      else process.env.GUIDEBOOK_SECTION_SCOPE = prev;
+    }
   });
 });
 
