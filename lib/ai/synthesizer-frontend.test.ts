@@ -39,8 +39,8 @@ function sectionRange(markdown: string, from: string, to: string): string {
   return markdown.slice(start, end);
 }
 
-describe("Widget panel only (section-3-elementor-10.ts)", () => {
-  const el10Context: SiteDiscoveryContext = {
+describe("Navigator only (section-3-elementor-2.ts)", () => {
+  const el2Context: SiteDiscoveryContext = {
     siteUrl: "https://example.test",
     adminUrl: "https://example.test/wp-admin/",
     siteTitle: "Example Site",
@@ -49,15 +49,15 @@ describe("Widget panel only (section-3-elementor-10.ts)", () => {
     postTypes: [],
   };
 
-  function el10Executed(): { plan: ReturnType<typeof generateDeterministicPlan>; executed: ExecutedStep[] } {
+  function el2Executed(): { plan: ReturnType<typeof generateDeterministicPlan>; executed: ExecutedStep[] } {
     const prev = process.env.GUIDEBOOK_SECTION_SCOPE;
-    process.env.GUIDEBOOK_SECTION_SCOPE = "elementor-widgets";
+    process.env.GUIDEBOOK_SECTION_SCOPE = "elementor-tasks";
     try {
-      const plan = generateDeterministicPlan("Elementor guide", el10Context);
+      const plan = generateDeterministicPlan("Elementor guide", el2Context);
       const steps = plan.sections.flatMap((s) => s.steps);
       const executed: ExecutedStep[] = steps.map((st, i) => ({
         step: st,
-        screenshotUrl: `https://storage.example.test/scans/abc/screens/el10-${i}.png`,
+        screenshotUrl: `https://storage.example.test/scans/abc/screens/el2-${i}.png`,
         success: true,
         pageTitle: st.title,
         currentUrl: `https://example.test/wp-admin/${st.urlPath}`,
@@ -81,25 +81,23 @@ describe("Widget panel only (section-3-elementor-10.ts)", () => {
     }
   }
 
-  it("embeds tabs, globals, search, and grid figures with evidence", () => {
-    const { plan, executed } = el10Executed();
-    const guidebook = synthesizeWithTemplate(plan, executed, el10Context);
+  it("embeds open, expand, select, and close figures with evidence", () => {
+    const { plan, executed } = el2Executed();
+    const guidebook = synthesizeWithTemplate(plan, executed, el2Context);
 
-    expect(guidebook.markdown).toContain("## 5. Widget Panel (Left Sidebar)");
+    expect(guidebook.markdown).toContain("## 6. Navigator Panel");
     expect(guidebook.markdown).toContain("![Figure");
-    expect(guidebook.markdown).not.toContain("## 4. Elementor Editor Overview");
+    expect(guidebook.markdown).not.toContain("## 5. Widget Panel");
     expect(guidebook.markdown).not.toContain("## Appendix");
     expect(guidebook.markdown).not.toContain("Screenshot missing");
-    expect(guidebook.markdown).toContain("### 5.1 Search Box");
-    expect(guidebook.markdown).toContain("### 5.2 Widget Grid");
-    expect(guidebook.markdown).toContain("Figure 5.1 —");
-    expect(guidebook.markdown).toContain("Figure 5.2 —");
-    expect(guidebook.markdown).not.toContain("Globals");
+    expect(guidebook.markdown).toContain("### 6.1");
+    expect(guidebook.markdown).toContain("Figure 6.1 —");
+    expect(guidebook.markdown).toContain("Figure 6.4 —");
   });
 
-  it("shows simple-English missing notes when panel evidence failed", () => {
-    const plan = withScope("elementor-widgets", () =>
-      generateDeterministicPlan("Elementor guide", el10Context));
+  it("shows simple-English missing notes when navigator evidence failed", () => {
+    const plan = withScope("elementor-tasks", () =>
+      generateDeterministicPlan("Elementor guide", el2Context));
     const steps = plan.sections.flatMap((s) => s.steps);
     const failed: ExecutedStep[] = steps.map((st) => ({
       step: st,
@@ -111,7 +109,7 @@ describe("Widget panel only (section-3-elementor-10.ts)", () => {
       evidence: { buttons: [], headings: [], tableRows: [], tabs: [] },
     }));
 
-    const guidebook = synthesizeWithTemplate(plan, failed, el10Context);
+    const guidebook = synthesizeWithTemplate(plan, failed, el2Context);
 
     expect(guidebook.markdown).toContain("Screenshot missing");
     expect(guidebook.markdown).toContain("The page took too long to load, so the photo could not be taken.");
@@ -119,10 +117,10 @@ describe("Widget panel only (section-3-elementor-10.ts)", () => {
   });
 
   it("accepts fullPageScreenshotUrl when the viewport screenshot is absent", () => {
-    const plan = withScope("elementor-widgets", () =>
-      generateDeterministicPlan("Elementor guide", el10Context));
+    const plan = withScope("elementor-tasks", () =>
+      generateDeterministicPlan("Elementor guide", el2Context));
     const steps = plan.sections.flatMap((s) => s.steps);
-    const search = steps.find((st) => st.id === "el10-search");
+    const search = steps.find((st) => st.id === "el2-open-structure");
     expect(search).toBeDefined();
     const executed: ExecutedStep[] = [{
       step: search!,
@@ -132,14 +130,14 @@ describe("Widget panel only (section-3-elementor-10.ts)", () => {
       currentUrl: `https://example.test/wp-admin/${search!.urlPath}`,
     }];
 
-    const guidebook = synthesizeWithTemplate(plan, executed, el10Context);
+    const guidebook = synthesizeWithTemplate(plan, executed, el2Context);
 
     expect(guidebook.markdown).toContain("![Figure");
     expect(guidebook.markdown).toContain(`search-full.png`);
   });
 
-  it("drops non-el10 captures instead of appendix-dumping them", () => {
-    const { plan } = el10Executed();
+  it("drops non-el2 captures instead of appendix-dumping them", () => {
+    const { plan } = el2Executed();
     const planSteps = plan.sections.flatMap((s) => s.steps);
     const extraSteps: ExecutedStep["step"][] = [
       {
@@ -155,7 +153,7 @@ describe("Widget panel only (section-3-elementor-10.ts)", () => {
         figureCaption: "Figure — Add Element",
       },
     ];
-    const { executed } = el10Executed();
+    const { executed } = el2Executed();
     const all: ExecutedStep[] = [
       ...executed,
       ...extraSteps.map((st, i) => ({
@@ -167,19 +165,19 @@ describe("Widget panel only (section-3-elementor-10.ts)", () => {
       })),
     ];
 
-    const guidebook = synthesizeWithTemplate(plan, all, el10Context);
+    const guidebook = synthesizeWithTemplate(plan, all, el2Context);
 
     expect(guidebook.markdown).not.toContain("## Appendix");
     expect(guidebook.markdown).not.toContain("extra-0.png");
     expect(guidebook.markdown).not.toContain("Top Bar — Add Element");
-    expect(guidebook.markdown).toContain("## 5. Widget Panel (Left Sidebar)");
+    expect(guidebook.markdown).toContain("## 6. Navigator Panel");
   });
 });
 
-describe("Search-box figure", () => {
-  it("shows the search figure for the el10-search step, never a reused capture", () => {
+describe("Open-structure figure", () => {
+  it("shows the open figure for the el2-open-structure step, never a reused capture", () => {
     const prev = process.env.GUIDEBOOK_SECTION_SCOPE;
-    process.env.GUIDEBOOK_SECTION_SCOPE = "elementor-widgets";
+    process.env.GUIDEBOOK_SECTION_SCOPE = "elementor-tasks";
     try {
       const elCtx: SiteDiscoveryContext = {
         siteUrl: "https://example.test",
@@ -191,11 +189,11 @@ describe("Search-box figure", () => {
       };
       const plan = generateDeterministicPlan("Elementor guide", elCtx);
       const planSteps = plan.sections.flatMap((s) => s.steps);
-      const search = planSteps.find((s) => s.id === "el10-search");
+      const search = planSteps.find((s) => s.id === "el2-open-structure");
       expect(search).toBeDefined();
       const executed: ExecutedStep[] = planSteps.map((st, i) => ({
         step: st,
-        screenshotUrl: `https://storage.example.test/scans/abc/screens/el10-${i}.png`,
+        screenshotUrl: `https://storage.example.test/scans/abc/screens/el2-${i}.png`,
         success: true,
         pageTitle: st.title,
         currentUrl: `https://example.test/wp-admin/${st.urlPath}`,
@@ -203,11 +201,11 @@ describe("Search-box figure", () => {
       }));
       const guidebook = synthesizeWithTemplate(plan, executed, elCtx);
 
-      const idx = guidebook.markdown.indexOf("Search");
+      const idx = guidebook.markdown.indexOf("### 6.1");
       expect(idx).toBeGreaterThanOrEqual(0);
       const after = guidebook.markdown.slice(idx);
       expect(after).toContain("![Figure");
-      expect(after).toContain(`el10-0.png`);
+      expect(after).toContain(`el2-0.png`);
     } finally {
       if (prev === undefined) delete process.env.GUIDEBOOK_SECTION_SCOPE;
       else process.env.GUIDEBOOK_SECTION_SCOPE = prev;

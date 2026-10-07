@@ -350,7 +350,7 @@ export function renderNavigatorSection(args: El2RenderArgs): string {
     const label = step?.step.labels?.join(" + ") || keys[i];
     md += `### 6.${i + 1} ${label}\n`;
     md += `${step?.step.instruction || ""}\n\n`;
-    md += renderScreenshot(step, step?.step.title || label, `5.${i + 1}`) || missingNote;
+    md += renderScreenshot(step, step?.step.title || label, `6.${i + 1}`) || missingNote;
   }
   return md;
 }
