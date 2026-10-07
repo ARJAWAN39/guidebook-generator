@@ -58,16 +58,16 @@ function el2Step(
 export const buildEl2Steps = (startIndex: number): { steps: PlanStep[]; nextIndex: number } => {
   let i = startIndex;
   const steps = [
-    el2Step("open-structure", i++, "Open the Structure Panel", "Click the Structure icon [Structure Panel] in the top bar to open the page outline tree on the right.",
+    el2Step("open-structure", i++, "Open the Structure Panel", "When a page has many stacked sections, finding one on the canvas is hard. Click the Structure icon [Structure Panel] in the top bar. A tree list of every section and widget slides in — this is your map of the whole page.",
       "click", "button[aria-label*='Structure' i]",
       ["button[aria-label*='Structure' i]"], ["Structure Panel"], "The map of every section on the page."),
-    el2Step("expand-container", i++, "Expand a Section Row", "Click the arrow on the first section/Container row [Section Row] to reveal the widgets nested inside it.",
+    el2Step("expand-container", i++, "Expand a Section Row", "Each row with a small arrow is a section holding widgets inside. Click the arrow on the first section row [Section Row] to open it and see the widgets nested inside.",
       "click", "#elementor-navigator .elementor-navigator__element__toggle",
       ["#elementor-navigator .elementor-navigator__element"], ["Section Row"], "Drill into sections without hunting on canvas."),
-    el2Step("select-widget", i++, "Select a Widget from the Tree", "Click any widget row [Widget Row] in the tree. The canvas jumps to it and the side panel shows its settings.",
+    el2Step("select-widget", i++, "Select a Widget from the Tree", "Click any widget name [Widget Row] in the tree. Two things happen at once: the canvas jumps straight to that widget, and the left panel shows its settings ready to edit. Use this for small or overlapping items you cannot click on the canvas.",
       "click", "#elementor-navigator .elementor-navigator__element",
       ["#elementor-navigator .elementor-navigator__element"], ["Widget Row"], "Selects nested items impossible to click on canvas."),
-    el2Step("close-structure", i++, "Close the Structure Panel", "Click the Structure icon again [Close Panel] to reclaim the full canvas width.",
+    el2Step("close-structure", i++, "Close the Structure Panel", "Done navigating? Click the Structure icon again [Close Panel]. The tree slides away and you get the full canvas back.",
       "click", "button[aria-label*='Structure' i]",
       ["button[aria-label*='Structure' i]"], ["Close Panel"], "Toggle closed when done navigating."),
   ];
@@ -345,12 +345,14 @@ export function renderNavigatorSection(args: El2RenderArgs): string {
   let md = `## 6. Navigator Panel\n\n`;
   md += `Lost inside nested containers? The Structure panel is the map of the whole page.\n\n`;
   const keys = ["open-structure", "expand-container", "select-widget", "close-structure"];
+  // Noun captions (things, not actions) continuing previous-section numbering.
+  const captions = ["Structure Panel", "Expanded Section Row", "Selected Widget Row", "Closed Structure Panel"];
   for (let i = 0; i < keys.length; i++) {
     const step = byId.get(`el2-${keys[i]}`);
     const label = step?.step.labels?.join(" + ") || keys[i];
     md += `### 6.${i + 1} ${label}\n`;
     md += `${step?.step.instruction || ""}\n\n`;
-    md += renderScreenshot(step, step?.step.title || label, `6.${i + 1}`) || missingNote;
+    md += renderScreenshot(step, captions[i], `6.${i + 1}`) || missingNote;
   }
   return md;
 }
