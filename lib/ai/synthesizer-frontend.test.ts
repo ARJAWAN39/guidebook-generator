@@ -90,6 +90,9 @@ describe("Widget panel only (section-3-elementor-10.ts)", () => {
     expect(guidebook.markdown).not.toContain("## 4. Elementor Editor Overview");
     expect(guidebook.markdown).not.toContain("## Appendix");
     expect(guidebook.markdown).not.toContain("Screenshot missing");
+    expect(guidebook.markdown).toContain("### Search Box");
+    expect(guidebook.markdown).toContain("### Widget Grid");
+    expect(guidebook.markdown).not.toContain("Globals");
   });
 
   it("shows simple-English missing notes when panel evidence failed", () => {

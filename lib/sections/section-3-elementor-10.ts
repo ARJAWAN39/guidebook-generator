@@ -338,8 +338,8 @@ export function renderWidgetsPanel(args: El10RenderArgs): string {
   const { steps, renderScreenshot, missingNote } = args;
   const byId = new Map(steps.map((s) => [s.step.id, s]));
   let md = `## 5. Widget Panel (Left Sidebar)\n\n`;
-  md += `The left panel holds every content block. Widgets are single blocks, Components are prebuilt patterns, Globals are site-wide styles.\n\n`;
-  const keys = ["tabs", "globals", "search", "grid"];
+  md += `Use the left panel to find any content block fast, then drag it onto the canvas.\n\n`;
+  const keys = ["search", "grid"];
   for (let i = 0; i < keys.length; i++) {
     const step = byId.get(`el10-${keys[i]}`);
     const label = step?.step.labels?.join(" + ") || keys[i];
