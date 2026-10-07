@@ -141,64 +141,71 @@ export async function prepareEl2Step(page: Page, stepKey: string): Promise<void>
       return "header=[" + header + "] | navigator=" + detail;
     }).catch(() => "fingerprint-failed");
     process.stdout.write(`[section-3-elementor-2:fingerprint:${stepKey}] ${String(fingerprint).slice(0, 3000)}\n`);
-    if (stepKey === "expand-container" && (await panelOpen())) {
-      // Expand the first section/Container row so its nested widgets are
-      // visible in the figure. Click, then VERIFY widget children appeared;
-      // retry once with hover + force-click. Fall back to the collapsed
-      // state (logged) rather than failing the step.
-      const visibleWidgetCount = (): Promise<number> => page.evaluate(() => {
-        const nav = document.querySelector("#elementor-navigator");
-        if (!nav) return -1;
-        const widgets = nav.querySelectorAll(".elementor-navigator__element-widget");
-        let n = 0;
-        for (let i = 0; i < widgets.length; i++) {
-          const r = (widgets[i] as HTMLElement).getBoundingClientRect();
-          if (r.width > 0 && r.height > 0) n++;
-        }
-        return n;
-      }).catch(() => -1);
-      const clickFirstToggle = (): Promise<string> => page.evaluate(() => {
-        const nav = document.querySelector("#elementor-navigator");
-        if (!nav) return "no-panel";
-        const rows = nav.querySelectorAll(".elementor-navigator__element");
-        for (let i = 0; i < rows.length; i++) {
-          const row = rows[i] as HTMLElement;
-          if (row.classList.contains("elementor-navigator__element-widget")) continue;
-          const r = row.getBoundingClientRect();
-          const cs = window.getComputedStyle(row);
-          if (r.width === 0 || r.height === 0 || cs.display === "none" || cs.visibility === "hidden") continue;
-          const toggle = row.querySelector(".elementor-navigator__element__list-toggle") as HTMLElement | null;
-          if (!toggle) continue;
-          (toggle as HTMLElement).click();
-          return "clicked";
-        }
-        return "no-toggle";
-      }).catch(() => "evaluate-failed" as const);
+    // Shared expander: open a container row so widget rows become visible.
+    // Idempotent — skips clicks when the tree is already expanded (toggles
+    // flip state, so blind clicks would collapse what we want open).
+    const visibleWidgetCount = (): Promise<number> => page.evaluate(() => {
+      const nav = document.querySelector("#elementor-navigator");
+      if (!nav) return -1;
+      const widgets = nav.querySelectorAll(".elementor-navigator__element-widget");
+      let n = 0;
+      for (let i = 0; i < widgets.length; i++) {
+        const r = (widgets[i] as HTMLElement).getBoundingClientRect();
+        if (r.width > 0 && r.height > 0) n++;
+      }
+      return n;
+    }).catch(() => -1);
+    const clickFirstToggle = (): Promise<string> => page.evaluate(() => {
+      const nav = document.querySelector("#elementor-navigator");
+      if (!nav) return "no-panel";
+      const rows = nav.querySelectorAll(".elementor-navigator__element");
+      for (let i = 0; i < rows.length; i++) {
+        const row = rows[i] as HTMLElement;
+        if (row.classList.contains("elementor-navigator__element-widget")) continue;
+        const r = row.getBoundingClientRect();
+        const cs = window.getComputedStyle(row);
+        if (r.width === 0 || r.height === 0 || cs.display === "none" || cs.visibility === "hidden") continue;
+        const toggle = row.querySelector(".elementor-navigator__element__list-toggle") as HTMLElement | null;
+        if (!toggle) continue;
+        (toggle as HTMLElement).click();
+        return "clicked";
+      }
+      return "no-toggle";
+    }).catch(() => "evaluate-failed" as const);
+    const ensureTreeExpanded = async (): Promise<{ before: number; after: number }> => {
       const before = await visibleWidgetCount();
       let attempted = false;
       if (before <= 0) {
         attempted = true;
         await clickFirstToggle();
       } else {
-        process.stdout.write(`[section-3-elementor-2:prepare:expand-container] already expanded (${before} widgets visible), skipping clicks\n`);
+        process.stdout.write(`[section-3-elementor-2:ensure-expanded] already expanded (${before} widgets visible), skipping clicks\n`);
       }
       await page.waitForTimeout(600).catch(() => undefined);
       let after = await visibleWidgetCount();
       if (attempted && after <= before) {
         // Toggle may be hover-hidden: reveal it, then force-click via Playwright.
-        // Skipped when already expanded: toggles flip state, a blind extra
-        // click would collapse the tree we want open.
         const row = page.locator("#elementor-navigator .elementor-navigator__element:not(.elementor-navigator__element-widget)").first();
         await row.hover({ timeout: 3000 }).catch(() => undefined);
         await row.locator(".elementor-navigator__element__list-toggle").first().click({ force: true, timeout: 4000 }).catch(() => undefined);
         await page.waitForTimeout(600).catch(() => undefined);
         after = await visibleWidgetCount();
       }
+      return { before, after };
+    };
+    if (stepKey === "expand-container" && (await panelOpen())) {
+      // Expand the first section/Container row so its nested widgets are
+      // visible in the figure. Fall back to the collapsed state (logged)
+      // rather than failing the step.
+      const { before, after } = await ensureTreeExpanded();
       process.stdout.write(`[section-3-elementor-2:prepare:expand-container] widgets ${before}→${after}${after > before ? " (expanded)" : " (still collapsed, annotating current state)"}\n`);
     }
     if (stepKey === "select-widget" && (await panelOpen())) {
-      // Row toggles reveal on hover and are often covered by overlays; the
-      // row itself is the stable interaction area — no forced clicks.
+      // The panel starts collapsed on every step (restore closes it), so the
+      // tree must be expanded here first — otherwise no widget row exists to
+      // click and the figure falls back to a Container row.
+      const { before, after } = await ensureTreeExpanded();
+      process.stdout.write(`[section-3-elementor-2:prepare:select-widget] tree ${before}→${after} widgets visible before selecting\n`);
       await page.waitForTimeout(300);
     }
     if (stepKey === "select-widget" && (await panelOpen())) {
