@@ -10,8 +10,10 @@ import type { SectionModule } from "./types";
  * tree, close the panel. Mirrors section-3-elementor-1.ts: builders,
  * matchers, flat-evaluate annotation with fixed boxes, capture with PII
  * masking, render, section module. Selectors verified against the LIVE
- * gx.site editor (toggle [aria-label*='Structure'], panel
- * #elementor-navigator, rows .elementor-navigator__element).
+ * gx.site editor v4 (header toggle [aria-label='Structure'], panel
+ * #elementor-navigator, rows .elementor-navigator__element, row toggles
+ * .elementor-navigator__element__list-toggle, widgets
+ * .elementor-navigator__element-widget).
  */
 
 export const EL2_SECTION_TITLE = "6. Navigator Panel";
@@ -59,17 +61,17 @@ export const buildEl2Steps = (startIndex: number): { steps: PlanStep[]; nextInde
   let i = startIndex;
   const steps = [
     el2Step("open-structure", i++, "Open the Structure Panel", "When a page has many stacked sections, finding one on the canvas is hard. Click the Structure icon [Structure Panel] in the top bar. A tree list of every section and widget slides in — this is your map of the whole page.",
-      "click", "button[aria-label*='Structure' i]",
-      ["button[aria-label*='Structure' i]"], ["Structure Panel"], "The map of every section on the page."),
+      "click", "header button[aria-label='Structure']",
+      ["header button[aria-label='Structure']"], ["Structure Panel"], "The map of every section on the page."),
     el2Step("expand-container", i++, "Expand a Section Row", "Each row with a small arrow is a section holding widgets inside. Click the arrow on the first section row [Section Row] to open it and see the widgets nested inside.",
-      "click", "#elementor-navigator .elementor-navigator__element__toggle",
+      "click", "#elementor-navigator .elementor-navigator__element__list-toggle",
       ["#elementor-navigator .elementor-navigator__element"], ["Section Row"], "Drill into sections without hunting on canvas."),
     el2Step("select-widget", i++, "Select a Widget from the Tree", "Click any widget name [Widget Row] in the tree. Two things happen at once: the canvas jumps straight to that widget, and the left panel shows its settings ready to edit. Use this for small or overlapping items you cannot click on the canvas.",
       "click", "#elementor-navigator .elementor-navigator__element",
       ["#elementor-navigator .elementor-navigator__element"], ["Widget Row"], "Selects nested items impossible to click on canvas."),
     el2Step("close-structure", i++, "Close the Structure Panel", "Done navigating? Click the Structure icon again [Close Panel]. The tree slides away and you get the full canvas back.",
-      "click", "button[aria-label*='Structure' i]",
-      ["button[aria-label*='Structure' i]"], ["Close Panel"], "Toggle closed when done navigating."),
+      "click", "header button[aria-label='Structure']",
+      ["header button[aria-label='Structure']"], ["Close Panel"], "Toggle closed when done navigating."),
   ];
   return { steps, nextIndex: i };
 };
@@ -97,7 +99,7 @@ export async function prepareEl2Step(page: Page, stepKey: string): Promise<void>
       return !!box && box.width > 10 && box.height > 10;
     };
     if (stepKey !== "close-structure" && !(await panelOpen())) {
-      await page.locator("button[aria-label*='Structure' i]").first().click({ timeout: 5000 }).catch(() => undefined);
+      await page.locator("header button[aria-label='Structure']").first().click({ timeout: 5000 }).catch(() => undefined);
       await page.waitForTimeout(600);
     }
     if (stepKey !== "close-structure" && !(await panelOpen())) {
@@ -106,7 +108,7 @@ export async function prepareEl2Step(page: Page, stepKey: string): Promise<void>
       await page.waitForTimeout(600);
     }
     if (stepKey === "close-structure" && (await panelOpen())) {
-      await page.locator("button[aria-label*='Structure' i]").first().click({ timeout: 5000 }).catch(() => undefined);
+      await page.locator("header button[aria-label='Structure']").first().click({ timeout: 5000 }).catch(() => undefined);
       await page.waitForTimeout(500);
     }
     // v4 DOM fingerprint: compact aria-labels + deduped class inventory so
@@ -165,7 +167,7 @@ export async function prepareEl2Step(page: Page, stepKey: string): Promise<void>
           const r = row.getBoundingClientRect();
           const cs = window.getComputedStyle(row);
           if (r.width === 0 || r.height === 0 || cs.display === "none" || cs.visibility === "hidden") continue;
-          const toggle = row.querySelector(".elementor-navigator__element__toggle") as HTMLElement | null;
+          const toggle = row.querySelector(".elementor-navigator__element__list-toggle") as HTMLElement | null;
           if (!toggle) continue;
           (toggle as HTMLElement).click();
           return "clicked";
@@ -180,7 +182,7 @@ export async function prepareEl2Step(page: Page, stepKey: string): Promise<void>
         // Toggle may be hover-hidden: reveal it, then force-click via Playwright.
         const row = page.locator("#elementor-navigator .elementor-navigator__element:not(.elementor-navigator__element-widget)").first();
         await row.hover({ timeout: 3000 }).catch(() => undefined);
-        await row.locator(".elementor-navigator__element__toggle").first().click({ force: true, timeout: 4000 }).catch(() => undefined);
+        await row.locator(".elementor-navigator__element__list-toggle").first().click({ force: true, timeout: 4000 }).catch(() => undefined);
         await page.waitForTimeout(600).catch(() => undefined);
         after = await visibleWidgetCount();
       }
@@ -225,7 +227,7 @@ export async function restoreEl2Step(page: Page, stepKey: string): Promise<void>
   try {
     const open = await page.$("#elementor-navigator");
     if (open && (await open.isVisible().catch(() => false))) {
-      await page.click("button[aria-label*='Structure' i]");
+      await page.click("header button[aria-label='Structure']");
       await page.waitForTimeout(300);
     }
   } catch (error) {
@@ -279,10 +281,10 @@ export interface El2AnnotationResult {
 }
 
 const EL2_TARGETS: Record<string, { selectors: string[]; texts: Array<string | null>; labels: string[]; inPanel: boolean }> = {
-  "open-structure": { selectors: ["button[aria-label*='Structure' i]"], texts: [null], labels: ["Structure Panel"], inPanel: false },
+  "open-structure": { selectors: ["header button[aria-label='Structure']"], texts: [null], labels: ["Structure Panel"], inPanel: false },
   "expand-container": { selectors: ["#elementor-navigator .elementor-navigator__element:not(.elementor-navigator__element-widget)", "#elementor-navigator .elementor-navigator__element"], texts: [null, null], labels: ["Section Row"], inPanel: true },
   "select-widget": { selectors: ["#elementor-navigator .elementor-navigator__element-widget", "#elementor-navigator .elementor-navigator__element"], texts: [null, null], labels: ["Widget Row"], inPanel: true },
-  "close-structure": { selectors: ["button[aria-label*='Structure' i]"], texts: [null], labels: ["Close Panel"], inPanel: false },
+  "close-structure": { selectors: ["header button[aria-label='Structure']"], texts: [null], labels: ["Close Panel"], inPanel: false },
 };
 
 export async function annotateEl2Step(page: Page, stepKey: string): Promise<El2AnnotationResult> {
