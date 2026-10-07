@@ -218,11 +218,13 @@ export async function annotateEl2Step(page: Page, stepKey: string): Promise<El2A
       const vw = window.innerWidth;
       const vh = window.innerHeight;
       const drawn: string[] = [];
-      const drawnRects: Array<{ cx: number; cy: number }> = [];
+      // Single most-precise box only: collect the smallest visible match
+      // across all selectors (a broad wrapper must never add a second box
+      // around the precise row — that rendered "Section Row + Section Row").
+      let best: { el: HTMLElement; left: number; top: number; width: number; height: number; right: number; bottom: number; area: number; s: number } | null = null;
       for (let s = 0; s < selectors.length; s++) {
         const els = document.querySelectorAll(selectors[s]);
-        let el: HTMLElement | null = null;
-        for (let e = 0; e < els.length && !el; e++) {
+        for (let e = 0; e < els.length; e++) {
           const h = els[e] as HTMLElement;
           const style = window.getComputedStyle(h);
           if (style.display === "none" || style.visibility === "hidden" || style.opacity === "0") continue;
@@ -232,18 +234,14 @@ export async function annotateEl2Step(page: Page, stepKey: string): Promise<El2A
           if (wantText && (h.innerText || "").indexOf(wantText) === -1) continue;
           // Panel steps must resolve inside the Navigator panel.
           if (inPanel && !h.closest("#elementor-navigator")) continue;
-          // Never overlap an already-drawn box: skip candidates covering one.
-          const cx = r.left + r.width / 2;
-          const cy = r.top + r.height / 2;
-          let covers = false;
-          for (let d = 0; d < drawnRects.length && !covers; d++) {
-            const dr = drawnRects[d];
-            if (dr.cx >= r.left && dr.cx <= r.right && dr.cy >= r.top && dr.cy <= r.bottom) covers = true;
+          const area = r.width * r.height;
+          if (!best || area < best.area) {
+            best = { el: h, left: r.left, top: r.top, width: r.width, height: r.height, right: r.right, bottom: r.bottom, area, s };
           }
-          if (covers) continue;
-          el = h;
         }
-        if (!el) continue;
+      }
+      if (best) {
+        const el = best.el;
         const r = el.getBoundingClientRect();
         const box = document.createElement("div");
         box.className = "guidebook-annotation-box";
@@ -299,8 +297,7 @@ export async function annotateEl2Step(page: Page, stepKey: string): Promise<El2A
           }
           if (arrow) document.body.insertAdjacentHTML("beforeend", arrow);
         }
-        drawn.push(labels[Math.min(s, labels.length - 1)]);
-        drawnRects.push({ cx: r.left + r.width / 2, cy: r.top + r.height / 2 });
+        drawn.push(labels[Math.min(best.s, labels.length - 1)]);
       }
       if (drawn.length === 0) {
         throw new Error(
