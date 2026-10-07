@@ -67,17 +67,17 @@ function el10Step(
 export const buildEl10Steps = (startIndex: number): { steps: PlanStep[]; nextIndex: number } => {
   let i = startIndex;
   const steps = [
-    el10Step("tabs", i++, "Panel Tabs — Widgets, Components, Globals", "Click the Components tab [Panel Tabs] in the left panel to see prebuilt patterns, then return to Widgets.",
+    el10Step("tabs", i++, "Panel Tabs — Widgets, Components, Globals", "Look at the very top of the left panel — 3 tabs [Panel Tabs]. Widgets holds single blocks (your everyday toolbox). Click Components to see reusable patterns that update everywhere at once. Click Globals for shared colors and fonts. Finish by clicking back to Widgets — that is where you will work most.",
       "click", ".elementor-component-tab",
       [".elementor-component-tab", ".elementor-component-tab", ".elementor-component-tab"],
       ["Widgets", "Components", "Globals"], "Widgets holds blocks; Components holds patterns; Globals holds site styles."),
-    el10Step("globals", i++, "Panel Tabs — Globals", "Click the Globals tab [Globals Tab] to see site-wide colors and fonts shared by every widget.",
+    el10Step("globals", i++, "Panel Tabs — Globals", "Click the Globals tab [Globals Tab]. These are shared styles — change a color here and every button and heading using it updates across the whole site. Look, don't change anything yet.",
       "click", ".elementor-component-tab",
       [".elementor-component-tab"], ["Globals"], "Rebrand once here instead of widget by widget."),
-    el10Step("search", i++, "Panel Search — Find Widgets", "Type Heading in the Search Widget box [Search Box], confirm the grid filters, then clear it.",
+    el10Step("search", i++, "Panel Search — Find Widgets", "Click inside the Search Widget box [Search Box] and type any widget name — try Heading as practice. Watch the grid below shrink to matching blocks only. Clear the box (X) to bring everything back. Use search instead of scrolling the long list.",
       "click", "#elementor-panel-elements-search-input",
       ["#elementor-panel-elements-search-input"], ["Search Box"], "Fastest way to find any widget by name."),
-    el10Step("grid", i++, "Widget Grid — Atomic Elements", "Look at the Atomic Elements grid [Widget Grid]: Div block, Flexbox, Tabs, Heading, Image, Paragraph, SVG, Button, YouTube, Divider, Video. Drag any tile onto the canvas.",
+    el10Step("grid", i++, "Widget Grid — Atomic Elements", "Scroll the Atomic Elements grid [Widget Grid]: Div block, Flexbox, Tabs, Heading, Image, Paragraph, SVG, Button, YouTube, Divider, Video. To add one: press and hold a tile, drag it onto the canvas, release. Try Heading first — it is the safest to practice with.",
       "screenshot", undefined, [".elementor-element-wrapper", "#elementor-panel-elements-wrapper"], ["Widget Grid"], "Every content block starts as a dragged tile."),
   ];
   return { steps, nextIndex: i };
