@@ -5,7 +5,7 @@ import { detectWebsiteArchetype, ARCHETYPE_BLUEPRINTS } from "./archetypes";
 import type { SiteSystemUnderstanding } from "./system-understanding";
 import type { VisualReview } from "./visual-review";
 import type { GuideQualityReport } from "./quality-review";
-import { isEl2Step, renderNavigatorSection } from "../sections/section-3-elementor-2";
+import { isEl11Step, renderResponsiveSwitcher } from "../sections/section-3-elementor-11";
 
 export interface ExecutedStep {
   step: PlanStep;
@@ -435,8 +435,8 @@ function synthesizeBeginnerGuidebook(
   blueprint: typeof ARCHETYPE_BLUEPRINTS[keyof typeof ARCHETYPE_BLUEPRINTS],
   understanding?: SiteSystemUnderstanding,
 ): GuidebookOutput {
-  // Section-3-elementor-2 only: navigator panel (open, expand, select,
-  // close). No other section file calls.
+  // Section-3-elementor-11 only: responsive switcher (desktop, tablet,
+  // mobile). No other section file calls.
   void understanding;
   const domain = new URL(context.siteUrl).hostname.replace(/^www\./i, "");
   const guideSteps = selectGuideSteps(executedSteps);
@@ -447,16 +447,16 @@ function synthesizeBeginnerGuidebook(
     `${s.step.id} (${s.step.sectionTitle} #${s.step.stepNumber} ${s.step.title})`;
   // One step = one figure: claim every owned step up front so nothing
   // renderable is left behind.
-  const el2Claimed = guideSteps.filter((s) => {
+  const el11Claimed = guideSteps.filter((s) => {
     if (assignedStepIds.has(s.step.id)) return false;
-    if (!isEl2Step(s.step)) return false;
+    if (!isEl11Step(s.step)) return false;
     assignedStepIds.add(s.step.id);
     return true;
   });
-  if (el2Claimed.length === 0) {
-    process.stdout.write(`[synthesis] section slot "el2" empty: no matching executed step\n`);
+  if (el11Claimed.length === 0) {
+    process.stdout.write(`[synthesis] section slot "el11" empty: no matching executed step\n`);
   } else {
-    el2Claimed.forEach((s) => process.stdout.write(`[synthesis] section slot "el2" took ${describeStep(s)}\n`));
+    el11Claimed.forEach((s) => process.stdout.write(`[synthesis] section slot "el11" took ${describeStep(s)}\n`));
   }
 
   let figureIndex = 1;
@@ -499,7 +499,7 @@ function synthesizeBeginnerGuidebook(
   };
 
   const beginnerSections = [
-    { title: "6. Navigator Panel", stepsCount: el2Claimed.filter((s) => s.screenshotUrl || s.fullPageScreenshotUrl).length },
+    { title: "7. Responsive Mode Switcher", stepsCount: el11Claimed.filter((s) => s.screenshotUrl || s.fullPageScreenshotUrl).length },
   ];
 
   let md = `# WEBSITE HANDBOOK\n`;
@@ -510,20 +510,20 @@ function synthesizeBeginnerGuidebook(
   md += `---\n\n`;
 
   md += `## Table of Contents\n\n`;
-  md += `- [6. Navigator Panel](#6-navigator-panel)\n`;
+  md += `- [7. Responsive Mode Switcher](#7-responsive-mode-switcher)\n`;
   md += `\n---\n\n`;
 
-  // Navigator panel only — section-3-elementor-2.ts is the single file called.
-  md += renderNavigatorSection({
+  // Responsive switcher only — section-3-elementor-11.ts is the single file called.
+  md += renderResponsiveSwitcher({
     domain,
-    steps: el2Claimed,
+    steps: el11Claimed,
     renderScreenshot,
     missingNote: MISSING_SCREENSHOT_NOTE,
   });
 
   // No appendix: captures belonging to not-called section files stay out
   // of the guide until their section file is wired back in.
-  const summary = `Client operations guidebook for ${domain}: navigator panel only (open, expand, select, close).`;
+  const summary = `Client operations guidebook for ${domain}: responsive switcher only (desktop, tablet, mobile).`;
 
   return {
     title: `Website Operations Handbook for ${domain}`,

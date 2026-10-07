@@ -271,12 +271,13 @@ export function renderResponsiveSwitcher(args: El11RenderArgs): string {
   let md = `## 7. Responsive Mode Switcher (Desktop / Tablet / Mobile)\n\n`;
   md += `The top-bar device icons preview the page at each width. Always check Mobile before publishing.\n\n`;
   const keys = ["devices"];
+  // Figure numbers continue the previous section (el2 ended at 6.4).
   for (let i = 0; i < keys.length; i++) {
     const step = byId.get(`el11-${keys[i]}`);
     const label = step?.step.labels?.join(" + ") || keys[i];
-    md += `### ${label}\n`;
+    md += `### 7.1 ${label}\n`;
     md += `${step?.step.instruction || ""}\n\n`;
-    md += renderScreenshot(step, step?.step.title || label) || missingNote;
+    md += renderScreenshot(step, step?.step.title || label, `7.1`) || missingNote;
   }
   return md;
 }
