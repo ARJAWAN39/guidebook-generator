@@ -298,8 +298,10 @@ describe("section registry", () => {
       expect(book.markdown).not.toContain("## 2. System Access");
       expect(book.markdown).not.toContain("Screenshot missing");
       expect(book.sections).toHaveLength(1);
-      expect(book.markdown).toContain("### Search Box");
-      expect(book.markdown).toContain("### Widget Grid");
+      expect(book.markdown).toContain("### 5.1 Search Box");
+      expect(book.markdown).toContain("### 5.2 Widget Grid");
+      expect(book.markdown).toContain("Figure 5.1 —");
+      expect(book.markdown).toContain("Figure 5.2 —");
       expect(book.markdown).not.toContain("Globals");
     } finally {
       if (prev === undefined) delete process.env.GUIDEBOOK_SECTION_SCOPE;

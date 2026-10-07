@@ -339,13 +339,15 @@ export function renderWidgetsPanel(args: El10RenderArgs): string {
   const byId = new Map(steps.map((s) => [s.step.id, s]));
   let md = `## 5. Widget Panel (Left Sidebar)\n\n`;
   md += `Use the left panel to find any content block fast, then drag it onto the canvas.\n\n`;
+  // Figure numbers continue the previous section (el1 ended at 4.3).
   const keys = ["search", "grid"];
+  const labels = ["5.1", "5.2"];
   for (let i = 0; i < keys.length; i++) {
     const step = byId.get(`el10-${keys[i]}`);
     const label = step?.step.labels?.join(" + ") || keys[i];
-    md += `### ${label}\n`;
+    md += `### ${labels[i]} ${label}\n`;
     md += `${step?.step.instruction || ""}\n\n`;
-    md += renderScreenshot(step, step?.step.title || label) || missingNote;
+    md += renderScreenshot(step, step?.step.title || label, labels[i]) || missingNote;
   }
   return md;
 }
