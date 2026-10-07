@@ -65,10 +65,10 @@ export const buildEl2Steps = (startIndex: number): { steps: PlanStep[]; nextInde
       ["header button[aria-label='Structure']"], ["Structure Panel"], "The map of every section on the page."),
     el2Step("expand-container", i++, "Expand a Section Row", "Each row with a small arrow is a section holding widgets inside. Click the arrow on the first section row [Section Row] to open it and see the widgets nested inside.",
       "click", "#elementor-navigator .elementor-navigator__element__list-toggle",
-      ["#elementor-navigator .elementor-navigator__element"], ["Section Row"], "Drill into sections without hunting on canvas."),
+      ["#elementor-navigator .elementor-navigator__element:not(.elementor-navigator__element-widget) > .elementor-navigator__item"], ["Section Row"], "Drill into sections without hunting on canvas."),
     el2Step("select-widget", i++, "Select a Widget from the Tree", "Click any widget name [Widget Row] in the tree. Two things happen at once: the canvas jumps straight to that widget, and the left panel shows its settings ready to edit. Use this for small or overlapping items you cannot click on the canvas.",
-      "click", "#elementor-navigator .elementor-navigator__element",
-      ["#elementor-navigator .elementor-navigator__element"], ["Widget Row"], "Selects nested items impossible to click on canvas."),
+      "click", "#elementor-navigator .elementor-navigator__element-widget > .elementor-navigator__item",
+      ["#elementor-navigator .elementor-navigator__element-widget > .elementor-navigator__item"], ["Widget Row"], "Selects nested items impossible to click on canvas."),
     el2Step("close-structure", i++, "Close the Structure Panel", "Done navigating? Click the Structure icon again [Close Panel]. The tree slides away and you get the full canvas back.",
       "click", "header button[aria-label='Structure']",
       ["header button[aria-label='Structure']"], ["Close Panel"], "Toggle closed when done navigating."),
@@ -175,11 +175,19 @@ export async function prepareEl2Step(page: Page, stepKey: string): Promise<void>
         return "no-toggle";
       }).catch(() => "evaluate-failed" as const);
       const before = await visibleWidgetCount();
-      await clickFirstToggle();
+      let attempted = false;
+      if (before <= 0) {
+        attempted = true;
+        await clickFirstToggle();
+      } else {
+        process.stdout.write(`[section-3-elementor-2:prepare:expand-container] already expanded (${before} widgets visible), skipping clicks\n`);
+      }
       await page.waitForTimeout(600).catch(() => undefined);
       let after = await visibleWidgetCount();
-      if (after <= before) {
+      if (attempted && after <= before) {
         // Toggle may be hover-hidden: reveal it, then force-click via Playwright.
+        // Skipped when already expanded: toggles flip state, a blind extra
+        // click would collapse the tree we want open.
         const row = page.locator("#elementor-navigator .elementor-navigator__element:not(.elementor-navigator__element-widget)").first();
         await row.hover({ timeout: 3000 }).catch(() => undefined);
         await row.locator(".elementor-navigator__element__list-toggle").first().click({ force: true, timeout: 4000 }).catch(() => undefined);
@@ -194,7 +202,7 @@ export async function prepareEl2Step(page: Page, stepKey: string): Promise<void>
       await page.waitForTimeout(300);
     }
     if (stepKey === "select-widget" && (await panelOpen())) {
-      const row = page.locator("#elementor-navigator .elementor-navigator__element-widget").first();
+      const row = page.locator("#elementor-navigator .elementor-navigator__element-widget > .elementor-navigator__item").first();
       await row.click({ force: true, timeout: 5000 }).catch(() => undefined);
       await page.waitForTimeout(400);
       const dataId = await page.evaluate(() => {
@@ -282,8 +290,8 @@ export interface El2AnnotationResult {
 
 const EL2_TARGETS: Record<string, { selectors: string[]; texts: Array<string | null>; labels: string[]; inPanel: boolean }> = {
   "open-structure": { selectors: ["header button[aria-label='Structure']"], texts: [null], labels: ["Structure Panel"], inPanel: false },
-  "expand-container": { selectors: ["#elementor-navigator .elementor-navigator__element:not(.elementor-navigator__element-widget)", "#elementor-navigator .elementor-navigator__element"], texts: [null, null], labels: ["Section Row"], inPanel: true },
-  "select-widget": { selectors: ["#elementor-navigator .elementor-navigator__element-widget", "#elementor-navigator .elementor-navigator__element"], texts: [null, null], labels: ["Widget Row"], inPanel: true },
+  "expand-container": { selectors: ["#elementor-navigator .elementor-navigator__element-container:not(.elementor-navigator__element-widget) > .elementor-navigator__item", "#elementor-navigator .elementor-navigator__element:not(.elementor-navigator__element-widget) > .elementor-navigator__item", "#elementor-navigator .elementor-navigator__element:not(.elementor-navigator__element-widget)"], texts: [null, null, null], labels: ["Section Row"], inPanel: true },
+  "select-widget": { selectors: ["#elementor-navigator .elementor-navigator__element-widget > .elementor-navigator__item", "#elementor-navigator .elementor-navigator__element-widget", "#elementor-navigator .elementor-navigator__element"], texts: [null, null, null], labels: ["Widget Row"], inPanel: true },
   "close-structure": { selectors: ["header button[aria-label='Structure']"], texts: [null], labels: ["Close Panel"], inPanel: false },
 };
 
