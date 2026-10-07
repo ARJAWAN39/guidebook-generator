@@ -111,9 +111,21 @@ export async function prepareEl2Step(page: Page, stepKey: string): Promise<void>
     }
     if (stepKey === "expand-container" && (await panelOpen())) {
       // Expand the first section/Container row so its nested widgets are
-      // visible in the figure (collapsed rows teach nothing). Best effort:
-      // fall back to the collapsed state rather than failing the step.
-      const expanded = await page.evaluate(() => {
+      // visible in the figure. Click, then VERIFY widget children appeared;
+      // retry once with hover + force-click. Fall back to the collapsed
+      // state (logged) rather than failing the step.
+      const visibleWidgetCount = (): Promise<number> => page.evaluate(() => {
+        const nav = document.querySelector("#elementor-navigator");
+        if (!nav) return -1;
+        const widgets = nav.querySelectorAll(".elementor-navigator__element-widget");
+        let n = 0;
+        for (let i = 0; i < widgets.length; i++) {
+          const r = (widgets[i] as HTMLElement).getBoundingClientRect();
+          if (r.width > 0 && r.height > 0) n++;
+        }
+        return n;
+      }).catch(() => -1);
+      const clickFirstToggle = (): Promise<string> => page.evaluate(() => {
         const nav = document.querySelector("#elementor-navigator");
         if (!nav) return "no-panel";
         const rows = nav.querySelectorAll(".elementor-navigator__element");
@@ -130,10 +142,19 @@ export async function prepareEl2Step(page: Page, stepKey: string): Promise<void>
         }
         return "no-toggle";
       }).catch(() => "evaluate-failed" as const);
+      const before = await visibleWidgetCount();
+      await clickFirstToggle();
       await page.waitForTimeout(600).catch(() => undefined);
-      if (expanded !== "clicked") {
-        process.stdout.write(`[section-3-elementor-2:prepare:expand-container] no row expanded (${expanded}), annotating current state\n`);
+      let after = await visibleWidgetCount();
+      if (after <= before) {
+        // Toggle may be hover-hidden: reveal it, then force-click via Playwright.
+        const row = page.locator("#elementor-navigator .elementor-navigator__element:not(.elementor-navigator__element-widget)").first();
+        await row.hover({ timeout: 3000 }).catch(() => undefined);
+        await row.locator(".elementor-navigator__element__toggle").first().click({ force: true, timeout: 4000 }).catch(() => undefined);
+        await page.waitForTimeout(600).catch(() => undefined);
+        after = await visibleWidgetCount();
       }
+      process.stdout.write(`[section-3-elementor-2:prepare:expand-container] widgets ${before}→${after}${after > before ? " (expanded)" : " (still collapsed, annotating current state)"}\n`);
     }
     if (stepKey === "select-widget" && (await panelOpen())) {
       // Row toggles reveal on hover and are often covered by overlays; the
