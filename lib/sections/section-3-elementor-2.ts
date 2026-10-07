@@ -109,6 +109,36 @@ export async function prepareEl2Step(page: Page, stepKey: string): Promise<void>
       await page.locator("button[aria-label*='Structure' i]").first().click({ timeout: 5000 }).catch(() => undefined);
       await page.waitForTimeout(500);
     }
+    // v4 DOM fingerprint: log live class names + aria-labels so stale
+    // selectors (verified against the old panel) get corrected against the
+    // real markup instead of guessed. Flat evaluate, plain loops only.
+    const fingerprint = await page.evaluate(() => {
+      const out: string[] = [];
+      const btns = document.querySelectorAll("header button");
+      for (let i = 0; i < btns.length && i < 30; i++) {
+        const b = btns[i] as HTMLElement;
+        const r = b.getBoundingClientRect();
+        out.push("header-btn aria=" + (b.getAttribute("aria-label") || "(none)") + " cls=" + (b.getAttribute("class") || "(none)") + " " + Math.round(r.width) + "x" + Math.round(r.height));
+      }
+      const nav = document.querySelector("#elementor-navigator");
+      out.push("navigator=" + (nav ? "open" : "closed") + " cls=" + (nav ? ((nav as HTMLElement).getAttribute("class") || "(none)") : "-"));
+      if (nav) {
+        const rows = nav.querySelectorAll("[class*='navigator__element']");
+        out.push("rows=" + rows.length);
+        for (let i = 0; i < rows.length && i < 12; i++) {
+          const h = rows[i] as HTMLElement;
+          const r = h.getBoundingClientRect();
+          out.push("row cls=" + (h.getAttribute("class") || "(none)") + " " + Math.round(r.width) + "x" + Math.round(r.height));
+        }
+        const toggles = nav.querySelectorAll("[class*='toggle']");
+        out.push("toggles=" + toggles.length);
+        for (let i = 0; i < toggles.length && i < 6; i++) {
+          out.push("toggle cls=" + ((toggles[i] as HTMLElement).getAttribute("class") || "(none)"));
+        }
+      }
+      return out.join(" | ");
+    }).catch(() => "fingerprint-failed");
+    process.stdout.write(`[section-3-elementor-2:fingerprint:${stepKey}] ${String(fingerprint).slice(0, 2000)}\n`);
     if (stepKey === "expand-container" && (await panelOpen())) {
       // Expand the first section/Container row so its nested widgets are
       // visible in the figure. Click, then VERIFY widget children appeared;
