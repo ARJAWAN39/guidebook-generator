@@ -203,7 +203,7 @@ export interface El2AnnotationResult {
 
 const EL2_TARGETS: Record<string, { selectors: string[]; texts: Array<string | null>; labels: string[]; inPanel: boolean }> = {
   "open-structure": { selectors: ["button[aria-label*='Structure' i]"], texts: [null], labels: ["Structure Panel"], inPanel: false },
-  "expand-container": { selectors: ["#elementor-navigator .elementor-navigator__element"], texts: [null], labels: ["Section Row"], inPanel: true },
+  "expand-container": { selectors: ["#elementor-navigator .elementor-navigator__element:not(.elementor-navigator__element-widget)", "#elementor-navigator .elementor-navigator__element"], texts: [null, null], labels: ["Section Row"], inPanel: true },
   "select-widget": { selectors: ["#elementor-navigator .elementor-navigator__element-widget", "#elementor-navigator .elementor-navigator__element"], texts: [null, null], labels: ["Widget Row"], inPanel: true },
   "close-structure": { selectors: ["button[aria-label*='Structure' i]"], texts: [null], labels: ["Close Panel"], inPanel: false },
 };
