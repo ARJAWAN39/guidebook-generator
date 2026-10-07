@@ -382,6 +382,12 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
 
     let discoveredElementorUrl: string | undefined;
     const tDiscoveryEl = Date.now();
+    // Bounded helper: discovery probes must never park the scan. Renderer
+    // evaluates on probe pages have no default timeout, and newPage() can
+    // stall on a swap-starved host (measured: 18min hang with idle
+    // Chromium) — cap everything, fall back to undefined probes.
+    const probeTimeout = async <T>(p: Promise<T>, ms: number, fallback: T): Promise<T> =>
+      await Promise.race([p, new Promise<T>((resolve) => setTimeout(() => resolve(fallback), ms))]);
     try {
       // All three probes race concurrently (wall time = slowest, not sum).
       // Priority stays deterministic: REST > edit.php table > homepage bar.
@@ -417,8 +423,8 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
         }
         return undefined;
       })();
-      const editProbePage = await context.newPage().catch(() => null);
-      const homeProbePage = await context.newPage().catch(() => null);
+      const editProbePage = await probeTimeout(context.newPage().catch(() => null), 20_000, null);
+      const homeProbePage = await probeTimeout(context.newPage().catch(() => null), 20_000, null);
       try {
         // 2. edit.php?post_type=page table #the-list (commit + targeted row
         // wait instead of the full load event).
@@ -453,7 +459,14 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
             return undefined;
           }).catch(() => undefined);
         })();
-        const [restUrl, editUrl, homeUrl] = await Promise.all([probeRest, probeEdit, probeHome]);
+        // Overall cap: all three probes together must finish inside ~75s
+        // even if one evaluate parks on a wedged renderer (probe pages are
+        // closed in finally, which releases hung evaluates).
+        const [restUrl, editUrl, homeUrl] = await probeTimeout(
+          Promise.all([probeRest, probeEdit, probeHome]),
+          75_000,
+          [undefined, undefined, undefined] as Array<string | undefined>,
+        );
         discoveredElementorUrl = restUrl || editUrl || homeUrl;
       } finally {
         await editProbePage?.close().catch(() => undefined);
