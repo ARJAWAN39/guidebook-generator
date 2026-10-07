@@ -177,7 +177,16 @@ export async function prepareEl2Step(page: Page, stepKey: string): Promise<void>
       let attempted = false;
       if (before <= 0) {
         attempted = true;
-        await clickFirstToggle();
+        // Primary: the panel's own Expand-all button opens every container
+        // at once (per-row toggles need hover-revealed inner icons that a
+        // div-level click never reaches).
+        const expandAll = page.locator("#elementor-navigator button[aria-label='Expand all elements']").first();
+        if (await expandAll.isVisible().catch(() => false)) {
+          await expandAll.click({ timeout: 4000 }).catch(() => undefined);
+          await page.waitForTimeout(800).catch(() => undefined);
+        } else {
+          await clickFirstToggle();
+        }
       } else {
         process.stdout.write(`[section-3-elementor-2:ensure-expanded] already expanded (${before} widgets visible), skipping clicks\n`);
       }
