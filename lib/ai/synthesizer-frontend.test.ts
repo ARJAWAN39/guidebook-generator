@@ -207,7 +207,7 @@ describe("Search-box figure", () => {
       expect(idx).toBeGreaterThanOrEqual(0);
       const after = guidebook.markdown.slice(idx);
       expect(after).toContain("![Figure");
-      expect(after).toContain(`el10-2.png`);
+      expect(after).toContain(`el10-0.png`);
     } finally {
       if (prev === undefined) delete process.env.GUIDEBOOK_SECTION_SCOPE;
       else process.env.GUIDEBOOK_SECTION_SCOPE = prev;

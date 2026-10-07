@@ -968,26 +968,28 @@ export function generateDeterministicPlan(
   }
 
   if (guidebookSectionScope() === "elementor-widgets") {
-    // Widget panel only: tabs, Globals, search, grid — pointed at this site's editor.
+    // Widget panel, search + grid only (tabs/Globals dropped from the guide).
     const el10 = buildEl10Steps(1);
+    const wanted = new Set(["el10-search", "el10-grid"]);
+    const kept = el10.steps.filter((st) => wanted.has(st.id));
     const editorUrlW = context.elementorUrl || undefined;
-    for (const st of el10.steps) {
+    for (const st of kept) {
       if (editorUrlW) st.urlPath = editorUrlW;
     }
-    el10.steps.forEach((st, i) => {
+    kept.forEach((st, i) => {
       st.stepNumber = i + 1;
       st.figureCaption = st.figureCaption.replace(/^Figure\s+\d+/, `Figure ${i + 1}`);
     });
     return {
       prompt,
       guideTitle: `${context.siteTitle || "WordPress"} Website User Guide`,
-      summary: "Widget panel only: panel tabs, Globals, search, grid.",
+      summary: "Widget panel only: search, grid.",
       targetAudience: "Client content managers",
       sections: [
         {
           title: "Widget Panel (Left Sidebar)",
-          description: "Tour of the left Elements panel: tabs, Globals, search, grid.",
-          steps: el10.steps,
+          description: "Tour of the left Elements panel: search, grid.",
+          steps: kept,
         },
       ],
     };

@@ -283,7 +283,7 @@ describe("section registry", () => {
       };
       const plan = generateDeterministicPlan("test", ctx);
       const steps = plan.sections.flatMap((s) => s.steps);
-      expect(steps.map((s) => s.id)).toEqual(["el10-tabs", "el10-globals", "el10-search", "el10-grid"]);
+      expect(steps.map((s) => s.id)).toEqual(["el10-search", "el10-grid"]);
       const withEvidence = steps.map((st, i) => ({
         step: st,
         success: true,
