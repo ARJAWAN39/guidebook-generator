@@ -109,7 +109,33 @@ export async function prepareEl2Step(page: Page, stepKey: string): Promise<void>
       await page.locator("button[aria-label*='Structure' i]").first().click({ timeout: 5000 }).catch(() => undefined);
       await page.waitForTimeout(500);
     }
-    if ((stepKey === "expand-container" || stepKey === "select-widget") && (await panelOpen())) {
+    if (stepKey === "expand-container" && (await panelOpen())) {
+      // Expand the first section/Container row so its nested widgets are
+      // visible in the figure (collapsed rows teach nothing). Best effort:
+      // fall back to the collapsed state rather than failing the step.
+      const expanded = await page.evaluate(() => {
+        const nav = document.querySelector("#elementor-navigator");
+        if (!nav) return "no-panel";
+        const rows = nav.querySelectorAll(".elementor-navigator__element");
+        for (let i = 0; i < rows.length; i++) {
+          const row = rows[i] as HTMLElement;
+          if (row.classList.contains("elementor-navigator__element-widget")) continue;
+          const r = row.getBoundingClientRect();
+          const cs = window.getComputedStyle(row);
+          if (r.width === 0 || r.height === 0 || cs.display === "none" || cs.visibility === "hidden") continue;
+          const toggle = row.querySelector(".elementor-navigator__element__toggle") as HTMLElement | null;
+          if (!toggle) continue;
+          (toggle as HTMLElement).click();
+          return "clicked";
+        }
+        return "no-toggle";
+      }).catch(() => "evaluate-failed" as const);
+      await page.waitForTimeout(600).catch(() => undefined);
+      if (expanded !== "clicked") {
+        process.stdout.write(`[section-3-elementor-2:prepare:expand-container] no row expanded (${expanded}), annotating current state\n`);
+      }
+    }
+    if (stepKey === "select-widget" && (await panelOpen())) {
       // Row toggles reveal on hover and are often covered by overlays; the
       // row itself is the stable interaction area — no forced clicks.
       await page.waitForTimeout(300);
