@@ -109,36 +109,36 @@ export async function prepareEl2Step(page: Page, stepKey: string): Promise<void>
       await page.locator("button[aria-label*='Structure' i]").first().click({ timeout: 5000 }).catch(() => undefined);
       await page.waitForTimeout(500);
     }
-    // v4 DOM fingerprint: log live class names + aria-labels so stale
-    // selectors (verified against the old panel) get corrected against the
-    // real markup instead of guessed. Flat evaluate, plain loops only.
+    // v4 DOM fingerprint: compact aria-labels + deduped class inventory so
+    // the rows/toggles section fits the log (previous verbose version was
+    // truncated by giant CSS class strings). Flat evaluate, plain loops only.
     const fingerprint = await page.evaluate(() => {
-      const out: string[] = [];
       const btns = document.querySelectorAll("header button");
-      for (let i = 0; i < btns.length && i < 30; i++) {
-        const b = btns[i] as HTMLElement;
-        const r = b.getBoundingClientRect();
-        out.push("header-btn aria=" + (b.getAttribute("aria-label") || "(none)") + " cls=" + (b.getAttribute("class") || "(none)") + " " + Math.round(r.width) + "x" + Math.round(r.height));
+      let header = "";
+      for (let i = 0; i < btns.length && i < 40; i++) {
+        if (i > 0) header += ",";
+        header += (btns[i] as HTMLElement).getAttribute("aria-label") || "(none)";
       }
       const nav = document.querySelector("#elementor-navigator");
-      out.push("navigator=" + (nav ? "open" : "closed") + " cls=" + (nav ? ((nav as HTMLElement).getAttribute("class") || "(none)") : "-"));
+      let detail = "closed";
       if (nav) {
-        const rows = nav.querySelectorAll("[class*='navigator__element']");
-        out.push("rows=" + rows.length);
-        for (let i = 0; i < rows.length && i < 12; i++) {
-          const h = rows[i] as HTMLElement;
+        const els = nav.querySelectorAll("[class*='navigator'], button, [role='treeitem'], [role='button']");
+        const counts: { [k: string]: number } = {};
+        for (let i = 0; i < els.length; i++) {
+          const h = els[i] as HTMLElement;
           const r = h.getBoundingClientRect();
-          out.push("row cls=" + (h.getAttribute("class") || "(none)") + " " + Math.round(r.width) + "x" + Math.round(r.height));
+          const vis = (r.width > 0 && r.height > 0) ? "v" : "h";
+          const aria = h.getAttribute("aria-label") || h.getAttribute("title") || "";
+          const key = (h.tagName || "?").toLowerCase() + "|" + (h.getAttribute("class") || "(none)") + "|" + (aria ? ("aria=" + aria) : "") + ":" + vis;
+          counts[key] = (counts[key] || 0) + 1;
         }
-        const toggles = nav.querySelectorAll("[class*='toggle']");
-        out.push("toggles=" + toggles.length);
-        for (let i = 0; i < toggles.length && i < 6; i++) {
-          out.push("toggle cls=" + ((toggles[i] as HTMLElement).getAttribute("class") || "(none)"));
-        }
+        const parts: string[] = [];
+        for (const k in counts) parts.push(counts[k] + "x " + k);
+        detail = "open n=" + els.length + " [" + parts.join(" ; ") + "]";
       }
-      return out.join(" | ");
+      return "header=[" + header + "] | navigator=" + detail;
     }).catch(() => "fingerprint-failed");
-    process.stdout.write(`[section-3-elementor-2:fingerprint:${stepKey}] ${String(fingerprint).slice(0, 2000)}\n`);
+    process.stdout.write(`[section-3-elementor-2:fingerprint:${stepKey}] ${String(fingerprint).slice(0, 3000)}\n`);
     if (stepKey === "expand-container" && (await panelOpen())) {
       // Expand the first section/Container row so its nested widgets are
       // visible in the figure. Click, then VERIFY widget children appeared;
