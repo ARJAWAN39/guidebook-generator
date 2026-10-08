@@ -245,6 +245,7 @@ export async function annotateEl11Step(page: Page, stepKey: string): Promise<El1
 export async function captureEl11Screenshot(page: Page, mask?: Locator[]): Promise<Buffer | null> {
   // Editor pages are heavy on cold load: generous timeouts, then a settled retry.
   const attempts = [15000, 10000, 8000];
+  let lastError = "";
   for (let i = 0; i < attempts.length; i++) {
     try {
       return await page.screenshot({
@@ -254,11 +255,15 @@ export async function captureEl11Screenshot(page: Page, mask?: Locator[]): Promi
         ...(mask && mask.length > 0 ? { mask, maskColor: "#64748b" } : {}),
         timeout: attempts[i],
       });
-    } catch {
-      await page.waitForTimeout(1000).catch(() => undefined);
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : String(err);
+      // Long drain before retry: screenshot IPC timeouts strike when the
+      // renderer is pegged (cold editor + software rasterizer). Give it 5s
+      // to unstick instead of burning the next attempt immediately.
+      await page.waitForTimeout(5000).catch(() => undefined);
     }
   }
-  process.stdout.write(`[section-3-elementor-11:capture] all capture attempts failed\n`);
+  process.stdout.write(`[section-3-elementor-11:capture] all capture attempts failed${lastError ? `: ${lastError.slice(0, 300)}` : ""}\n`);
   return null;
 }
 
