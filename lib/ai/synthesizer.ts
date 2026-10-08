@@ -5,13 +5,7 @@ import { detectWebsiteArchetype, ARCHETYPE_BLUEPRINTS } from "./archetypes";
 import type { SiteSystemUnderstanding } from "./system-understanding";
 import type { VisualReview } from "./visual-review";
 import type { GuideQualityReport } from "./quality-review";
-import { section2, renderControlRoomSection } from "../sections/section-2";
-import { renderWelcomeSection } from "../sections/section-1";
-import { findArrivalElementorExecutedStep, isArrivalElementor, isEntryMethodA, isEntryMethodB, renderArrivalElementor, renderEntryMethodA, renderEntryMethodB } from "../sections/section-3-entry";
-import { isEl1Step, renderEditorOverview } from "../sections/section-3-elementor-1";
-import { isEl10Step, renderWidgetsPanel } from "../sections/section-3-elementor-10";
-import { isEl2Step, renderNavigatorSection } from "../sections/section-3-elementor-2";
-import { isEl11Step, renderResponsiveSwitcher } from "../sections/section-3-elementor-11";
+import { GUIDE_SECTIONS, claimGuideSteps } from "../sections/guide";
 
 export interface ExecutedStep {
   step: PlanStep;
@@ -310,30 +304,6 @@ function selectGuideSteps(executedSteps: ExecutedStep[]): ExecutedStep[] {
   return [...selected.values()];
 }
 
-function identityHaystack(step: ExecutedStep): string {
-  return `${step.step.urlPath} ${step.currentUrl || ""} ${step.step.title} ${step.step.targetSelector || ""} ${(step.step.labels || []).join(" ")} ${(step.step.highlightSelectors || []).join(" ")}`;
-}
-
-function findGuideStep(
-  steps: ExecutedStep[],
-  usedStepIds: Set<string>,
-  pattern: RegExp,
-  exclude?: RegExp,
-  scope: "full" | "identity" = "full",
-): ExecutedStep | undefined {
-  return steps.find((step) => {
-    if (usedStepIds.has(step.step.id)) return false;
-    // Narrow scope: section titles and instructions routinely mention
-    // Elementor/login in passing, so exclusions (and the top-bar Elementor
-    // match) only consider step identity fields.
-    if (exclude && exclude.test(identityHaystack(step))) return false;
-    const haystack = scope === "identity"
-      ? identityHaystack(step)
-      : `${identityHaystack(step)} ${step.step.sectionTitle} ${step.pageTitle || ""} ${step.step.figureCaption || ""} ${step.step.instruction || ""} ${step.step.calloutNote || ""}`;
-    return pattern.test(haystack);
-  });
-}
-
 
 /**
  * Deterministic Markdown sanitizer & heading renumberer.
@@ -434,14 +404,6 @@ export function missingPhotoSimpleReason(rawReason?: string): string {
 }
 
 
-function findSectionExecutedLocal(
-  steps: ExecutedStep[],
-  usedIds: Set<string>,
-  match: (step: PlanStep) => boolean,
-): ExecutedStep | undefined {
-  return steps.find((s) => !usedIds.has(s.step.id) && match(s.step));
-}
-
 function synthesizeBeginnerGuidebook(
   _plan: AutomationPlan,
   executedSteps: ExecutedStep[],
@@ -449,81 +411,17 @@ function synthesizeBeginnerGuidebook(
   blueprint: typeof ARCHETYPE_BLUEPRINTS[keyof typeof ARCHETYPE_BLUEPRINTS],
   understanding?: SiteSystemUnderstanding,
 ): GuidebookOutput {
-  // Combined guide: section-1, section-2, section-3-entry, el1, el10, el2,
-  // el11 — in reading order. No appendix: unclaimed captures stay out.
+  // Combined guide: takes + renders loop over GUIDE_SECTIONS (same list
+  // the planner builds steps from), in reading order. No appendix:
+  // unclaimed captures stay out of the guide.
   const domain = new URL(context.siteUrl).hostname.replace(/^www\./i, "");
+  // Strip a trailing /wp-admin (scans store the admin URL as siteUrl) so
+  // section-2's `${cleanUrl}/wp-admin/` link never doubles the path.
   const cleanUrl = context.siteUrl.replace(/\/+$/, "").replace(/\/wp-admin$/, "");
   const guideSteps = selectGuideSteps(executedSteps);
   const usedStepIds = new Set<string>();
   const exampleFileStem = domain.replace(/[^a-z0-9]+/gi, "-").replace(/^-+|-+$/g, "").toLowerCase() || "website";
   const businessType = understanding?.businessType || blueprint.description || "WordPress website";
-
-  const assignedStepIds = new Set<string>();
-  const describeStep = (s: ExecutedStep): string =>
-    `${s.step.id} (${s.step.sectionTitle} #${s.step.stepNumber} ${s.step.title})`;
-  const takeStep = (pattern: RegExp, exclude?: RegExp, scope: "full" | "identity" = "full"): ExecutedStep | undefined => {
-    const step = findGuideStep(guideSteps, assignedStepIds, pattern, exclude, scope);
-    if (step) {
-      assignedStepIds.add(step.step.id);
-      return step;
-    }
-    process.stdout.write(`[synthesis] slot ${pattern} empty: no matching executed step\n`);
-    return undefined;
-  };
-  const takeSectionStep = (match: (step: PlanStep) => boolean, slot: string): ExecutedStep | undefined => {
-    const step = findSectionExecutedLocal(guideSteps, assignedStepIds, match);
-    if (step) {
-      assignedStepIds.add(step.step.id);
-      process.stdout.write(`[synthesis] section slot "${slot}" took ${describeStep(step)}\n`);
-      return step;
-    }
-    process.stdout.write(`[synthesis] section slot "${slot}" empty: no matching executed step\n`);
-    return undefined;
-  };
-  const claimAll = (match: (step: PlanStep) => boolean, slot: string): ExecutedStep[] => {
-    const claimed = guideSteps.filter((s) => {
-      if (assignedStepIds.has(s.step.id)) return false;
-      if (!match(s.step)) return false;
-      assignedStepIds.add(s.step.id);
-      return true;
-    });
-    if (claimed.length === 0) {
-      process.stdout.write(`[synthesis] section slot "${slot}" empty: no matching executed step\n`);
-    } else {
-      claimed.forEach((s) => process.stdout.write(`[synthesis] section slot "${slot}" took ${describeStep(s)}\n`));
-    }
-    return claimed;
-  };
-
-  const stepLogin = takeStep(/login|wp-login/i);
-  const stepDashboard = takeSectionStep((s) => section2.ownsPlanStep(s), "dashboard");
-  const stepFrontend = takeSectionStep(isEntryMethodA, "entry-method-a");
-  const isLiveButtonLocal = (s: PlanStep): boolean => {
-    if (isArrivalElementor(s)) return true;
-    const h = `${s.title} ${(s.labels || []).join(" ")} ${s.targetSelector || ""}`;
-    return /wp-admin-bar-elementor|elementor_edit|edit with elementor.*(action shortcut|link)|live public website.*elementor.*shortcut/i.test(h);
-  };
-  const isPagesRowLocal = (s: PlanStep): boolean => {
-    if (isEntryMethodB(s)) return true;
-    return /all pages|pages directory/i.test(s.title) && /edit\.php\?post_type=page/.test(s.urlPath);
-  };
-  const stepLiveButton = takeSectionStep(isLiveButtonLocal, "live-button");
-  const stepEntryMethodB = takeSectionStep(isPagesRowLocal, "entry-method-b");
-  const el1Claimed = claimAll(isEl1Step, "el1");
-  const el10Claimed = guideSteps.filter((s) => {
-    if (assignedStepIds.has(s.step.id)) return false;
-    if (!isEl10Step(s.step)) return false;
-    if (s.step.id !== "el10-search" && s.step.id !== "el10-grid") return false;
-    assignedStepIds.add(s.step.id);
-    return true;
-  });
-  if (el10Claimed.length === 0) {
-    process.stdout.write(`[synthesis] section slot "el10" empty: no matching executed step\n`);
-  } else {
-    el10Claimed.forEach((s) => process.stdout.write(`[synthesis] section slot "el10" took ${describeStep(s)}\n`));
-  }
-  const el2Claimed = claimAll(isEl2Step, "el2");
-  const el11Claimed = claimAll(isEl11Step, "el11");
 
   let figureIndex = 1;
   const MISSING_SCREENSHOT_NOTE =
@@ -549,7 +447,7 @@ function synthesizeBeginnerGuidebook(
         if (specific) return specific;
       } else if (step) {
         process.stdout.write(
-          `[synthesis] figure skipped (already rendered): ${describeStep(step)}\n`,
+          `[synthesis] figure skipped (already rendered): ${step.step.id} (${step.step.sectionTitle} #${step.step.stepNumber} ${step.step.title})\n`,
         );
       }
       return "";
@@ -564,15 +462,16 @@ function synthesizeBeginnerGuidebook(
     return out;
   };
 
-  const beginnerSections = [
-    { title: "1. Welcome, Purpose & The 'DO NOT TOUCH' Red List Matrix", stepsCount: 1 },
-    { title: "2. System Access & WordPress Control Room", stepsCount: (stepLogin ? 1 : 0) + (stepDashboard ? 1 : 0) },
-    { title: "3. Elementor Entry Methods", stepsCount: (stepFrontend ? 1 : 0) + (stepLiveButton ? 1 : 0) + (stepEntryMethodB ? 1 : 0) },
-    { title: "4. Elementor Editor Overview", stepsCount: el1Claimed.filter((s) => s.screenshotUrl || s.fullPageScreenshotUrl).length },
-    { title: "5. Widget Panel (Left Sidebar)", stepsCount: el10Claimed.filter((s) => s.screenshotUrl || s.fullPageScreenshotUrl).length },
-    { title: "6. Navigator Panel", stepsCount: el2Claimed.filter((s) => s.screenshotUrl || s.fullPageScreenshotUrl).length },
-    { title: "7. Responsive Mode Switcher", stepsCount: el11Claimed.filter((s) => s.screenshotUrl || s.fullPageScreenshotUrl).length },
-  ];
+  const { taken, find } = claimGuideSteps(guideSteps);
+
+  const beginnerSections = GUIDE_SECTIONS.map((entry) => {
+    if (entry.fixedStepsCount !== undefined) return { title: entry.sectionTitle, stepsCount: entry.fixedStepsCount };
+    const steps = Object.values(taken[entry.id] ?? {}).flat();
+    return {
+      title: entry.sectionTitle,
+      stepsCount: steps.filter((s) => s.screenshotUrl || s.fullPageScreenshotUrl).length,
+    };
+  });
 
   let md = `# WEBSITE HANDBOOK\n`;
   md += `### Client Operations & Content Management Manual for ${domain}\n`;
@@ -582,76 +481,21 @@ function synthesizeBeginnerGuidebook(
   md += `---\n\n`;
 
   md += `## Table of Contents\n\n`;
-  md += `- [1. Welcome, Purpose & The "DO NOT TOUCH" Red List Matrix](#1-welcome)\n`;
-  md += `- [2. System Access & WordPress Control Room](#2-access)\n`;
-  md += `- [3.1 Entry Method A: From the Live Website](#3-elementor-entry)\n`;
-  md += `- [3.2 Live Edit Button](#3-live-button)\n`;
-  md += `- [3.3 Entry Method B: From WordPress Backend](#3-entry-method-b)\n`;
-  md += `- [4. Elementor Editor Overview](#4-elementor-editor-overview)\n`;
-  md += `- [5. Widget Panel (Left Sidebar)](#5-widget-panel-left-sidebar)\n`;
-  md += `- [6. Navigator Panel](#6-navigator-panel)\n`;
-  md += `- [7. Responsive Mode Switcher](#7-responsive-mode-switcher)\n`;
+  md += GUIDE_SECTIONS.map((entry) => entry.tocLine).join("\n");
   md += `\n---\n\n`;
 
-  // 1. Welcome & Safety — section-1 (text only, no screenshots).
-  md += renderWelcomeSection({ domain, businessType, exampleFileStem });
-
-  // 2. System Access — section-2.
-  md += renderControlRoomSection({ cleanUrl, stepLogin, stepDashboard, renderScreenshot });
-
-  // 3. Entry methods — section-3-entry (single source of truth).
-  md += renderEntryMethodA({
+  const renderCtx = {
     domain,
-    stepEntryMethodA: stepFrontend,
+    cleanUrl,
+    businessType,
+    exampleFileStem,
     renderScreenshot,
     missingNote: MISSING_SCREENSHOT_NOTE,
-  });
-  const found = findArrivalElementorExecutedStep(guideSteps, assignedStepIds);
-  if (found) assignedStepIds.add(found.step.id);
-  md += renderArrivalElementor({
-    stepArrivalElementor: found || stepLiveButton,
-    renderScreenshot,
-    missingNote: MISSING_SCREENSHOT_NOTE,
-  });
-  md += renderEntryMethodB({
-    stepEntryMethodB,
-    renderScreenshot,
-    missingNote: MISSING_SCREENSHOT_NOTE,
-  });
+  };
+  for (const entry of GUIDE_SECTIONS) {
+    md += entry.render(renderCtx, taken[entry.id] ?? {}, find);
+  }
 
-  // 4. Editor overview — section-3-elementor-1.
-  md += renderEditorOverview({
-    domain,
-    steps: el1Claimed,
-    renderScreenshot,
-    missingNote: MISSING_SCREENSHOT_NOTE,
-  });
-
-  // 5. Widget panel — section-3-elementor-10.
-  md += renderWidgetsPanel({
-    domain,
-    steps: el10Claimed,
-    renderScreenshot,
-    missingNote: MISSING_SCREENSHOT_NOTE,
-  });
-
-  // 6. Navigator panel — section-3-elementor-2.
-  md += renderNavigatorSection({
-    domain,
-    steps: el2Claimed,
-    renderScreenshot,
-    missingNote: MISSING_SCREENSHOT_NOTE,
-  });
-
-  // 7. Responsive switcher — section-3-elementor-11.
-  md += renderResponsiveSwitcher({
-    domain,
-    steps: el11Claimed,
-    renderScreenshot,
-    missingNote: MISSING_SCREENSHOT_NOTE,
-  });
-
-  // No appendix: unclaimed captures stay out of the guide.
   const summary = `Client operations guidebook for ${domain}: welcome, control room, entry, editor, panel, navigator, responsive.`;
 
   return {

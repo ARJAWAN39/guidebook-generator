@@ -18,6 +18,7 @@ import { buildEl8Steps } from "../sections/section-3-elementor-8";
 import { buildEl9Steps } from "../sections/section-3-elementor-9";
 import { buildEl10Steps } from "../sections/section-3-elementor-10";
 import { buildEl11Steps } from "../sections/section-3-elementor-11";
+import { planGuideSteps } from "../sections/guide";
 export { pinDashboardHighlights };
 
 export interface PlanStep {
@@ -1066,40 +1067,14 @@ export function generateDeterministicPlan(
   }
 
   if (guidebookSectionScope() === "guide") {
-    // Full combined guide: plan steps from the same section modules the
-    // synthesizer renders (section-1 needs no steps; 2, 3-entry, el1,
-    // el10 search+grid, el2, el11). Renumbered so figures stay continuous.
+    // Full combined guide: steps come from GUIDE_SECTIONS (same list the
+    // synthesizer renders), so plan and guide can never drift apart.
     const editorUrl = context.elementorUrl || undefined;
-    const pointAtEditor = (steps: PlanStep[]): void => {
-      for (const st of steps) {
+    const steps = planGuideSteps(context, (part) => {
+      for (const st of part) {
         if (/^el\d+-/.test(st.id) && editorUrl) st.urlPath = editorUrl;
       }
-    };
-    let idx = 1;
-    const steps: PlanStep[] = [];
-    const take = (built: { steps: PlanStep[]; nextIndex: number }): void => {
-      for (const st of built.steps) {
-        st.stepNumber = idx;
-        st.figureCaption = st.figureCaption.replace(/^Figure\s+\d+/, `Figure ${idx}`);
-        idx++;
-        steps.push(st);
-      }
-    };
-    take(section2.buildSteps(context, idx));
-    take(section3.buildSteps(context, idx));
-    const el1 = buildEl1Steps(idx);
-    pointAtEditor(el1.steps);
-    take(el1);
-    const el10 = buildEl10Steps(idx);
-    pointAtEditor(el10.steps);
-    el10.steps = el10.steps.filter((st) => st.id === "el10-search" || st.id === "el10-grid");
-    take(el10);
-    const el2 = buildEl2Steps(idx);
-    pointAtEditor(el2.steps);
-    take(el2);
-    const el11 = buildEl11Steps(idx);
-    pointAtEditor(el11.steps);
-    take(el11);
+    });
     return {
       prompt,
       guideTitle: `${context.siteTitle || "WordPress"} Website User Guide`,
