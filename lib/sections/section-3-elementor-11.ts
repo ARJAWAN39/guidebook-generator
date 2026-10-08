@@ -68,7 +68,7 @@ function el11Step(
 export const buildEl11Steps = (startIndex: number): { steps: PlanStep[]; nextIndex: number } => {
   let i = startIndex;
   const steps = [
-    el11Step("devices", i++, "Top Bar — Responsive Preview Icons", "Look at the Desktop, Tablet, and Mobile icons [Responsive Icons] in the top bar. They preview the page at each width.",
+    el11Step("devices", i++, "Top Bar — Responsive Preview Icons", "Look at the three device icons [Responsive Icons] in the top bar. Desktop shows the full site. Click Tablet to preview about 768px wide, then Mobile to preview about 375px — most visitors browse on phones, so always check Mobile for broken lines and off-center buttons. Fixes made while in Mobile view do not disturb the desktop layout. Press Update to save.",
       "screenshot", undefined, [
         "header button[aria-label='Desktop']",
         "header button[aria-label*='Tablet Portrait' i]",
@@ -142,11 +142,13 @@ export async function annotateEl11Step(page: Page, stepKey: string): Promise<El1
       const vw = window.innerWidth;
       const vh = window.innerHeight;
       const drawn: string[] = [];
-      const drawnRects: Array<{ left: number; top: number; right: number; bottom: number }> = [];
+      // One group box only: collect the first visible match per icon, then
+      // box their union — three side-by-side boxes stab arrows into each
+      // other and render as tangled lines.
+      const hits: Array<{ left: number; top: number; right: number; bottom: number; s: number }> = [];
       for (let s = 0; s < selectors.length; s++) {
         const els = document.querySelectorAll(selectors[s]);
-        let el: HTMLElement | null = null;
-        for (let e = 0; e < els.length && !el; e++) {
+        for (let e = 0; e < els.length; e++) {
           const h = els[e] as HTMLElement;
           const style = window.getComputedStyle(h);
           if (style.display === "none" || style.visibility === "hidden" || style.opacity === "0") continue;
@@ -154,20 +156,28 @@ export async function annotateEl11Step(page: Page, stepKey: string): Promise<El1
           if (r.width === 0 || r.height === 0) continue;
           const want = texts[s];
           if (want && (h.innerText || "").indexOf(want) === -1) continue;
-          // Skip broad fallbacks when a precise box is already drawn inside
-          // them (e.g. panel wrapper after the Heading tile).
-          let coversDrawn = false;
-          for (let d = 0; d < drawnRects.length && !coversDrawn; d++) {
-            const dr = drawnRects[d];
-            const dx = (dr.left + dr.right) / 2;
-            const dy = (dr.top + dr.bottom) / 2;
-            if (dx >= r.left && dx <= r.right && dy >= r.top && dy <= r.bottom) coversDrawn = true;
-          }
-          if (coversDrawn) continue;
-          el = h;
+          hits.push({ left: r.left, top: r.top, right: r.right, bottom: r.bottom, s });
+          break;
         }
-        if (!el) continue;
-        const r = el.getBoundingClientRect();
+      }
+      if (hits.length === 0) {
+        return { count: 0, labels: drawn };
+      }
+      let ux1 = hits[0].left;
+      let uy1 = hits[0].top;
+      let ux2 = hits[0].right;
+      let uy2 = hits[0].bottom;
+      for (let i = 1; i < hits.length; i++) {
+        if (hits[i].left < ux1) ux1 = hits[i].left;
+        if (hits[i].top < uy1) uy1 = hits[i].top;
+        if (hits[i].right > ux2) ux2 = hits[i].right;
+        if (hits[i].bottom > uy2) uy2 = hits[i].bottom;
+      }
+      for (let i = 0; i < hits.length; i++) {
+        drawn.push(labels[Math.min(hits[i].s, labels.length - 1)]);
+      }
+      {
+        const r = { left: ux1, top: uy1, width: ux2 - ux1, height: uy2 - uy1, right: ux2, bottom: uy2 };
         const box = document.createElement("div");
         box.className = "guidebook-annotation-box";
         box.setAttribute(
@@ -222,10 +232,8 @@ export async function annotateEl11Step(page: Page, stepKey: string): Promise<El1
           }
           if (arrow) document.body.insertAdjacentHTML("beforeend", arrow);
         }
-        drawn.push(labels[Math.min(s, labels.length - 1)]);
-        drawnRects.push({ left: r.left, top: r.top, right: r.right, bottom: r.bottom });
       }
-      return { count: drawn.length, labels: drawn };
+      return { count: 1, labels: drawn };
     },
     { selectors: target.selectors, texts: target.texts, labels: target.labels },
   );
