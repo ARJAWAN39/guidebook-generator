@@ -546,6 +546,16 @@ export function renderEditorOverview(args: El1RenderArgs): string {
 }
 
 export const el1Section: SectionModule = {
+  guideTitle: "4. Elementor Editor Overview",
+  tocLine: `- [4. Elementor Editor Overview](#4-elementor-editor-overview)`,
+  takes: [{ key: "steps", slot: "el1", match: (s) => isEl1Step(s.step), many: true }],
+  renderGuide: (ctx, taken) =>
+    renderEditorOverview({
+      domain: ctx.domain,
+      steps: taken.steps,
+      renderScreenshot: ctx.renderScreenshot,
+      missingNote: ctx.missingNote,
+    }),
   id: "section-3-elementor-1",
   title: "Elementor Editor Overview",
   buildSteps(_ctx: SiteDiscoveryContext, startIndex: number) {

@@ -353,7 +353,18 @@ export function renderWidgetsPanel(args: El10RenderArgs): string {
 }
 
 export const el10Section: SectionModule = {
-  id: "section-3-elementor-10",
+  guideTitle: "5. Widget Panel (Left Sidebar)",
+  tocLine: `- [5. Widget Panel (Left Sidebar)](#5-widget-panel-left-sidebar)`,
+  planFilter: (steps) => steps.filter((st) => st.id === "el10-search" || st.id === "el10-grid"),
+  takes: [{ key: "steps", slot: "el10", match: (s) => isEl10Step(s.step), many: true }],
+  renderGuide: (ctx, taken) =>
+    renderWidgetsPanel({
+      domain: ctx.domain,
+      steps: taken.steps,
+      renderScreenshot: ctx.renderScreenshot,
+      missingNote: ctx.missingNote,
+    }),
+  id: "section-3-elementor-10", 
   title: "Widget Panel",
   buildSteps(_ctx: SiteDiscoveryContext, startIndex: number) {
     const { steps } = buildEl10Steps(startIndex);

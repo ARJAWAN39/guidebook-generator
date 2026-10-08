@@ -26,6 +26,11 @@ export function elementorTasksExtra(): boolean {
  *
  * Nothing outside the module may regex-match these steps for another section,
  * so labels and descriptions can never fall into the wrong screenshot section.
+ *
+ * Guide fields (takes/renderGuide/tocLine/guideTitle/planFilter) let the
+ * combined guidebook call the file with zero per-section code elsewhere: to
+ * show a section, list its module in GUIDE_SECTIONS (lib/sections/guide.ts)
+ * and plan, takes, render, and TOC follow it.
  */
 export interface SectionModule {
   /** Stable id used in progress checkpoints, e.g. "dashboard". */
@@ -47,4 +52,49 @@ export interface SectionModule {
     steps: ExecutedStep[],
     usedIds: Set<string>,
   ): ExecutedStep | undefined;
+  /** Guidebook section title, e.g. "2. System Access & WordPress Control Room". */
+  guideTitle?: string;
+  /** Table-of-contents line(s) for the combined guide. */
+  tocLine?: string;
+  /** Fixed steps count (e.g. text-only sections); defaults to shots count. */
+  fixedStepsCount?: number;
+  /** Keep only these planned steps when building the combined plan. */
+  planFilter?: (steps: PlanStep[]) => PlanStep[];
+  /** Ordered figure takes; each take claims matching executed steps. */
+  takes?: GuideTakeSpec[];
+  /** Render this section into the combined guidebook. */
+  renderGuide?: (
+    ctx: GuideRenderContext,
+    taken: Record<string, ExecutedStep[]>,
+    find: (match: (step: ExecutedStep) => boolean) => ExecutedStep | undefined,
+  ) => string;
+}
+
+/** Screenshot renderer shared by every section render. */
+export type GuideScreenshotRenderer = (
+  step?: ExecutedStep,
+  captionTitle?: string,
+  figureLabel?: string,
+) => string;
+
+/** Render context every section render receives. */
+export interface GuideRenderContext {
+  domain: string;
+  cleanUrl: string;
+  businessType: string;
+  exampleFileStem: string;
+  renderScreenshot: GuideScreenshotRenderer;
+  missingNote: string;
+}
+
+/** One ordered figure take within a section. */
+export interface GuideTakeSpec {
+  /** Key under which taken steps are stored for the section's render. */
+  key: string;
+  /** Log label for the take. */
+  slot: string;
+  /** Matcher over executed steps (claimed in take order). */
+  match: (step: ExecutedStep) => boolean;
+  /** When true, claim every match instead of the first. */
+  many?: boolean;
 }

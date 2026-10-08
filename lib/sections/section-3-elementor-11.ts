@@ -298,6 +298,16 @@ export function renderResponsiveSwitcher(args: El11RenderArgs): string {
 export const el11Section: SectionModule = {
   id: "section-3-elementor-11",
   title: "Responsive Switcher",
+  guideTitle: "7. Responsive Mode Switcher",
+  tocLine: `- [7. Responsive Mode Switcher](#7-responsive-mode-switcher)`,
+  takes: [{ key: "steps", slot: "el11", match: (s) => isEl11Step(s.step), many: true }],
+  renderGuide: (ctx, taken) =>
+    renderResponsiveSwitcher({
+      domain: ctx.domain,
+      steps: taken.steps,
+      renderScreenshot: ctx.renderScreenshot,
+      missingNote: ctx.missingNote,
+    }),
   buildSteps(_ctx: SiteDiscoveryContext, startIndex: number) {
     const { steps } = buildEl11Steps(startIndex);
     return { steps, nextIndex: startIndex + steps.length };

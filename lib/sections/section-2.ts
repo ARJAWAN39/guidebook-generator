@@ -108,6 +108,19 @@ export const section2: SectionModule = {
   findExecutedStep(steps: ExecutedStep[], usedIds: Set<string>): ExecutedStep | undefined {
     return steps.find((s) => !usedIds.has(s.step.id) && isDashboardIdentity(s.step));
   },
+  guideTitle: "2. System Access & WordPress Control Room",
+  tocLine: `- [2. System Access & WordPress Control Room](#2-access)`,
+  takes: [
+    { key: "login", slot: "login", match: (s) => isLoginStep(s.step) },
+    { key: "dashboard", slot: "dashboard", match: (s) => section2.ownsPlanStep(s.step) },
+  ],
+  renderGuide: (ctx, taken) =>
+    renderControlRoomSection({
+      cleanUrl: ctx.cleanUrl,
+      stepLogin: taken.login[0],
+      stepDashboard: taken.dashboard[0],
+      renderScreenshot: ctx.renderScreenshot,
+    }),
 };
 
 export function findLoginExecutedStep(

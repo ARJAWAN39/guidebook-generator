@@ -26,12 +26,12 @@ describe("GUIDE_SECTIONS single source of truth", () => {
   it("lists the 7 section files in reading order", () => {
     expect(GUIDE_SECTIONS.map((e) => e.id)).toEqual([
       "welcome",
-      "control-room",
-      "entry",
-      "editor",
-      "panel",
-      "navigator",
-      "responsive",
+      "section-2",
+      "section-3",
+      "section-3-elementor-1",
+      "section-3-elementor-10",
+      "section-3-elementor-2",
+      "section-3-elementor-11",
     ]);
   });
 
@@ -48,7 +48,7 @@ describe("GUIDE_SECTIONS single source of truth", () => {
     // Every take key matches at least one planned step.
     const { taken } = claimGuideSteps(executed);
     for (const entry of GUIDE_SECTIONS) {
-      for (const take of entry.takes) {
+      for (const take of entry.takes ?? []) {
         expect(
           taken[entry.id][take.key].length,
           `${entry.id}.${take.key} matches no planned step`,

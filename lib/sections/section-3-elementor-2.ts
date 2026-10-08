@@ -460,6 +460,16 @@ export function renderNavigatorSection(args: El2RenderArgs): string {
 export const el2Section: SectionModule = {
   id: "section-3-elementor-2",
   title: "Structure Navigator",
+  guideTitle: "6. Navigator Panel",
+  tocLine: `- [6. Navigator Panel](#6-navigator-panel)`,
+  takes: [{ key: "steps", slot: "el2", match: (s) => isEl2Step(s.step), many: true }],
+  renderGuide: (ctx, taken) =>
+    renderNavigatorSection({
+      domain: ctx.domain,
+      steps: taken.steps,
+      renderScreenshot: ctx.renderScreenshot,
+      missingNote: ctx.missingNote,
+    }),
   buildSteps(_ctx: SiteDiscoveryContext, startIndex: number) {
     const { steps } = buildEl2Steps(startIndex);
     return { steps, nextIndex: startIndex + steps.length };

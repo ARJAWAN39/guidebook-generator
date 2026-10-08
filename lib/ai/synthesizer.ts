@@ -464,11 +464,11 @@ function synthesizeBeginnerGuidebook(
 
   const { taken, find } = claimGuideSteps(guideSteps);
 
-  const beginnerSections = GUIDE_SECTIONS.map((entry) => {
-    if (entry.fixedStepsCount !== undefined) return { title: entry.sectionTitle, stepsCount: entry.fixedStepsCount };
+  const beginnerSections = GUIDE_SECTIONS.filter((entry) => entry.renderGuide).map((entry) => {
+    if (entry.fixedStepsCount !== undefined) return { title: entry.guideTitle ?? entry.title, stepsCount: entry.fixedStepsCount };
     const steps = Object.values(taken[entry.id] ?? {}).flat();
     return {
-      title: entry.sectionTitle,
+      title: entry.guideTitle ?? entry.title,
       stepsCount: steps.filter((s) => s.screenshotUrl || s.fullPageScreenshotUrl).length,
     };
   });
@@ -481,7 +481,9 @@ function synthesizeBeginnerGuidebook(
   md += `---\n\n`;
 
   md += `## Table of Contents\n\n`;
-  md += GUIDE_SECTIONS.map((entry) => entry.tocLine).join("\n");
+  md += GUIDE_SECTIONS.filter((entry) => entry.renderGuide && entry.tocLine)
+    .map((entry) => entry.tocLine as string)
+    .join("\n");
   md += `\n---\n\n`;
 
   const renderCtx = {
@@ -493,7 +495,8 @@ function synthesizeBeginnerGuidebook(
     missingNote: MISSING_SCREENSHOT_NOTE,
   };
   for (const entry of GUIDE_SECTIONS) {
-    md += entry.render(renderCtx, taken[entry.id] ?? {}, find);
+    if (!entry.renderGuide) continue;
+    md += entry.renderGuide(renderCtx, taken[entry.id] ?? {}, find);
   }
 
   const summary = `Client operations guidebook for ${domain}: welcome, control room, entry, editor, panel, navigator, responsive.`;

@@ -4,6 +4,8 @@
  * golden rules, glossary. The synthesizer calls renderWelcomeSection first,
  * then section-2, so Section 1 flows continuously into Section 2.
  */
+import type { SectionModule } from "./types";
+
 export interface WelcomeRenderArgs {
   domain: string;
   businessType: string;
@@ -60,3 +62,27 @@ export function renderWelcomeSection(args: WelcomeRenderArgs): string {
 
   return md;
 }
+
+export const section1: SectionModule = {
+  id: "welcome",
+  title: "Welcome & Safety",
+  guideTitle: "1. Welcome, Purpose & The 'DO NOT TOUCH' Red List Matrix",
+  tocLine: `- [1. Welcome, Purpose & The "DO NOT TOUCH" Red List Matrix](#1-welcome)`,
+  fixedStepsCount: 1,
+  buildSteps(_ctx, startIndex) {
+    return { steps: [], nextIndex: startIndex };
+  },
+  ownsPlanStep(_step) {
+    return false;
+  },
+  findExecutedStep(_steps, _usedIds) {
+    return undefined;
+  },
+  takes: [],
+  renderGuide: (ctx) =>
+    renderWelcomeSection({
+      domain: ctx.domain,
+      businessType: ctx.businessType,
+      exampleFileStem: ctx.exampleFileStem,
+    }),
+};

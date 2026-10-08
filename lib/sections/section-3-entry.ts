@@ -70,6 +70,25 @@ export function isArrivalElementor(step: PlanStep): boolean {
   return /edit with elementor button/i.test(h);
 }
 
+/**
+ * Live-button fallback: the section-3 button step plus planner topbar
+ * variants ("Action Shortcut") carrying the same logged-in toolbar shot.
+ */
+export function isLiveButtonStep(step: PlanStep): boolean {
+  if (isArrivalElementor(step)) return true;
+  const h = `${step.title} ${(step.labels || []).join(" ")} ${step.targetSelector || ""}`;
+  return /wp-admin-bar-elementor|elementor_edit|edit with elementor.*(action shortcut|link)|live public website.*elementor.*shortcut/i.test(h);
+}
+
+/**
+ * Pages-row fallback: the section-3 row link plus the generic All Pages
+ * directory step used by broader plan scopes.
+ */
+export function isPagesRowStep(step: PlanStep): boolean {
+  if (isEntryMethodB(step)) return true;
+  return /all pages|pages directory/i.test(step.title) && /edit\.php\?post_type=page/.test(step.urlPath);
+}
+
 export function buildArrivalElementorStep(stepIndex: number, siteUrl: string): PlanStep {  return {
     id: "section-arrival-elementor",
     stepNumber: stepIndex,
@@ -626,6 +645,37 @@ export async function captureEntryMethodBScreenshot(page: Page, mask?: Locator[]
 export const section3: SectionModule = {
   id: "section-3",
   title: "Elementor Visual Builder Entry",
+  guideTitle: "3. Elementor Entry Methods",
+  tocLine: [
+    `- [3.1 Entry Method A: From the Live Website](#3-elementor-entry)`,
+    `- [3.2 Live Edit Button](#3-live-button)`,
+    `- [3.3 Entry Method B: From WordPress Backend](#3-entry-method-b)`,
+  ].join("\n"),
+  takes: [
+    { key: "frontend", slot: "entry-method-a", match: (s) => isEntryMethodA(s.step) },
+    { key: "live", slot: "live-button", match: (s) => isLiveButtonStep(s.step) },
+    { key: "backend", slot: "entry-method-b", match: (s) => isPagesRowStep(s.step) },
+  ],
+  renderGuide: (ctx, taken, find) => {
+    let md = renderEntryMethodA({
+      domain: ctx.domain,
+      stepEntryMethodA: taken.frontend[0],
+      renderScreenshot: ctx.renderScreenshot,
+      missingNote: ctx.missingNote,
+    });
+    const found = find((s) => isArrivalElementor(s.step)) || taken.live[0];
+    md += renderArrivalElementor({
+      stepArrivalElementor: found,
+      renderScreenshot: ctx.renderScreenshot,
+      missingNote: ctx.missingNote,
+    });
+    md += renderEntryMethodB({
+      stepEntryMethodB: taken.backend[0],
+      renderScreenshot: ctx.renderScreenshot,
+      missingNote: ctx.missingNote,
+    });
+    return md;
+  },
   buildSteps(ctx: SiteDiscoveryContext, startIndex: number) {
     const visit = buildVisitSiteStep(startIndex, "3. Elementor Visual Builder");
     const arrival = buildArrivalElementorStep(startIndex + 1, ctx.siteUrl);
