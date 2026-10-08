@@ -65,7 +65,7 @@ export interface SiteDiscoveryContext {
   elementorUrl?: string;
 }
 
-export type GuidebookSectionScope = "welcome" | "section2" | "section3" | "elementor1" | "elementor-widgets" | "elementor-responsive" | "elementor-tasks" | "entry" | "all";
+export type GuidebookSectionScope = "welcome" | "section2" | "section3" | "elementor1" | "elementor-widgets" | "elementor-responsive" | "elementor-tasks" | "entry" | "guide" | "all";
 
 /**
  * Section-by-section build mode:
@@ -88,6 +88,7 @@ export function guidebookSectionScope(): GuidebookSectionScope {
   if (v === "elementor-responsive") return "elementor-responsive";
   if (v === "elementor-tasks") return "elementor-tasks";
   if (v === "entry") return "entry";
+  if (v === "guide") return "guide";
   return v === "welcome" ? "welcome" : "all";
 }
 
@@ -1058,6 +1059,56 @@ export function generateDeterministicPlan(
         {
           title: "2. System Access & WordPress Control Room",
           description: "Secure login procedures and dashboard access.",
+          steps,
+        },
+      ],
+    };
+  }
+
+  if (guidebookSectionScope() === "guide") {
+    // Full combined guide: plan steps from the same section modules the
+    // synthesizer renders (section-1 needs no steps; 2, 3-entry, el1,
+    // el10 search+grid, el2, el11). Renumbered so figures stay continuous.
+    const editorUrl = context.elementorUrl || undefined;
+    const pointAtEditor = (steps: PlanStep[]): void => {
+      for (const st of steps) {
+        if (/^el\d+-/.test(st.id) && editorUrl) st.urlPath = editorUrl;
+      }
+    };
+    let idx = 1;
+    const steps: PlanStep[] = [];
+    const take = (built: { steps: PlanStep[]; nextIndex: number }): void => {
+      for (const st of built.steps) {
+        st.stepNumber = idx;
+        st.figureCaption = st.figureCaption.replace(/^Figure\s+\d+/, `Figure ${idx}`);
+        idx++;
+        steps.push(st);
+      }
+    };
+    take(section2.buildSteps(context, idx));
+    take(section3.buildSteps(context, idx));
+    const el1 = buildEl1Steps(idx);
+    pointAtEditor(el1.steps);
+    take(el1);
+    const el10 = buildEl10Steps(idx);
+    pointAtEditor(el10.steps);
+    el10.steps = el10.steps.filter((st) => st.id === "el10-search" || st.id === "el10-grid");
+    take(el10);
+    const el2 = buildEl2Steps(idx);
+    pointAtEditor(el2.steps);
+    take(el2);
+    const el11 = buildEl11Steps(idx);
+    pointAtEditor(el11.steps);
+    take(el11);
+    return {
+      prompt,
+      guideTitle: `${context.siteTitle || "WordPress"} Website User Guide`,
+      summary: "Combined guide: welcome, control room, entry, editor, panel, navigator, responsive.",
+      targetAudience: "Client content managers",
+      sections: [
+        {
+          title: "Website Operations Handbook",
+          description: "Section-by-section visual guide, one file per workflow.",
           steps,
         },
       ],

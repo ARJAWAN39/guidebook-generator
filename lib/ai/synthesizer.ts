@@ -5,6 +5,12 @@ import { detectWebsiteArchetype, ARCHETYPE_BLUEPRINTS } from "./archetypes";
 import type { SiteSystemUnderstanding } from "./system-understanding";
 import type { VisualReview } from "./visual-review";
 import type { GuideQualityReport } from "./quality-review";
+import { section2, renderControlRoomSection } from "../sections/section-2";
+import { renderWelcomeSection } from "../sections/section-1";
+import { findArrivalElementorExecutedStep, isArrivalElementor, isEntryMethodA, isEntryMethodB, renderArrivalElementor, renderEntryMethodA, renderEntryMethodB } from "../sections/section-3-entry";
+import { isEl1Step, renderEditorOverview } from "../sections/section-3-elementor-1";
+import { isEl10Step, renderWidgetsPanel } from "../sections/section-3-elementor-10";
+import { isEl2Step, renderNavigatorSection } from "../sections/section-3-elementor-2";
 import { isEl11Step, renderResponsiveSwitcher } from "../sections/section-3-elementor-11";
 
 export interface ExecutedStep {
@@ -428,6 +434,14 @@ export function missingPhotoSimpleReason(rawReason?: string): string {
 }
 
 
+function findSectionExecutedLocal(
+  steps: ExecutedStep[],
+  usedIds: Set<string>,
+  match: (step: PlanStep) => boolean,
+): ExecutedStep | undefined {
+  return steps.find((s) => !usedIds.has(s.step.id) && match(s.step));
+}
+
 function synthesizeBeginnerGuidebook(
   _plan: AutomationPlan,
   executedSteps: ExecutedStep[],
@@ -435,29 +449,81 @@ function synthesizeBeginnerGuidebook(
   blueprint: typeof ARCHETYPE_BLUEPRINTS[keyof typeof ARCHETYPE_BLUEPRINTS],
   understanding?: SiteSystemUnderstanding,
 ): GuidebookOutput {
-  // Section-3-elementor-11 only: responsive switcher (desktop, tablet,
-  // mobile). No other section file calls.
-  void understanding;
+  // Combined guide: section-1, section-2, section-3-entry, el1, el10, el2,
+  // el11 — in reading order. No appendix: unclaimed captures stay out.
   const domain = new URL(context.siteUrl).hostname.replace(/^www\./i, "");
+  const cleanUrl = context.siteUrl.replace(/\/+$/, "").replace(/\/wp-admin$/, "");
   const guideSteps = selectGuideSteps(executedSteps);
   const usedStepIds = new Set<string>();
+  const exampleFileStem = domain.replace(/[^a-z0-9]+/gi, "-").replace(/^-+|-+$/g, "").toLowerCase() || "website";
+  const businessType = understanding?.businessType || blueprint.description || "WordPress website";
 
   const assignedStepIds = new Set<string>();
   const describeStep = (s: ExecutedStep): string =>
     `${s.step.id} (${s.step.sectionTitle} #${s.step.stepNumber} ${s.step.title})`;
-  // One step = one figure: claim every owned step up front so nothing
-  // renderable is left behind.
-  const el11Claimed = guideSteps.filter((s) => {
+  const takeStep = (pattern: RegExp, exclude?: RegExp, scope: "full" | "identity" = "full"): ExecutedStep | undefined => {
+    const step = findGuideStep(guideSteps, assignedStepIds, pattern, exclude, scope);
+    if (step) {
+      assignedStepIds.add(step.step.id);
+      return step;
+    }
+    process.stdout.write(`[synthesis] slot ${pattern} empty: no matching executed step\n`);
+    return undefined;
+  };
+  const takeSectionStep = (match: (step: PlanStep) => boolean, slot: string): ExecutedStep | undefined => {
+    const step = findSectionExecutedLocal(guideSteps, assignedStepIds, match);
+    if (step) {
+      assignedStepIds.add(step.step.id);
+      process.stdout.write(`[synthesis] section slot "${slot}" took ${describeStep(step)}\n`);
+      return step;
+    }
+    process.stdout.write(`[synthesis] section slot "${slot}" empty: no matching executed step\n`);
+    return undefined;
+  };
+  const claimAll = (match: (step: PlanStep) => boolean, slot: string): ExecutedStep[] => {
+    const claimed = guideSteps.filter((s) => {
+      if (assignedStepIds.has(s.step.id)) return false;
+      if (!match(s.step)) return false;
+      assignedStepIds.add(s.step.id);
+      return true;
+    });
+    if (claimed.length === 0) {
+      process.stdout.write(`[synthesis] section slot "${slot}" empty: no matching executed step\n`);
+    } else {
+      claimed.forEach((s) => process.stdout.write(`[synthesis] section slot "${slot}" took ${describeStep(s)}\n`));
+    }
+    return claimed;
+  };
+
+  const stepLogin = takeStep(/login|wp-login/i);
+  const stepDashboard = takeSectionStep((s) => section2.ownsPlanStep(s), "dashboard");
+  const stepFrontend = takeSectionStep(isEntryMethodA, "entry-method-a");
+  const isLiveButtonLocal = (s: PlanStep): boolean => {
+    if (isArrivalElementor(s)) return true;
+    const h = `${s.title} ${(s.labels || []).join(" ")} ${s.targetSelector || ""}`;
+    return /wp-admin-bar-elementor|elementor_edit|edit with elementor.*(action shortcut|link)|live public website.*elementor.*shortcut/i.test(h);
+  };
+  const isPagesRowLocal = (s: PlanStep): boolean => {
+    if (isEntryMethodB(s)) return true;
+    return /all pages|pages directory/i.test(s.title) && /edit\.php\?post_type=page/.test(s.urlPath);
+  };
+  const stepLiveButton = takeSectionStep(isLiveButtonLocal, "live-button");
+  const stepEntryMethodB = takeSectionStep(isPagesRowLocal, "entry-method-b");
+  const el1Claimed = claimAll(isEl1Step, "el1");
+  const el10Claimed = guideSteps.filter((s) => {
     if (assignedStepIds.has(s.step.id)) return false;
-    if (!isEl11Step(s.step)) return false;
+    if (!isEl10Step(s.step)) return false;
+    if (s.step.id !== "el10-search" && s.step.id !== "el10-grid") return false;
     assignedStepIds.add(s.step.id);
     return true;
   });
-  if (el11Claimed.length === 0) {
-    process.stdout.write(`[synthesis] section slot "el11" empty: no matching executed step\n`);
+  if (el10Claimed.length === 0) {
+    process.stdout.write(`[synthesis] section slot "el10" empty: no matching executed step\n`);
   } else {
-    el11Claimed.forEach((s) => process.stdout.write(`[synthesis] section slot "el11" took ${describeStep(s)}\n`));
+    el10Claimed.forEach((s) => process.stdout.write(`[synthesis] section slot "el10" took ${describeStep(s)}\n`));
   }
+  const el2Claimed = claimAll(isEl2Step, "el2");
+  const el11Claimed = claimAll(isEl11Step, "el11");
 
   let figureIndex = 1;
   const MISSING_SCREENSHOT_NOTE =
@@ -499,6 +565,12 @@ function synthesizeBeginnerGuidebook(
   };
 
   const beginnerSections = [
+    { title: "1. Welcome, Purpose & The 'DO NOT TOUCH' Red List Matrix", stepsCount: 1 },
+    { title: "2. System Access & WordPress Control Room", stepsCount: (stepLogin ? 1 : 0) + (stepDashboard ? 1 : 0) },
+    { title: "3. Elementor Entry Methods", stepsCount: (stepFrontend ? 1 : 0) + (stepLiveButton ? 1 : 0) + (stepEntryMethodB ? 1 : 0) },
+    { title: "4. Elementor Editor Overview", stepsCount: el1Claimed.filter((s) => s.screenshotUrl || s.fullPageScreenshotUrl).length },
+    { title: "5. Widget Panel (Left Sidebar)", stepsCount: el10Claimed.filter((s) => s.screenshotUrl || s.fullPageScreenshotUrl).length },
+    { title: "6. Navigator Panel", stepsCount: el2Claimed.filter((s) => s.screenshotUrl || s.fullPageScreenshotUrl).length },
     { title: "7. Responsive Mode Switcher", stepsCount: el11Claimed.filter((s) => s.screenshotUrl || s.fullPageScreenshotUrl).length },
   ];
 
@@ -510,10 +582,68 @@ function synthesizeBeginnerGuidebook(
   md += `---\n\n`;
 
   md += `## Table of Contents\n\n`;
+  md += `- [1. Welcome, Purpose & The "DO NOT TOUCH" Red List Matrix](#1-welcome)\n`;
+  md += `- [2. System Access & WordPress Control Room](#2-access)\n`;
+  md += `- [3.1 Entry Method A: From the Live Website](#3-elementor-entry)\n`;
+  md += `- [3.2 Live Edit Button](#3-live-button)\n`;
+  md += `- [3.3 Entry Method B: From WordPress Backend](#3-entry-method-b)\n`;
+  md += `- [4. Elementor Editor Overview](#4-elementor-editor-overview)\n`;
+  md += `- [5. Widget Panel (Left Sidebar)](#5-widget-panel-left-sidebar)\n`;
+  md += `- [6. Navigator Panel](#6-navigator-panel)\n`;
   md += `- [7. Responsive Mode Switcher](#7-responsive-mode-switcher)\n`;
   md += `\n---\n\n`;
 
-  // Responsive switcher only — section-3-elementor-11.ts is the single file called.
+  // 1. Welcome & Safety — section-1 (text only, no screenshots).
+  md += renderWelcomeSection({ domain, businessType, exampleFileStem });
+
+  // 2. System Access — section-2.
+  md += renderControlRoomSection({ cleanUrl, stepLogin, stepDashboard, renderScreenshot });
+
+  // 3. Entry methods — section-3-entry (single source of truth).
+  md += renderEntryMethodA({
+    domain,
+    stepEntryMethodA: stepFrontend,
+    renderScreenshot,
+    missingNote: MISSING_SCREENSHOT_NOTE,
+  });
+  const found = findArrivalElementorExecutedStep(guideSteps, assignedStepIds);
+  if (found) assignedStepIds.add(found.step.id);
+  md += renderArrivalElementor({
+    stepArrivalElementor: found || stepLiveButton,
+    renderScreenshot,
+    missingNote: MISSING_SCREENSHOT_NOTE,
+  });
+  md += renderEntryMethodB({
+    stepEntryMethodB,
+    renderScreenshot,
+    missingNote: MISSING_SCREENSHOT_NOTE,
+  });
+
+  // 4. Editor overview — section-3-elementor-1.
+  md += renderEditorOverview({
+    domain,
+    steps: el1Claimed,
+    renderScreenshot,
+    missingNote: MISSING_SCREENSHOT_NOTE,
+  });
+
+  // 5. Widget panel — section-3-elementor-10.
+  md += renderWidgetsPanel({
+    domain,
+    steps: el10Claimed,
+    renderScreenshot,
+    missingNote: MISSING_SCREENSHOT_NOTE,
+  });
+
+  // 6. Navigator panel — section-3-elementor-2.
+  md += renderNavigatorSection({
+    domain,
+    steps: el2Claimed,
+    renderScreenshot,
+    missingNote: MISSING_SCREENSHOT_NOTE,
+  });
+
+  // 7. Responsive switcher — section-3-elementor-11.
   md += renderResponsiveSwitcher({
     domain,
     steps: el11Claimed,
@@ -521,16 +651,15 @@ function synthesizeBeginnerGuidebook(
     missingNote: MISSING_SCREENSHOT_NOTE,
   });
 
-  // No appendix: captures belonging to not-called section files stay out
-  // of the guide until their section file is wired back in.
-  const summary = `Client operations guidebook for ${domain}: responsive switcher only (desktop, tablet, mobile).`;
+  // No appendix: unclaimed captures stay out of the guide.
+  const summary = `Client operations guidebook for ${domain}: welcome, control room, entry, editor, panel, navigator, responsive.`;
 
   return {
     title: `Website Operations Handbook for ${domain}`,
     summary,
     markdown: sanitizeGuidebookMarkdown(md),
     stepsCount: guideSteps.length,
-    readTimeMinutes: Math.max(5, Math.ceil(md.split(/\s+/).length / 200)),
+    readTimeMinutes: Math.max(15, Math.ceil(md.split(/\s+/).length / 200)),
     archetype: blueprint.archetype,
     sections: beginnerSections,
   };

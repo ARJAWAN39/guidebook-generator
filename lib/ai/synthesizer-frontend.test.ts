@@ -39,8 +39,8 @@ function sectionRange(markdown: string, from: string, to: string): string {
   return markdown.slice(start, end);
 }
 
-describe("Responsive only (section-3-elementor-11.ts)", () => {
-  const el11Context: SiteDiscoveryContext = {
+describe("Combined guide (all 7 section files)", () => {
+  const guideContext: SiteDiscoveryContext = {
     siteUrl: "https://example.test",
     adminUrl: "https://example.test/wp-admin/",
     siteTitle: "Example Site",
@@ -49,11 +49,11 @@ describe("Responsive only (section-3-elementor-11.ts)", () => {
     postTypes: [],
   };
 
-  function el11Executed(): { plan: ReturnType<typeof generateDeterministicPlan>; executed: ExecutedStep[] } {
+  function guideExecuted(): { plan: ReturnType<typeof generateDeterministicPlan>; executed: ExecutedStep[] } {
     const prev = process.env.GUIDEBOOK_SECTION_SCOPE;
-    process.env.GUIDEBOOK_SECTION_SCOPE = "elementor-responsive";
+    process.env.GUIDEBOOK_SECTION_SCOPE = "guide";
     try {
-      const plan = generateDeterministicPlan("Elementor guide", el11Context);
+      const plan = generateDeterministicPlan("Elementor guide", guideContext);
       const steps = plan.sections.flatMap((s) => s.steps);
       const executed: ExecutedStep[] = steps.map((st, i) => ({
         step: st,
@@ -81,22 +81,24 @@ describe("Responsive only (section-3-elementor-11.ts)", () => {
     }
   }
 
-  it("embeds the responsive switcher figure with evidence", () => {
-    const { plan, executed } = el11Executed();
-    const guidebook = synthesizeWithTemplate(plan, executed, el11Context);
+  it("embeds every section figure with evidence and nothing missing", () => {
+    const { plan, executed } = guideExecuted();
+    const guidebook = synthesizeWithTemplate(plan, executed, guideContext);
 
-    expect(guidebook.markdown).toContain("## 7. Responsive Mode Switcher");
-    expect(guidebook.markdown).toContain("![Figure");
-    expect(guidebook.markdown).not.toContain("## 6. Navigator Panel");
+    expect(guidebook.markdown).toContain("DO NOT TOUCH");
+    expect(guidebook.markdown).toContain("Figure 1 —");
+    expect(guidebook.markdown).toContain("Figure 3.1 —");
+    expect(guidebook.markdown).toContain("Figure 4.1 —");
+    expect(guidebook.markdown).toContain("Figure 5.1 —");
+    expect(guidebook.markdown).toContain("Figure 6.1 —");
+    expect(guidebook.markdown).toContain("Figure 7.1 —");
     expect(guidebook.markdown).not.toContain("## Appendix");
     expect(guidebook.markdown).not.toContain("Screenshot missing");
-    expect(guidebook.markdown).toContain("### 7.1");
-    expect(guidebook.markdown).toContain("Figure 7.1 —");
   });
 
-  it("shows simple-English missing notes when switcher evidence failed", () => {
+  it("shows simple-English missing notes when evidence failed", () => {
     const plan = withScope("elementor-responsive", () =>
-      generateDeterministicPlan("Elementor guide", el11Context));
+      generateDeterministicPlan("Elementor guide", guideContext));
     const steps = plan.sections.flatMap((s) => s.steps);
     const failed: ExecutedStep[] = steps.map((st) => ({
       step: st,
@@ -108,7 +110,7 @@ describe("Responsive only (section-3-elementor-11.ts)", () => {
       evidence: { buttons: [], headings: [], tableRows: [], tabs: [] },
     }));
 
-    const guidebook = synthesizeWithTemplate(plan, failed, el11Context);
+    const guidebook = synthesizeWithTemplate(plan, failed, guideContext);
 
     expect(guidebook.markdown).toContain("Screenshot missing");
     expect(guidebook.markdown).toContain("The page took too long to load, so the photo could not be taken.");
@@ -117,7 +119,7 @@ describe("Responsive only (section-3-elementor-11.ts)", () => {
 
   it("accepts fullPageScreenshotUrl when the viewport screenshot is absent", () => {
     const plan = withScope("elementor-responsive", () =>
-      generateDeterministicPlan("Elementor guide", el11Context));
+      generateDeterministicPlan("Elementor guide", guideContext));
     const steps = plan.sections.flatMap((s) => s.steps);
     const devices = steps.find((st) => st.id === "el11-devices");
     expect(devices).toBeDefined();
@@ -129,31 +131,30 @@ describe("Responsive only (section-3-elementor-11.ts)", () => {
       currentUrl: `https://example.test/wp-admin/${devices!.urlPath}`,
     }];
 
-    const guidebook = synthesizeWithTemplate(plan, executed, el11Context);
+    const guidebook = synthesizeWithTemplate(plan, executed, guideContext);
 
     expect(guidebook.markdown).toContain("![Figure");
     expect(guidebook.markdown).toContain(`devices-full.png`);
   });
 
-  it("drops non-el11 captures instead of appendix-dumping them", () => {
-    const { plan } = el11Executed();
+  it("drops off-plan captures instead of appendix-dumping them", () => {
+    const { plan } = guideExecuted();
     const planSteps = plan.sections.flatMap((s) => s.steps);
     const extraSteps: ExecutedStep["step"][] = [
       {
-        id: "el2-open-structure",
+        id: "step-extra-media",
         stepNumber: 901,
-        sectionTitle: "6. Navigator Panel",
-        title: "Open the Structure Panel",
-        instruction: "Click the Structure icon.",
-        urlPath: "post.php?post=24&action=elementor",
-        action: "click" as const,
-        targetSelector: "header button[aria-label='Structure']",
-        highlightSelectors: ["header button[aria-label='Structure']"],
-        labels: ["Structure Panel"],
-        figureCaption: "Figure — Open Structure",
+        sectionTitle: "Media",
+        title: "Media Library Grid",
+        instruction: "Open the media library.",
+        urlPath: "upload.php",
+        action: "navigate" as const,
+        highlightSelectors: ["#the-list"],
+        labels: ["Media Grid"],
+        figureCaption: "Figure — Media",
       },
     ];
-    const { executed } = el11Executed();
+    const { executed } = guideExecuted();
     const all: ExecutedStep[] = [
       ...executed,
       ...extraSteps.map((st, i) => ({
@@ -165,16 +166,16 @@ describe("Responsive only (section-3-elementor-11.ts)", () => {
       })),
     ];
 
-    const guidebook = synthesizeWithTemplate(plan, all, el11Context);
+    const guidebook = synthesizeWithTemplate(plan, all, guideContext);
 
     expect(guidebook.markdown).not.toContain("## Appendix");
     expect(guidebook.markdown).not.toContain("extra-0.png");
-    expect(guidebook.markdown).not.toContain("Open the Structure Panel");
+    expect(guidebook.markdown).not.toContain("Media Library Grid");
     expect(guidebook.markdown).toContain("## 7. Responsive Mode Switcher");
   });
 });
 
-describe("Devices figure", () => {
+describe("Single figure pinning", () => {
   it("shows the devices figure for the el11-devices step, never a reused capture", () => {
     const prev = process.env.GUIDEBOOK_SECTION_SCOPE;
     process.env.GUIDEBOOK_SECTION_SCOPE = "elementor-responsive";
