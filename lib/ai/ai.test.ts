@@ -54,13 +54,11 @@ describe("AI Action Planner & Synthesizer", () => {
     expect(guidebook.markdown).toContain("CONFIDENTIAL");
     expect(guidebook.markdown).toContain("Table of Contents");
     expect(guidebook.markdown).toContain("Shinjiru Technology Sdn. Bhd.");
-    // Combined guide: all 7 sections render; check the entry figures.
-    expect(guidebook.markdown).toContain("### 3.1 Entry Method A");
-    expect(guidebook.markdown).toContain("Figure 3.1 —");
-    expect(guidebook.markdown).toContain("## 4. Elementor Editor Overview");
-    expect(guidebook.markdown).toContain("## 7. Responsive Mode Switcher");
+    // Welcome-only guide: text only, no figures.
     expect(guidebook.markdown).toContain("DO NOT TOUCH");
-    expect(guidebook.markdown).toContain("## 2. System Access");
+    expect(guidebook.markdown).not.toContain("### 3.1 Entry Method A");
+    expect(guidebook.markdown).not.toContain("Figure 3.1 —");
+    expect(guidebook.markdown).not.toContain("## 2. System Access");
     expect(guidebook.stepsCount).toBe(mockExecuted.length);
   });
 

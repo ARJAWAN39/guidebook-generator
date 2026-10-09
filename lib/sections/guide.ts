@@ -17,12 +17,6 @@ import { el11Section } from "./section-3-elementor-11";
  */
 export const GUIDE_SECTIONS: SectionModule[] = [
   section1,
-  section2,
-  section3,
-  el1Section,
-  el10Section,
-  el2Section,
-  el11Section,
 ];
 
 export type { GuideTakeSpec, GuideRenderContext, GuideScreenshotRenderer } from "./types";
