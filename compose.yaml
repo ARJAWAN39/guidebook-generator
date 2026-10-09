@@ -4,6 +4,10 @@ services:
     command: npm start
     shm_size: '2gb'
     env_file: .env
+    volumes:
+      # Docker control socket: lets the signed-in dashboard restart the
+      # worker container via /api/admin/worker (restart-only use).
+      - /var/run/docker.sock:/var/run/docker.sock
     environment:
       DATABASE_URL: postgres://guidebook:guidebook@postgres:5432/guidebook
       DATABASE_SSL: "false"

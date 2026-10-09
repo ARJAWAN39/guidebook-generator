@@ -98,6 +98,8 @@ export default function Home() {
   const [authError, setAuthError] = useState<string | null>(null);
   const [userScans, setUserScans] = useState<UserScanItem[]>([]);
   const [showScansDrawer, setShowScansDrawer] = useState(false);
+  const [workerMsg, setWorkerMsg] = useState<string | null>(null);
+  const [workerBusy, setWorkerBusy] = useState(false);
 
   const fetchAuthStatus = useCallback(async () => {
     try {
@@ -210,6 +212,37 @@ export default function Home() {
       void fetchUserScans();
     } catch {
       // non-fatal
+    }
+  };
+
+  const handleWorkerRestart = async (force: boolean) => {
+    setWorkerBusy(true);
+    setWorkerMsg(null);
+    try {
+      const res = await fetch("/api/admin/worker", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ force }),
+      });
+      const payload = (await res.json().catch(() => ({}))) as { error?: string; running?: number };
+      if (res.status === 409 && !force) {
+        const scans = payload.running || 0;
+        if (window.confirm(`Warning: ${scans} scan(s) still running and will be interrupted. Restart the worker anyway?`)) {
+          await handleWorkerRestart(true);
+          return;
+        }
+        setWorkerMsg("Restart cancelled — scan still running.");
+        return;
+      }
+      if (!res.ok) {
+        setWorkerMsg(payload.error || "Worker restart failed.");
+        return;
+      }
+      setWorkerMsg("Worker restarting — back in about 30 seconds.");
+    } catch {
+      setWorkerMsg("Worker restart request failed (network).");
+    } finally {
+      setWorkerBusy(false);
     }
   };
 
@@ -354,6 +387,24 @@ export default function Home() {
           )}
 
           {authUser && (
+            <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+            <button
+              type="button"
+              onClick={() => void handleWorkerRestart(false)}
+              disabled={workerBusy}
+              title="Restart the scan worker (picks up new code). Interrupts running scans only with confirm."
+              style={{
+                background: "transparent",
+                border: "1px solid rgba(255, 255, 255, 0.15)",
+                color: "var(--text-muted)",
+                padding: "4px 10px",
+                borderRadius: "6px",
+                fontSize: "0.8rem",
+                cursor: workerBusy ? "wait" : "pointer",
+              }}
+            >
+              {workerBusy ? "Restarting…" : "🔄 Restart Worker"}
+            </button>
             <button
               type="button"
               onClick={handleLogout}
@@ -369,6 +420,10 @@ export default function Home() {
             >
               Sign Out
             </button>
+            {workerMsg && (
+              <span style={{ fontSize: "0.8rem", color: "#fbbf24" }}>{workerMsg}</span>
+            )}
+            </div>
           )}
         </div>
 

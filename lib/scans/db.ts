@@ -171,6 +171,13 @@ export async function isCancellationRequested(scanId: string): Promise<boolean> 
   return Boolean(result.rows[0]?.cancel_requested);
 }
 
+/** Number of currently running scans (used to guard worker restarts). */
+export async function countRunningScans(): Promise<number> {
+  await ensureSchema();
+  const result = await getPool().query("SELECT COUNT(*)::int AS count FROM scans WHERE status = 'running'");
+  return result.rows[0]?.count || 0;
+}
+
 export interface ScreenRecord {
   id: string;
   scanId: string;
