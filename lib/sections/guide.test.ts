@@ -24,7 +24,7 @@ function withGuideScope<T>(fn: () => T): T {
 
 describe("GUIDE_SECTIONS single source of truth", () => {
   it("lists the called section files in reading order", () => {
-    expect(GUIDE_SECTIONS.map((e) => e.id)).toEqual(["welcome"]);
+    expect(GUIDE_SECTIONS.map((e) => e.id)).toEqual(["welcome", "section-3-elementor-3"]);
   });
 
   it("plans exactly the steps its own takes claim (plan and guide cannot drift)", () => {
@@ -49,7 +49,7 @@ describe("GUIDE_SECTIONS single source of truth", () => {
     }
   });
 
-  it("renders the welcome guide end to end with zero missing notes", async () => {
+  it("renders welcome plus el3 end to end with zero missing notes", async () => {
     const plan = withGuideScope(() => generateDeterministicPlan("test", CTX));
     const steps = plan.sections.flatMap((s) => s.steps);
     const executed = steps.map((st) => ({
@@ -61,9 +61,12 @@ describe("GUIDE_SECTIONS single source of truth", () => {
       evidence: { buttons: [], headings: [], tableRows: [], tabs: [] as string[] },
     }));
     const book = await synthesizeGuidebook(plan, executed, CTX);
-    expect(book.sections).toHaveLength(1);
+    expect(book.sections).toHaveLength(2);
     expect(book.markdown).toContain("DO NOT TOUCH");
+    expect(book.markdown).toContain("## 8. Edit Text Inline");
+    expect(book.markdown).toContain("Figure 8.1 —");
+    expect(book.markdown).toContain("Figure 8.3 —");
     expect(book.markdown).not.toContain("Screenshot missing");
-    expect(book.markdown).not.toContain("![Figure");
+    expect(book.markdown).not.toContain("## Appendix");
   });
 });

@@ -39,8 +39,8 @@ function sectionRange(markdown: string, from: string, to: string): string {
   return markdown.slice(start, end);
 }
 
-describe("Welcome-only guide (single entry list)", () => {
-  it("renders welcome text with no figures and nothing missing", () => {
+describe("Welcome plus el3 guide (two entry list)", () => {
+  it("renders welcome plus el3 missing notes with no el3 evidence", () => {
     const plan = generateDeterministicPlan("Elementor guide", context);
     const planSteps = plan.sections.flatMap((s) => s.steps);
     const executed = executedFor(planSteps);
@@ -48,11 +48,11 @@ describe("Welcome-only guide (single entry list)", () => {
     const guidebook = synthesizeWithTemplate(plan, executed, context);
 
     expect(guidebook.markdown).toContain("DO NOT TOUCH");
-    expect(guidebook.markdown).toContain("## 1. Welcome");
+    expect(guidebook.markdown).toContain("## 8. Edit Text Inline");
+    expect(guidebook.markdown).toContain("Screenshot missing");
     expect(guidebook.markdown).not.toContain("![Figure");
-    expect(guidebook.markdown).not.toContain("Screenshot missing");
     expect(guidebook.markdown).not.toContain("## Appendix");
-    expect(guidebook.sections).toHaveLength(1);
+    expect(guidebook.sections).toHaveLength(2);
   });
 
   it("drops everything silently with no takes to claim it", () => {
@@ -71,7 +71,8 @@ describe("Welcome-only guide (single entry list)", () => {
     const guidebook = synthesizeWithTemplate(plan, failed, context);
 
     expect(guidebook.markdown).toContain("DO NOT TOUCH");
-    expect(guidebook.markdown).not.toContain("Screenshot missing");
+    expect(guidebook.markdown).toContain("## 8. Edit Text Inline");
+    expect(guidebook.markdown).toContain("Screenshot missing");
     expect(guidebook.markdown).not.toContain("screenshot_excluded");
   });
 
@@ -89,6 +90,8 @@ describe("Welcome-only guide (single entry list)", () => {
 
     const guidebook = synthesizeWithTemplate(plan, executed, context);
 
+    expect(guidebook.markdown).toContain("## 8. Edit Text Inline");
+    expect(guidebook.markdown).toContain("Screenshot missing");
     expect(guidebook.markdown).not.toContain("![Figure");
     expect(guidebook.markdown).not.toContain(`step-1-full.png`);
   });
@@ -127,11 +130,12 @@ describe("Welcome-only guide (single entry list)", () => {
     expect(guidebook.markdown).not.toContain("extra-0.png");
     expect(guidebook.markdown).not.toContain("Media Library Grid");
     expect(guidebook.markdown).toContain("DO NOT TOUCH");
+    expect(guidebook.markdown).toContain("## 8. Edit Text Inline");
   });
 });
 
 describe("Unclaimed evidence stays out", () => {
-  it("el11 evidence with no takes renders welcome only", () => {
+  it("el11 evidence with no takes renders welcome plus el3 notes", () => {
     const prev = process.env.GUIDEBOOK_SECTION_SCOPE;
     process.env.GUIDEBOOK_SECTION_SCOPE = "elementor-responsive";
     try {
@@ -158,6 +162,8 @@ describe("Unclaimed evidence stays out", () => {
       const guidebook = synthesizeWithTemplate(plan, executed, elCtx);
 
       expect(guidebook.markdown).toContain("DO NOT TOUCH");
+      expect(guidebook.markdown).toContain("## 8. Edit Text Inline");
+      expect(guidebook.markdown).toContain("Screenshot missing");
       expect(guidebook.markdown).not.toContain("### 7.1");
       expect(guidebook.markdown).not.toContain("![Figure");
       expect(guidebook.markdown).not.toContain(`el11-0.png`);

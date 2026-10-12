@@ -263,7 +263,7 @@ export function renderInlineTextSection(args: El3RenderArgs): string {
     const label = step?.step.labels?.join(" + ") || keys[i];
     md += `### 8.${i + 1} ${label}\n`;
     md += `${step?.step.instruction || ""}\n\n`;
-    md += renderScreenshot(step, step?.step.title || label, `6.${i + 1}`) || missingNote;
+    md += renderScreenshot(step, step?.step.title || label, `8.${i + 1}`) || missingNote;
   }
   return md;
 }
@@ -271,6 +271,16 @@ export function renderInlineTextSection(args: El3RenderArgs): string {
 export const el3Section: SectionModule = {
   id: "section-3-elementor-3",
   title: "Edit Text Inline",
+  guideTitle: "8. Edit Text Inline",
+  tocLine: `- [8. Edit Text Inline](#8-edit-text-inline)`,
+  takes: [{ key: "steps", slot: "el3", match: (s) => isEl3Step(s.step), many: true }],
+  renderGuide: (ctx, taken) =>
+    renderInlineTextSection({
+      domain: ctx.domain,
+      steps: taken.steps,
+      renderScreenshot: ctx.renderScreenshot,
+      missingNote: ctx.missingNote,
+    }),
   buildSteps(_ctx: SiteDiscoveryContext, startIndex: number) {
     const { steps } = buildEl3Steps(startIndex);
     return { steps, nextIndex: startIndex + steps.length };

@@ -7,6 +7,7 @@ import { section3 } from "./section-3-entry";
 import { el1Section } from "./section-3-elementor-1";
 import { el10Section } from "./section-3-elementor-10";
 import { el2Section } from "./section-3-elementor-2";
+import { el3Section } from "./section-3-elementor-3";
 import { el11Section } from "./section-3-elementor-11";
 
 /**
@@ -17,6 +18,7 @@ import { el11Section } from "./section-3-elementor-11";
  */
 export const GUIDE_SECTIONS: SectionModule[] = [
   section1,
+  el3Section,
 ];
 
 export type { GuideTakeSpec, GuideRenderContext, GuideScreenshotRenderer } from "./types";
