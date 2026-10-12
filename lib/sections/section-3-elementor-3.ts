@@ -101,6 +101,24 @@ async function frameBox(
   return { left: box.left + off.left, top: box.top + off.top, width: box.width, height: box.height };
 }
 
+/** Update/Publish control in the top bar (main document, no iframe offset). */
+async function publishBox(
+  page: Page,
+): Promise<{ left: number; top: number; width: number; height: number } | null> {
+  const sels = [
+    "header button:has-text('Publish')",
+    "header button:has-text('Update')",
+    "#elementor-panel-saver-button-publish",
+  ];
+  for (const sel of sels) {
+    const r = await page.locator(sel).first().boundingBox().catch(() => null);
+    if (r && r.width > 10 && r.height > 10) {
+      return { left: r.x, top: r.y, width: r.width, height: r.height };
+    }
+  }
+  return null;
+}
+
 export async function waitForEl3Stable(page: Page): Promise<void> {
   try {
     await page.waitForFunction(
@@ -113,6 +131,9 @@ export async function waitForEl3Stable(page: Page): Promise<void> {
   }
 }
 
+/** Original headline text per page, so demo typing is reverted exactly. */
+const typedOriginalByPage = new WeakMap<object, string>();
+
 /** Type new headline wording, then undo it so the demo leaves no trace. */
 export async function prepareEl3Step(page: Page, stepKey: string): Promise<void> {
   await waitForEl3Stable(page);
@@ -123,23 +144,53 @@ export async function prepareEl3Step(page: Page, stepKey: string): Promise<void>
       await frame.locator("h1, h2, .elementor-heading-title").first().click({ timeout: 5000 }).catch(() => undefined);
       await page.waitForTimeout(400);
     } else if (stepKey === "edit-text") {
-      await frame.locator("h1, h2, .elementor-heading-title").first().click({ timeout: 5000 }).catch(() => undefined);
+      const heading = frame.locator("h1, h2, .elementor-heading-title").first();
+      await heading.click({ timeout: 5000 }).catch(() => undefined);
       await page.waitForTimeout(300);
-      await frame.locator("h1, h2, .elementor-heading-title").first().fill("Guidebook Demo Headline").catch(() => undefined);
+      const before = await heading.innerText().catch(() => "");
+      await heading.fill("Guidebook Demo Headline").catch(() => undefined);
       await page.waitForTimeout(400);
+      let after = await heading.innerText().catch(() => "");
+      if (after.trim() === before.trim()) {
+        // fill() fails on non-editable nodes: focus + select-all + type fallback.
+        await heading.click({ timeout: 5000 }).catch(() => undefined);
+        await page.keyboard.press("ControlOrMeta+a").catch(() => undefined);
+        await page.keyboard.type("Guidebook Demo Headline", { delay: 20 }).catch(() => undefined);
+        await page.waitForTimeout(400);
+        after = await heading.innerText().catch(() => after);
+      }
+      if (after.trim() !== before.trim()) {
+        typedOriginalByPage.set(page, before);
+        process.stdout.write(`[section-3-elementor-3:prepare:edit-text] headline changed ("${before.slice(0, 60)}" → "${after.slice(0, 60)}")\n`);
+      } else {
+        process.stdout.write(`[section-3-elementor-3:prepare:edit-text] typing had no effect, headline still "${before.slice(0, 60)}"\n`);
+      }
     }
   } catch {
     // Non-fatal.
   }
 }
 
-/** Undo demo typing, then reload to guarantee a pristine document. */
+/** Revert demo typing exactly, then deselect without touching history. */
 export async function restoreEl3Step(page: Page, stepKey: string): Promise<void> {
   try {
-    if (stepKey === "edit-text" || stepKey === "confirm-change") {
-      await page.keyboard.press("Control+z").catch(() => undefined);
-      await page.waitForTimeout(300);
+    void stepKey;
+    const original = typedOriginalByPage.get(page);
+    if (original !== undefined) {
+      typedOriginalByPage.delete(page);
+      const frame = await editorFrame(page);
+      if (frame) {
+        const heading = frame.locator("h1, h2, .elementor-heading-title").first();
+        await heading.click({ timeout: 5000 }).catch(() => undefined);
+        await page.keyboard.press("ControlOrMeta+a").catch(() => undefined);
+        await page.keyboard.type(original, { delay: 10 }).catch(() => undefined);
+        await page.waitForTimeout(300);
+        const restored = await heading.innerText().catch(() => "");
+        process.stdout.write(`[section-3-elementor-3:restore:${stepKey}] reverted demo typing (${restored.trim() === original.trim() ? "clean" : "UNVERIFIED"}) \n`);
+      }
     }
+    await page.keyboard.press("Escape").catch(() => undefined);
+    await page.waitForTimeout(200);
   } catch {
     // Non-fatal.
   }
@@ -158,7 +209,13 @@ export async function annotateEl3Step(page: Page, stepKey: string): Promise<El3A
   };
   const label = labels[stepKey];
   if (!label) throw new Error(`section-3-elementor-3: unknown step "${stepKey}"`);
-  const box = await frameBox(page, "h1, h2, .elementor-heading-title");
+  // Confirming means publishing: box the Update/Publish control (main
+  // document) instead of the heading, so this figure can never duplicate
+  // the select/edit shots even when typing had no effect.
+  let box = stepKey === "confirm-change"
+    ? await publishBox(page).catch(() => null)
+    : null;
+  if (!box) box = await frameBox(page, "h1, h2, .elementor-heading-title");
   if (!box) return { count: 0, labels: [] };
   const full = { left: box.left, top: box.top, width: box.width, height: box.height, right: box.left + box.width, bottom: box.top + box.height };
   await page.evaluate(

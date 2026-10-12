@@ -686,6 +686,41 @@ describe("section registry", () => {
     );
   });
 
+  it("el3 edit-text verifies typing and restore reverts it exactly", async () => {
+    const { prepareEl3Step, restoreEl3Step } = await import("./section-3-elementor-3");
+    let text = "Old Headline";
+    const typed: string[] = [];
+    const heading = {
+      click: async () => undefined,
+      fill: async (v: string) => {
+        text = v;
+      },
+      innerText: async () => text,
+    };
+    const frame = { locator: () => ({ first: () => heading }) };
+    const fakePage = {
+      waitForTimeout: async () => undefined,
+      waitForFunction: async () => undefined,
+      keyboard: {
+        press: async () => undefined,
+        type: async (v: string) => {
+          typed.push(v);
+          text = v;
+        },
+      },
+      evaluate: async () => null,
+      $: async () => ({ contentFrame: async () => frame }),
+      locator: () => {
+        throw new Error("unused");
+      },
+    } as unknown as Page;
+    await prepareEl3Step(fakePage, "edit-text");
+    expect(text).toBe("Guidebook Demo Headline");
+    await restoreEl3Step(fakePage, "edit-text");
+    expect(text).toBe("Old Headline");
+    expect(typed).toContain("Old Headline");
+  });
+
   it("section restores never swallow errors silently", () => {
     for (const file of ["section-3-elementor-10.ts", "section-3-elementor-2.ts"]) {
       const src = readFileSync(new URL(`./${file}`, import.meta.url), "utf-8");
