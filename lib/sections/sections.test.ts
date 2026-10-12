@@ -697,7 +697,10 @@ describe("section registry", () => {
       },
       innerText: async () => text,
     };
-    const frame = { locator: () => ({ first: () => heading }) };
+    const frame = {
+      locator: () => ({ first: () => heading, nth: () => heading }),
+      evaluate: async () => null,
+    };
     const fakePage = {
       waitForTimeout: async () => undefined,
       waitForFunction: async () => undefined,

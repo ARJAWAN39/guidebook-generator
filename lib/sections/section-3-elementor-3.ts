@@ -1,4 +1,4 @@
-import type { Locator, Page } from "playwright";
+import type { Frame, Locator, Page } from "playwright";
 import type { PlanStep, SiteDiscoveryContext } from "../ai/planner";
 import type { ExecutedStep } from "../ai/synthesizer";
 import type { SectionModule } from "./types";
@@ -69,7 +69,39 @@ async function editorFrame(page: Page) {
   return el.contentFrame().catch(() => null);
 }
 
-async function frameBox(
+/**
+ * Pick the hero headline by on-screen size, not DOM order: the hero is
+ * almost always the largest text, while first-in-DOM varies per site (a
+ * hidden header node on one site, the hero on another). Returns the match
+ * index for nth-locators plus a text snippet for logs. Flat evaluate.
+ */
+async function pickHeroHeading(frame: Frame): Promise<{ index: number; snippet: string } | null> {
+  return frame.evaluate(() => {
+    const els = document.querySelectorAll("h1, h2, .elementor-heading-title");
+    let best = -1;
+    let bestArea = 0;
+    for (let i = 0; i < els.length; i++) {
+      const h = els[i] as HTMLElement;
+      const style = window.getComputedStyle(h);
+      if (style.display === "none" || style.visibility === "hidden") continue;
+      const r = h.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) continue;
+      const area = r.width * r.height;
+      if (area > bestArea) {
+        bestArea = area;
+        best = i;
+      }
+    }
+    if (best < 0) return null;
+    const el = els[best] as HTMLElement;
+    return { index: best, snippet: (el.innerText || "").replace(/\s+/g, " ").slice(0, 60) };
+  }).catch(() => null);
+}
+
+/** Largest visible match in the frame: the hero is the biggest text on
+ * screen, while first-in-DOM varies per site. Shares pickHeroHeading's
+ * rule so the box lands on the same element prepare typed into. */
+async function largestFrameBox(
   page: Page,
   cssText: string,
 ): Promise<{ left: number; top: number; width: number; height: number } | null> {
@@ -78,15 +110,21 @@ async function frameBox(
   const box = await frame.evaluate(
     ({ css }) => {
       const els = document.querySelectorAll(css);
+      let best: { left: number; top: number; width: number; height: number } | null = null;
+      let bestArea = 0;
       for (let i = 0; i < els.length; i++) {
         const h = els[i] as HTMLElement;
         const style = window.getComputedStyle(h);
         if (style.display === "none" || style.visibility === "hidden") continue;
         const r = h.getBoundingClientRect();
         if (r.width < 10 || r.height < 10) continue;
-        return { left: r.left, top: r.top, width: r.width, height: r.height };
+        const area = r.width * r.height;
+        if (area > bestArea) {
+          bestArea = area;
+          best = { left: r.left, top: r.top, width: r.width, height: r.height };
+        }
       }
-      return null;
+      return best;
     },
     { css: cssText },
   ).catch(() => null) as { left: number; top: number; width: number; height: number } | null;
@@ -144,20 +182,42 @@ export async function prepareEl3Step(page: Page, stepKey: string): Promise<void>
       await frame.locator("h1, h2, .elementor-heading-title").first().click({ timeout: 5000 }).catch(() => undefined);
       await page.waitForTimeout(400);
     } else if (stepKey === "edit-text") {
-      const heading = frame.locator("h1, h2, .elementor-heading-title").first();
+      const pick = await pickHeroHeading(frame);
+      const heading = pick
+        ? frame.locator("h1, h2, .elementor-heading-title").nth(pick.index)
+        : frame.locator("h1, h2, .elementor-heading-title").first();
       await heading.click({ timeout: 5000 }).catch(() => undefined);
       await page.waitForTimeout(300);
+      // Focus discipline: blind typing lands wherever focus sits (once in
+      // the panel search box). Only keyboard-type when focus is verified
+      // inside the heading; fill() is element-scoped and always safe.
+      const focus = await frame.evaluate(() => {
+        const a = document.activeElement;
+        if (!a) return "none";
+        const h = a.closest ? a.closest("h1,h2,.elementor-heading-title,[contenteditable=\"true\"]") : null;
+        if (h) return "in-heading";
+        return (a.tagName || "?") + "." + ((a.className || "").toString().slice(0, 40));
+      }).catch(() => "unknown");
       const before = await heading.innerText().catch(() => "");
+      process.stdout.write(`[section-3-elementor-3:prepare:edit-text] picked ${pick ? `#${pick.index} "${pick.snippet}"` : "first-match fallback"} focus=${focus}\n`);
       await heading.fill("Guidebook Demo Headline").catch(() => undefined);
       await page.waitForTimeout(400);
       let after = await heading.innerText().catch(() => "");
-      if (after.trim() === before.trim()) {
-        // fill() fails on non-editable nodes: focus + select-all + type fallback.
-        await heading.click({ timeout: 5000 }).catch(() => undefined);
+      if (after.trim() === before.trim() && focus === "in-heading") {
         await page.keyboard.press("ControlOrMeta+a").catch(() => undefined);
         await page.keyboard.type("Guidebook Demo Headline", { delay: 20 }).catch(() => undefined);
         await page.waitForTimeout(400);
         after = await heading.innerText().catch(() => after);
+      }
+      try {
+        const search = page.locator("#elementor-panel-elements-search-input").first();
+        const searchVal = await search.inputValue().catch(() => "");
+        if (searchVal.includes("Guidebook Demo")) {
+          await search.fill("").catch(() => undefined);
+          process.stdout.write(`[section-3-elementor-3:prepare:edit-text] cleared leaked demo text from panel search\n`);
+        }
+      } catch {
+        // Locator unsupported here; nothing to clean.
       }
       if (after.trim() !== before.trim()) {
         typedOriginalByPage.set(page, before);
@@ -215,7 +275,7 @@ export async function annotateEl3Step(page: Page, stepKey: string): Promise<El3A
   let box = stepKey === "confirm-change"
     ? await publishBox(page).catch(() => null)
     : null;
-  if (!box) box = await frameBox(page, "h1, h2, .elementor-heading-title");
+  if (!box) box = await largestFrameBox(page, "h1, h2, .elementor-heading-title");
   if (!box) return { count: 0, labels: [] };
   const full = { left: box.left, top: box.top, width: box.width, height: box.height, right: box.left + box.width, bottom: box.top + box.height };
   await page.evaluate(
