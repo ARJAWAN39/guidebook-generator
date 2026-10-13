@@ -69,16 +69,66 @@ export async function prepareEl4Step(page: Page, stepKey: string): Promise<void>
     const frame = await editorFrame(page);
     if (!frame) return;
     if (stepKey === "select-image" || stepKey === "open-library") {
-      await frame.locator("img").first().click({ timeout: 5000 }).catch(() => undefined);
-      await page.waitForTimeout(400);
+      // Detect hero kind first: a background banner has no <img> to click,
+      // so blindly clicking the first image silently does the wrong thing.
+      const hero = await frame.evaluate(() => {
+        let img: { x: number; y: number; area: number } | null = null;
+        const imgs = document.querySelectorAll("img");
+        for (let i = 0; i < imgs.length; i++) {
+          const r = (imgs[i] as HTMLElement).getBoundingClientRect();
+          if (r.width < 200 || r.height < 100) continue;
+          const area = r.width * r.height;
+          if (!img || area > img.area) img = { x: r.left + r.width / 2, y: r.top + r.height / 2, area };
+        }
+        let bg: { x: number; y: number; area: number } | null = null;
+        const secs = document.querySelectorAll("section, [data-element_type='container']");
+        for (let i = 0; i < secs.length; i++) {
+          const h = secs[i] as HTMLElement;
+          const bi = window.getComputedStyle(h).backgroundImage || "";
+          if (bi === "none" || bi.indexOf("url(") === -1) continue;
+          const r = h.getBoundingClientRect();
+          if (r.width < 200 || r.height < 100) continue;
+          const area = r.width * r.height;
+          if (!bg || area > bg.area) bg = { x: r.left + r.width / 2, y: r.top + r.height / 2, area };
+        }
+        if (img && (!bg || bg.area < img.area * 3)) return { kind: "widget", x: img.x, y: img.y };
+        if (bg) return { kind: "background", x: bg.x, y: bg.y };
+        return { kind: "none", x: 0, y: 0 };
+      }).catch(() => ({ kind: "unknown", x: 0, y: 0 }) as const);
+      process.stdout.write(`[section-3-elementor-4:prepare:${stepKey}] hero kind=${hero.kind}\n`);
+      if (hero.kind === "widget" || hero.kind === "background") {
+        // Frame has no mouse API: offset into page coordinates and click.
+        const off = await page.evaluate(() => {
+          const f = document.querySelector("#elementor-preview-iframe") as HTMLElement | null;
+          if (!f) return null;
+          const r = f.getBoundingClientRect();
+          return { left: r.left, top: r.top };
+        }).catch(() => null);
+        if (off) {
+          await page.mouse.click(off.left + hero.x, off.top + hero.y).catch(() => undefined);
+          await page.waitForTimeout(500).catch(() => undefined);
+        }
+        const selected = await frame.evaluate(() => {
+          const sel = document.querySelector(".elementor-element-editable, [class*='-editing']");
+          return sel ? ((sel as HTMLElement).tagName || "?") : "none";
+        }).catch(() => "unknown");
+        process.stdout.write(`[section-3-elementor-4:prepare:${stepKey}] clicked ${hero.kind} hero, selected=${selected}\n`);
+      }
     }
     if (stepKey === "open-library" || stepKey === "pick-image") {
-      await page.locator("button:has-text('Choose Image')").first().click({ timeout: 5000 }).catch(() => undefined);
-      await page.waitForTimeout(800);
-    }
-    if (stepKey === "pick-image") {
-      await page.locator(".attachments-wrapper li.attachment").first().click({ timeout: 5000 }).catch(() => undefined);
-      await page.waitForTimeout(400);
+      const choose = page.locator("button:has-text('Choose Image')").first();
+      const chooseVisible = await choose.isVisible().catch(() => false);
+      process.stdout.write(`[section-3-elementor-4:prepare:${stepKey}] choose-image visible=${chooseVisible}\n`);
+      if ((stepKey === "open-library" || stepKey === "pick-image") && chooseVisible) {
+        await choose.click({ timeout: 5000 }).catch(() => undefined);
+        await page.waitForTimeout(800).catch(() => undefined);
+      }
+      const modal = await page.locator(".attachments-wrapper li.attachment").count().catch(() => 0);
+      process.stdout.write(`[section-3-elementor-4:prepare:${stepKey}] media thumbnails visible=${modal}\n`);
+      if (stepKey === "pick-image" && modal > 0) {
+        await page.locator(".attachments-wrapper li.attachment").first().click({ timeout: 5000 }).catch(() => undefined);
+        await page.waitForTimeout(400).catch(() => undefined);
+      }
     }
   } catch {
     // Non-fatal.
@@ -116,16 +166,33 @@ export async function annotateEl4Step(page: Page, stepKey: string): Promise<El4A
   if (!label) throw new Error(`section-3-elementor-4: unknown step "${stepKey}"`);
   let box: { left: number; top: number; width: number; height: number } | null = null;
   if (stepKey === "select-image") {
+    // Box what was actually selected: largest photo widget, or the hero
+    // section when the banner is a background image (gx homepage).
     const frame = await editorFrame(page);
     if (frame) {
       const r = await frame.evaluate(() => {
+        let img: { left: number; top: number; width: number; height: number; area: number } | null = null;
         const imgs = document.querySelectorAll("img");
         for (let i = 0; i < imgs.length; i++) {
           const h = imgs[i] as HTMLElement;
           const b = h.getBoundingClientRect();
-          if (b.width > 200 && b.height > 100) return { left: b.left, top: b.top, width: b.width, height: b.height };
+          if (b.width < 200 || b.height < 100) continue;
+          const area = b.width * b.height;
+          if (!img || area > img.area) img = { left: b.left, top: b.top, width: b.width, height: b.height, area };
         }
-        return null;
+        let bg: { left: number; top: number; width: number; height: number; area: number } | null = null;
+        const secs = document.querySelectorAll("section, [data-element_type='container']");
+        for (let i = 0; i < secs.length; i++) {
+          const h = secs[i] as HTMLElement;
+          const bi = window.getComputedStyle(h).backgroundImage || "";
+          if (bi === "none" || bi.indexOf("url(") === -1) continue;
+          const b = h.getBoundingClientRect();
+          if (b.width < 200 || b.height < 100) continue;
+          const area = b.width * b.height;
+          if (!bg || area > bg.area) bg = { left: b.left, top: b.top, width: b.width, height: b.height, area };
+        }
+        if (img && (!bg || bg.area < img.area * 3)) return img;
+        return bg;
       }).catch(() => null) as { left: number; top: number; width: number; height: number } | null;
       if (r) {
         const off = await page.evaluate(() => {
