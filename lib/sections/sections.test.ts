@@ -123,7 +123,7 @@ describe("section registry", () => {
       expect(plan.sections).toEqual([]);
       const book = await synthesizeGuidebook(plan, [], ctx);
       expect(book.markdown).toContain("DO NOT TOUCH");
-      expect(book.markdown).toContain("## 8. Edit Text Inline");
+      expect(book.markdown).toContain("## 9. Change Images");
       expect(book.markdown).toContain("Screenshot missing");
       expect(book.markdown).not.toContain("![Figure");
       expect(book.sections).toHaveLength(2);
@@ -149,7 +149,7 @@ describe("section registry", () => {
       expect(titles).toEqual(["WordPress Admin Login Portal", "Main WordPress Dashboard Overview"]);
       const book = await synthesizeGuidebook(plan, [], ctx);
       expect(book.markdown).toContain("DO NOT TOUCH");
-      expect(book.markdown).toContain("## 8. Edit Text Inline");
+      expect(book.markdown).toContain("## 9. Change Images");
       expect(book.markdown).toContain("Screenshot missing");
       expect(book.markdown).not.toContain("![Figure");
       expect(book.sections).toHaveLength(2);
@@ -181,7 +181,7 @@ describe("section registry", () => {
       ]);
       const book = await synthesizeGuidebook(plan, [], ctx);
       expect(book.markdown).toContain("DO NOT TOUCH");
-      expect(book.markdown).toContain("## 8. Edit Text Inline");
+      expect(book.markdown).toContain("## 9. Change Images");
       expect(book.markdown).toContain("Screenshot missing");
       expect(book.markdown).not.toContain("![Figure");
       expect(book.sections).toHaveLength(2);
@@ -201,7 +201,7 @@ describe("section registry", () => {
       const book2 = await synthesizeGuidebook(plan, withEvidence, ctx);
       // Evidence for dropped steps changes nothing: welcome plus el3 notes.
       expect(book2.markdown).toContain("DO NOT TOUCH");
-      expect(book2.markdown).toContain("## 8. Edit Text Inline");
+      expect(book2.markdown).toContain("## 9. Change Images");
       expect(book2.markdown).toContain("Screenshot missing");
       expect(book2.markdown).not.toContain("![Figure");
     } finally {
@@ -210,7 +210,7 @@ describe("section registry", () => {
     }
   });
 
-  it("guide scope plans el3 steps and renders welcome plus el3", async () => {
+  it("guide scope plans el4 steps and renders welcome plus el4", async () => {
     const prev = process.env.GUIDEBOOK_SECTION_SCOPE;
     process.env.GUIDEBOOK_SECTION_SCOPE = "guide";
     try {
@@ -224,7 +224,7 @@ describe("section registry", () => {
       };
       const plan = generateDeterministicPlan("test", ctx);
       const steps = plan.sections.flatMap((s) => s.steps);
-      expect(steps.map((s) => s.id)).toEqual(["el3-select-heading", "el3-edit-text", "el3-confirm-change"]);
+      expect(steps.map((s) => s.id)).toEqual(["el4-select-image", "el4-open-library", "el4-pick-image"]);
       const withEvidence = steps.map((st, i) => ({
         step: st,
         success: true,
@@ -235,9 +235,9 @@ describe("section registry", () => {
       }));
       const book = await synthesizeGuidebook(plan, withEvidence, ctx);
       expect(book.markdown).toContain("DO NOT TOUCH");
-      expect(book.markdown).toContain("## 8. Edit Text Inline");
-      expect(book.markdown).toContain("Figure 8.1 —");
-      expect(book.markdown).toContain("Figure 8.3 —");
+      expect(book.markdown).toContain("## 9. Change Images");
+      expect(book.markdown).toContain("Figure 9.1 —");
+      expect(book.markdown).toContain("Figure 9.3 —");
       expect(book.markdown).not.toContain("Screenshot missing");
       expect(book.markdown).not.toContain("## Appendix");
       expect(book.sections).toHaveLength(2);
@@ -298,7 +298,7 @@ describe("section registry", () => {
       const book = await synthesizeGuidebook(plan, [], ctx);
       // Combined guide: el1 slots miss without evidence, rest miss too.
       expect(book.markdown).toContain("DO NOT TOUCH");
-      expect(book.markdown).toContain("## 8. Edit Text Inline");
+      expect(book.markdown).toContain("## 9. Change Images");
       expect(book.markdown).toContain("Screenshot missing");
       expect(book.markdown).not.toContain("![Figure");
       expect(book.sections).toHaveLength(2);
@@ -333,7 +333,7 @@ describe("section registry", () => {
       }));
       const book = await synthesizeGuidebook(plan, withEvidence, ctx);
       expect(book.markdown).toContain("DO NOT TOUCH");
-      expect(book.markdown).toContain("## 8. Edit Text Inline");
+      expect(book.markdown).toContain("## 9. Change Images");
       expect(book.markdown).toContain("Screenshot missing");
       expect(book.markdown).not.toContain("![Figure");
       expect(book.sections).toHaveLength(2);
@@ -368,7 +368,7 @@ describe("section registry", () => {
       }));
       const book = await synthesizeGuidebook(plan, withEvidence, ctx);
       expect(book.markdown).toContain("DO NOT TOUCH");
-      expect(book.markdown).toContain("## 8. Edit Text Inline");
+      expect(book.markdown).toContain("## 9. Change Images");
       expect(book.markdown).toContain("Screenshot missing");
       expect(book.markdown).not.toContain("![Figure");
       expect(book.sections).toHaveLength(2);
@@ -439,7 +439,7 @@ describe("section registry", () => {
       }));
       const book = await synthesizeGuidebook(plan, withEvidence, ctx);
       expect(book.markdown).toContain("DO NOT TOUCH");
-      expect(book.markdown).toContain("## 8. Edit Text Inline");
+      expect(book.markdown).toContain("## 9. Change Images");
       expect(book.markdown).toContain("Screenshot missing");
       expect(book.markdown).not.toContain("![Figure");
       expect(book.sections).toHaveLength(2);
@@ -469,7 +469,7 @@ describe("section registry", () => {
       expect(steps[steps.length - 1].id).toBe("el2-close-structure");
       const book = await synthesizeGuidebook(plan, [], ctx);
       expect(book.markdown).toContain("DO NOT TOUCH");
-      expect(book.markdown).toContain("## 8. Edit Text Inline");
+      expect(book.markdown).toContain("## 9. Change Images");
       expect(book.markdown).toContain("Screenshot missing");
       expect(book.markdown).not.toContain("![Figure");
       expect(book.sections).toHaveLength(2);
@@ -501,7 +501,7 @@ describe("section registry", () => {
       expect(steps[steps.length - 1].id).toBe("el9-revisions-tab");
       const book = await synthesizeGuidebook(plan, [], ctx);
       expect(book.markdown).toContain("DO NOT TOUCH");
-      expect(book.markdown).toContain("## 8. Edit Text Inline");
+      expect(book.markdown).toContain("## 9. Change Images");
       expect(book.markdown).toContain("Screenshot missing");
       expect(book.markdown).not.toContain("![Figure");
       expect(book.sections).toHaveLength(2);
@@ -546,7 +546,7 @@ describe("section registry", () => {
       // No appendix: unclaimed evidence is dropped silently.
       expect(book.markdown).not.toContain("## Appendix");
       expect(book.markdown).not.toContain("Figure 7.1 —");
-      expect(book.markdown).toContain("## 8. Edit Text Inline");
+      expect(book.markdown).toContain("## 9. Change Images");
       expect(book.markdown).toContain("Screenshot missing");
       expect(book.markdown).not.toContain("![Figure");
       expect(book.sections).toHaveLength(2);
@@ -611,7 +611,7 @@ describe("section registry", () => {
       const md = book.markdown;
       // Nothing claimed by the welcome+el3 list: custom steps dropped.
       expect(md).toContain("DO NOT TOUCH");
-      expect(md).toContain("## 8. Edit Text Inline");
+      expect(md).toContain("## 9. Change Images");
       expect(md).not.toContain("Figure 1 — WordPress Administrator Login Gateway");
       expect(md).not.toContain("Figure 3.1 — WordPress Admin Bar");
       expect(md).toContain("Screenshot missing");

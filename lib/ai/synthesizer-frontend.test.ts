@@ -48,7 +48,7 @@ describe("Welcome plus el3 guide (two entry list)", () => {
     const guidebook = synthesizeWithTemplate(plan, executed, context);
 
     expect(guidebook.markdown).toContain("DO NOT TOUCH");
-    expect(guidebook.markdown).toContain("## 8. Edit Text Inline");
+    expect(guidebook.markdown).toContain("## 9. Change Images");
     expect(guidebook.markdown).toContain("Screenshot missing");
     expect(guidebook.markdown).not.toContain("![Figure");
     expect(guidebook.markdown).not.toContain("## Appendix");
@@ -71,7 +71,7 @@ describe("Welcome plus el3 guide (two entry list)", () => {
     const guidebook = synthesizeWithTemplate(plan, failed, context);
 
     expect(guidebook.markdown).toContain("DO NOT TOUCH");
-    expect(guidebook.markdown).toContain("## 8. Edit Text Inline");
+    expect(guidebook.markdown).toContain("## 9. Change Images");
     expect(guidebook.markdown).toContain("Screenshot missing");
     expect(guidebook.markdown).not.toContain("screenshot_excluded");
   });
@@ -90,7 +90,7 @@ describe("Welcome plus el3 guide (two entry list)", () => {
 
     const guidebook = synthesizeWithTemplate(plan, executed, context);
 
-    expect(guidebook.markdown).toContain("## 8. Edit Text Inline");
+    expect(guidebook.markdown).toContain("## 9. Change Images");
     expect(guidebook.markdown).toContain("Screenshot missing");
     expect(guidebook.markdown).not.toContain("![Figure");
     expect(guidebook.markdown).not.toContain(`step-1-full.png`);
@@ -130,7 +130,7 @@ describe("Welcome plus el3 guide (two entry list)", () => {
     expect(guidebook.markdown).not.toContain("extra-0.png");
     expect(guidebook.markdown).not.toContain("Media Library Grid");
     expect(guidebook.markdown).toContain("DO NOT TOUCH");
-    expect(guidebook.markdown).toContain("## 8. Edit Text Inline");
+    expect(guidebook.markdown).toContain("## 9. Change Images");
   });
 });
 
@@ -162,7 +162,7 @@ describe("Unclaimed evidence stays out", () => {
       const guidebook = synthesizeWithTemplate(plan, executed, elCtx);
 
       expect(guidebook.markdown).toContain("DO NOT TOUCH");
-      expect(guidebook.markdown).toContain("## 8. Edit Text Inline");
+      expect(guidebook.markdown).toContain("## 9. Change Images");
       expect(guidebook.markdown).toContain("Screenshot missing");
       expect(guidebook.markdown).not.toContain("### 7.1");
       expect(guidebook.markdown).not.toContain("![Figure");

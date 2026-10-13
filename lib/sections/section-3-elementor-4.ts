@@ -246,7 +246,7 @@ export function renderChangeImagesSection(args: El4RenderArgs): string {
     const label = step?.step.labels?.join(" + ") || keys[i];
     md += `### 9.${i + 1} ${label}\n`;
     md += `${step?.step.instruction || ""}\n\n`;
-    md += renderScreenshot(step, step?.step.title || label, `7.${i + 1}`) || missingNote;
+    md += renderScreenshot(step, step?.step.title || label, `9.${i + 1}`) || missingNote;
   }
   return md;
 }
@@ -254,6 +254,16 @@ export function renderChangeImagesSection(args: El4RenderArgs): string {
 export const el4Section: SectionModule = {
   id: "section-3-elementor-4",
   title: "Change Images",
+  guideTitle: "9. Change Images",
+  tocLine: `- [9. Change Images](#9-change-images)`,
+  takes: [{ key: "steps", slot: "el4", match: (s) => isEl4Step(s.step), many: true }],
+  renderGuide: (ctx, taken) =>
+    renderChangeImagesSection({
+      domain: ctx.domain,
+      steps: taken.steps,
+      renderScreenshot: ctx.renderScreenshot,
+      missingNote: ctx.missingNote,
+    }),
   buildSteps(_ctx: SiteDiscoveryContext, startIndex: number) {
     const { steps } = buildEl4Steps(startIndex);
     return { steps, nextIndex: startIndex + steps.length };
