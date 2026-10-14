@@ -135,36 +135,34 @@ export async function prepareEl4Step(page: Page, stepKey: string): Promise<void>
       process.stdout.write(`[section-3-elementor-4:prepare:${stepKey}] hero kind=${hero.kind} id=${hero.id} src=${hero.src}\n`);
       await page.waitForTimeout(700).catch(() => undefined);
       if (hero.kind === "widget" || hero.kind === "background") {
-        // Sample click points whose top element belongs to the hero, not to
-        // overlay text: clicking the headline over a banner selects the
-        // headline (H6), and the photo controls never appear.
-        const target = await frame.evaluate(() => {
-          const doc = document as unknown as { __el4hero?: Element };
-          const heroEl = (doc.__el4hero || document.querySelector("[data-el4hero='1']")) as HTMLElement | null;
-          if (!heroEl) return null;
-          const r = heroEl.getBoundingClientRect();
-          const rows = [0.85, 0.7, 0.5, 0.3, 0.15];
-          const cols = [0.5, 0.35, 0.65, 0.2, 0.8];
-          const points: { x: number; y: number }[] = [];
-          for (const ry of rows) {
-            for (const cx of cols) {
-              const x = r.left + r.width * cx;
-              const y = r.top + r.height * ry;
-              const top = document.elementFromPoint(x, y) as HTMLElement | null;
-              if (!top) continue;
-              if (top.closest("h1,h2,h3,h4,h5,h6,p,a,button")) continue;
-              const host = top.closest("section,[data-element_type]") as HTMLElement | null;
-              if (!host) continue;
-              if (host !== heroEl && !host.contains(heroEl) && !heroEl.contains(host)) continue;
-              points.push({ x, y });
-              if (points.length >= 4) break;
-            }
-            if (points.length >= 4) break;
+        // Wait for the scrolled position to settle: layout shifts while lazy
+        // content loads, and a click measured mid-shift misses the photo.
+        let rect: { left: number; top: number; width: number; height: number; vw: number; vh: number } | null = null;
+        for (let t = 0; t < 6; t++) {
+          const cur = await frame.evaluate(() => {
+            const doc = document as unknown as { __el4hero?: Element };
+            const heroEl = (doc.__el4hero || document.querySelector("[data-el4hero='1']")) as HTMLElement | null;
+            if (!heroEl) return null;
+            const b = heroEl.getBoundingClientRect();
+            return { left: Math.round(b.left), top: Math.round(b.top), width: Math.round(b.width), height: Math.round(b.height), vw: window.innerWidth, vh: window.innerHeight };
+          }).catch(() => null);
+          if (!cur) break;
+          const inView = cur.left < cur.vw && cur.top < cur.vh && cur.left + cur.width > 0 && cur.top + cur.height > 0;
+          if (!inView) {
+            await frame.evaluate(() => {
+              const doc = document as unknown as { __el4hero?: Element };
+              const heroEl = (doc.__el4hero || document.querySelector("[data-el4hero='1']")) as HTMLElement | null;
+              if (heroEl) heroEl.scrollIntoView({ block: "center", inline: "nearest" });
+            }).catch(() => undefined);
+            await page.waitForTimeout(400).catch(() => undefined);
+            continue;
           }
-          return points.length > 0
-            ? { points, left: r.left, top: r.top, width: r.width, height: r.height }
-            : null;
-        }).catch(() => null);
+          if (rect && rect.left === cur.left && rect.top === cur.top && rect.width === cur.width && rect.height === cur.height) { rect = cur; break; }
+          rect = cur;
+          await page.waitForTimeout(400).catch(() => undefined);
+        }
+        if (rect) process.stdout.write(`[section-3-elementor-4:prepare:${stepKey}] settled left=${rect.left} top=${rect.top} w=${rect.width} h=${rect.height} vw=${rect.vw} vh=${rect.vh}\n`);
+        else process.stdout.write(`[section-3-elementor-4:prepare:${stepKey}] hero lost after scroll\n`);
         // Frame has no mouse API: offset into page coordinates and click.
         const off = await page.evaluate(() => {
           const f = document.querySelector("#elementor-preview-iframe") as HTMLElement | null;
@@ -172,48 +170,108 @@ export async function prepareEl4Step(page: Page, stepKey: string): Promise<void>
           const r = f.getBoundingClientRect();
           return { left: r.left, top: r.top };
         }).catch(() => null);
-        if (off && target) {
-          const wantSection = hero.kind === "background";
-          for (let i = 0; i < Math.min(target.points.length, 3); i++) {
-            const p = target.points[i];
-            await page.mouse.click(off.left + p.x, off.top + p.y).catch(() => undefined);
-            await page.waitForTimeout(500).catch(() => undefined);
-            const sel = await frame.evaluate(() => {
-              const ed = document.querySelector(".elementor-element-editable");
-              const host = ed ? (ed.closest("[data-element_type]") as HTMLElement | null) : null;
-              return {
-                type: host ? (host.getAttribute("data-element_type") || "?") : "none",
-                widget: host ? (host.getAttribute("data-widget_type") || "") : "",
-              };
-            }).catch(() => ({ type: "unknown", widget: "" }));
-            const panelTitle = await page.evaluate(() => {
-              const t = document.querySelector("#elementor-panel-header-title");
-              return t ? (((t as HTMLElement).innerText || "").trim().slice(0, 40) || "empty") : "no-panel-title";
-            }).catch(() => "unknown");
-            process.stdout.write(`[section-3-elementor-4:prepare:${stepKey}] click #${i} selected=${sel.type}/${sel.widget} panel="${panelTitle}"\n`);
-            const good = wantSection
-              ? (sel.type === "section" || sel.type === "container")
-              : (sel.widget.indexOf("image") !== -1 || sel.type === "widget");
-            if (good) break;
+        const readSel = async (): Promise<{ type: string; widget: string; panel: string }> => {
+          const sel = await frame.evaluate(() => {
+            const ed = document.querySelector(".elementor-element-editable");
+            const host = ed ? (ed.closest("[data-element_type]") as HTMLElement | null) : null;
+            return {
+              type: host ? (host.getAttribute("data-element_type") || "?") : "none",
+              widget: host ? (host.getAttribute("data-widget_type") || "") : "",
+            };
+          }).catch(() => ({ type: "unknown", widget: "" }));
+          const panel = await page.evaluate(() => {
+            const t = document.querySelector("#elementor-panel-header-title");
+            return t ? ((((t as HTMLElement).innerText || "").trim().slice(0, 40) || "empty")) : "no-panel-title";
+          }).catch(() => "unknown");
+          return { type: sel.type, widget: sel.widget, panel };
+        };
+        if (off && rect && hero.kind === "widget") {
+          // A real photo: click its center, exactly like a human would.
+          await page.mouse.click(off.left + rect.left + rect.width / 2, off.top + rect.top + rect.height / 2).catch(() => undefined);
+          await page.waitForTimeout(500).catch(() => undefined);
+          const s = await readSel();
+          process.stdout.write(`[section-3-elementor-4:prepare:${stepKey}] center click selected=${s.type}/${s.widget} panel="${s.panel}"\n`);
+        } else if (off && rect) {
+          // Banner: sample click points whose top element belongs to the
+          // hero, not to overlay text (clicking a headline selects the
+          // headline, and the photo controls never appear).
+          const target = await frame.evaluate(() => {
+            const doc = document as unknown as { __el4hero?: Element };
+            const heroEl = (doc.__el4hero || document.querySelector("[data-el4hero='1']")) as HTMLElement | null;
+            if (!heroEl) return null;
+            const r = heroEl.getBoundingClientRect();
+            const rows = [0.85, 0.7, 0.5, 0.3, 0.15];
+            const cols = [0.5, 0.35, 0.65, 0.2, 0.8];
+            const points: { x: number; y: number }[] = [];
+            let checked = 0;
+            let textHits = 0;
+            let noHost = 0;
+            let wrongHost = 0;
+            for (const ry of rows) {
+              for (const cx of cols) {
+                const x = r.left + r.width * cx;
+                const y = r.top + r.height * ry;
+                checked++;
+                const top = document.elementFromPoint(x, y) as HTMLElement | null;
+                if (!top) continue;
+                if (top.closest("h1,h2,h3,h4,h5,h6,p,a,button")) { textHits++; continue; }
+                const host = top.closest("section,[data-element_type]") as HTMLElement | null;
+                if (!host) { noHost++; continue; }
+                if (host !== heroEl && !host.contains(heroEl) && !heroEl.contains(host)) { wrongHost++; continue; }
+                points.push({ x, y });
+                if (points.length >= 4) break;
+              }
+              if (points.length >= 4) break;
+            }
+            return { points, dbg: { checked, textHits, noHost, wrongHost } };
+          }).catch(() => null);
+          if (off && target && target.points.length > 0) {
+            process.stdout.write(`[section-3-elementor-4:prepare:${stepKey}] sampled ${target.points.length} points (checked=${target.dbg.checked} text=${target.dbg.textHits} nohost=${target.dbg.noHost} wronghost=${target.dbg.wrongHost})\n`);
+            for (let i = 0; i < Math.min(target.points.length, 3); i++) {
+              const p = target.points[i];
+              await page.mouse.click(off.left + p.x, off.top + p.y).catch(() => undefined);
+              await page.waitForTimeout(500).catch(() => undefined);
+              const s = await readSel();
+              process.stdout.write(`[section-3-elementor-4:prepare:${stepKey}] click #${i} selected=${s.type}/${s.widget} panel="${s.panel}"\n`);
+              if (s.type === "section" || s.type === "container") break;
+            }
+          } else {
+            process.stdout.write(`[section-3-elementor-4:prepare:${stepKey}] no text-free click point (off=${off ? "ok" : "none"} checked=${target ? target.dbg.checked : -1})\n`);
           }
         } else {
-          process.stdout.write(`[section-3-elementor-4:prepare:${stepKey}] no text-free click point (off=${off ? "ok" : "none"})\n`);
+          process.stdout.write(`[section-3-elementor-4:prepare:${stepKey}] no click: settled=${rect ? "ok" : "none"} off=${off ? "ok" : "none"}\n`);
         }
       }
       // Close the Structure/navigator popup when open: it covers the photo
       // and makes the figure look unprofessional. Runs before any modal
       // opens, so its close button cannot be confused with the modal's.
       const structClosed = await page.evaluate(() => {
-        const btns = document.querySelectorAll("button");
-        for (let i = 0; i < btns.length; i++) {
-          const b = btns[i] as HTMLElement;
-          const label = ((b.getAttribute("aria-label") || b.innerText || "").trim() || "").toLowerCase();
-          if (label !== "close" && (b.innerText || "").trim() !== "×") continue;
+        // The popup X is an icon-only button (no text): match by label,
+        // title, class, or close icon, then confirm a Structure popup owns it.
+        const closeish = (b: HTMLElement): boolean => {
+          const aria = (((b.getAttribute("aria-label") || "").trim() || "").toLowerCase());
+          const title = (((b.getAttribute("title") || "").trim() || "").toLowerCase());
+          if (aria === "close" || title === "close") return true;
+          const txt = ((b as HTMLElement).innerText || "").trim();
+          if (txt === "×" || txt === "x" || txt === "Close") return true;
+          const cls = ((((b as HTMLElement).className || "") as unknown as string).toString() || "").toLowerCase();
+          if (cls.indexOf("close") !== -1) return true;
+          const icon = b.querySelector("i,svg");
+          if (icon) {
+            const ic = ((((icon as HTMLElement).className || "") as unknown as string).toString() || "").toLowerCase();
+            if (ic.indexOf("close") !== -1) return true;
+          }
+          return false;
+        };
+        const cands = document.querySelectorAll("button, [role='button']");
+        for (let i = 0; i < cands.length; i++) {
+          const b = cands[i] as HTMLElement;
+          if (!closeish(b)) continue;
           let node: HTMLElement | null = b;
           let ok = false;
           for (let d = 0; d < 6 && node; d++) {
             const t = node.innerText || "";
-            if (t.indexOf("Structure") !== -1 && t.length < 5000) { ok = true; break; }
+            if (t.indexOf("Structure") !== -1 && t.length < 8000) { ok = true; break; }
             node = node.parentElement;
           }
           if (!ok) continue;
@@ -518,7 +576,8 @@ export async function annotateEl4Step(page: Page, stepKey: string): Promise<El4A
     process.stdout.write(`[section-3-elementor-4:annotate:${stepKey}] box off-screen, failing loudly\n`);
     return { count: 0, labels: [] };
   }
-  const full = { left: box.left, top: box.top, width: box.width, height: box.height, right: box.left + box.width, bottom: box.top + box.height };
+  let full = { left: box.left, top: box.top, width: box.width, height: box.height, right: box.left + box.width, bottom: box.top + box.height };
+  for (let draw = 0; draw < 2; draw++) {
   await page.evaluate(({ b }) => {
     const existing = document.querySelectorAll(".guidebook-annotation-box, .guidebook-annotation-badge");
     for (let i = 0; i < existing.length; i++) existing[i].remove();
@@ -577,6 +636,46 @@ export async function annotateEl4Step(page: Page, stepKey: string): Promise<El4A
       if (arrow) document.body.insertAdjacentHTML("beforeend", arrow);
     }
   }, { b: full });
+    if (draw === 0 && stepKey === "select-image") {
+      // Layout may still shift after the box is drawn: if the photo moved,
+      // wipe the stale box and draw once more at the new spot.
+      await page.waitForTimeout(800).catch(() => undefined);
+      const reframe = await editorFrame(page);
+      const re = reframe ? await reframe.evaluate(() => {
+        let best: { left: number; top: number; width: number; height: number } | null = null;
+        let bestArea = 0;
+        const widgets = document.querySelectorAll("[data-widget_type='image.default'], .elementor-widget-image");
+        for (let i = 0; i < widgets.length; i++) {
+          const photo = widgets[i].querySelector("img") as HTMLImageElement | null;
+          if (!photo || !photo.complete || photo.naturalWidth < 10) continue;
+          const b = photo.getBoundingClientRect();
+          if (b.width < 200 || b.height < 100) continue;
+          const area = b.width * b.height;
+          if (area > bestArea) { bestArea = area; best = { left: b.left, top: b.top, width: b.width, height: b.height }; }
+        }
+        return best;
+      }).catch(() => null) : null;
+      const reoff = await page.evaluate(() => {
+        const f = document.querySelector("#elementor-preview-iframe") as HTMLElement | null;
+        if (!f) return null;
+        const b = f.getBoundingClientRect();
+        return { left: b.left, top: b.top };
+      }).catch(() => null);
+      if (re && reoff) {
+        const drift = Math.hypot((re.left + reoff.left) - full.left, (re.top + reoff.top) - full.top);
+        if (drift > 60) {
+          process.stdout.write(`[section-3-elementor-4:annotate:${stepKey}] box drifted ${Math.round(drift)}px, redrawing\n`);
+          full = { left: re.left + reoff.left, top: re.top + reoff.top, width: re.width, height: re.height, right: re.left + reoff.left + re.width, bottom: re.top + reoff.top + re.height };
+          await page.evaluate(() => {
+            const existing = document.querySelectorAll(".guidebook-annotation-box, .guidebook-annotation-badge");
+            for (let i = 0; i < existing.length; i++) existing[i].remove();
+          }).catch(() => undefined);
+          continue;
+        }
+      }
+    }
+    break;
+  }
   return { count: 1, labels: [label] };
 }
 
