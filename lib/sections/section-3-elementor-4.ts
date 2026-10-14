@@ -36,9 +36,9 @@ function el4Step(id: string, stepNumber: number, title: string, instruction: str
 export const buildEl4Steps = (startIndex: number): { steps: PlanStep[]; nextIndex: number } => {
   let i = startIndex;
   const steps = [
-    el4Step("select-image", i++, "Select the Hero Image", "Click the large hero image [Hero Image] on the canvas to select it.",
+    el4Step("select-image", i++, "Select the Hero Image", "Click the large hero image [Hero Image] on the canvas to select it. Then click Choose Image [Media Library] in the side panel.",
       "click", ["#elementor-preview-iframe"], ["Hero Image"], "The image toolbar appears above it."),
-    el4Step("open-library", i++, "Open the Media Library", "Click Choose Image [Media Library] in the side panel. To add a brand-new photo use Upload files; if the photo is already on the site, click Media Library and pick it there.",
+    el4Step("open-library", i++, "Open the Media Library", "To add a brand-new photo, use Upload files. If the photo is already on the site, click Media Library [Media Library] and pick it there.",
       "click", ["#elementor-preview-iframe"], ["Media Library"], "Pick from existing uploads first."),
     el4Step("pick-image", i++, "Pick a Replacement", "Click any thumbnail [Replacement Photo] to choose it. Do not click Select — nothing saves until Publish.",
       "click", ["#elementor-preview-iframe"], ["Replacement Photo"], "Reload discards the swap until you approve it."),
