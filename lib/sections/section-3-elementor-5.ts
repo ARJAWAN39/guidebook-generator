@@ -168,25 +168,71 @@ export async function prepareEl5Step(page: Page, stepKey: string): Promise<void>
         const r = f.getBoundingClientRect();
         return { left: r.left, top: r.top };
       }).catch(() => null);
+      const readSel = async (): Promise<{ type: string; widget: string; panel: string }> => {
+        const sel = await frame.evaluate(() => {
+          const ed = document.querySelector(".elementor-element-editable");
+          const host = ed ? (ed.closest("[data-element_type]") as HTMLElement | null) : null;
+          return {
+            type: host ? (host.getAttribute("data-element_type") || "?") : "none",
+            widget: host ? (host.getAttribute("data-widget_type") || "") : "",
+          };
+        }).catch(() => ({ type: "unknown", widget: "" }));
+        const panel = await page.evaluate(() => {
+          const t = document.querySelector("#elementor-panel-header-title");
+          return t ? ((((t as HTMLElement).innerText || "").trim().slice(0, 40) || "empty")) : "no-panel-title";
+        }).catch(() => "unknown");
+        return { type: sel.type, widget: sel.widget, panel };
+      };
       if (off && rect && found) {
-        await page.mouse.click(off.left + rect.left + rect.width / 2, off.top + rect.top + rect.height / 2).catch(() => undefined);
-        await page.waitForTimeout(500).catch(() => undefined);
+        // The button may sit under a sticky header or overlay: check the top
+        // element at each candidate point, skip covered ones, and stop at
+        // the first click that actually selects the button widget.
+        const points = await frame.evaluate(() => {
+          const doc = document as unknown as { __el5btn?: Element };
+          const heroEl = (doc.__el5btn || document.querySelector("[data-el5btn='1']")) as HTMLElement | null;
+          if (!heroEl) return null;
+          const r = heroEl.getBoundingClientRect();
+          const cands = [
+            { x: r.left + r.width / 2, y: r.top + r.height / 2 },
+            { x: r.left + r.width * 0.3, y: r.top + r.height / 2 },
+            { x: r.left + r.width * 0.7, y: r.top + r.height / 2 },
+            { x: r.left + r.width / 2, y: r.top + r.height * 0.75 },
+          ];
+          const pts: { x: number; y: number; coveredBy: string }[] = [];
+          for (const p of cands) {
+            const top = document.elementFromPoint(p.x, p.y) as HTMLElement | null;
+            if (!top) { pts.push({ x: p.x, y: p.y, coveredBy: "nothing" }); continue; }
+            const host = top.closest("[data-element_type]") as HTMLElement | null;
+            const ok = host !== null && (host === heroEl || host.contains(heroEl) || heroEl.contains(host));
+            pts.push({
+              x: p.x, y: p.y,
+              coveredBy: ok ? "" : ((top.tagName || "?") + "." + ((((top.className || "") as unknown as string).toString().split(" ")[0]) || "")).slice(0, 60),
+            });
+          }
+          return { pts };
+        }).catch(() => null);
+        let done = false;
+        if (points) {
+          for (let i = 0; i < points.pts.length && !done; i++) {
+            const p = points.pts[i];
+            if (p.coveredBy) {
+              process.stdout.write(`[section-3-elementor-5:prepare:${stepKey}] point #${i} covered by ${p.coveredBy}\n`);
+              continue;
+            }
+            await page.mouse.click(off.left + p.x, off.top + p.y).catch(() => undefined);
+            await page.waitForTimeout(500).catch(() => undefined);
+            const s = await readSel();
+            process.stdout.write(`[section-3-elementor-5:prepare:${stepKey}] click #${i} selected=${s.type}/${s.widget} panel="${s.panel}"\n`);
+            if (s.widget.indexOf("button") !== -1) done = true;
+          }
+        }
+        if (!done) {
+          const s = await readSel();
+          process.stdout.write(`[section-3-elementor-5:prepare:${stepKey}] button via=${found.via} label="${found.label}" selected=${s.type}/${s.widget} panel="${s.panel}" (unselected)\n`);
+        }
       } else {
         process.stdout.write(`[section-3-elementor-5:prepare:${stepKey}] no button (found=${found ? found.via : "none"} settled=${rect ? "ok" : "none"} off=${off ? "ok" : "none"})\n`);
       }
-      const sel = await frame.evaluate(() => {
-        const ed = document.querySelector(".elementor-element-editable");
-        const host = ed ? (ed.closest("[data-element_type]") as HTMLElement | null) : null;
-        return {
-          type: host ? (host.getAttribute("data-element_type") || "?") : "none",
-          widget: host ? (host.getAttribute("data-widget_type") || "") : "",
-        };
-      }).catch(() => ({ type: "unknown", widget: "" }));
-      const panelTitle = await page.evaluate(() => {
-        const t = document.querySelector("#elementor-panel-header-title");
-        return t ? ((((t as HTMLElement).innerText || "").trim().slice(0, 40) || "empty")) : "no-panel-title";
-      }).catch(() => "unknown");
-      process.stdout.write(`[section-3-elementor-5:prepare:${stepKey}] button via=${found ? found.via : "none"} label="${found ? found.label : ""}" selected=${sel.type}/${sel.widget} panel="${panelTitle}"\n`);
       // Close the Structure/navigator popup when open: it covers the canvas.
       const structClosed = await page.evaluate(() => {
         const closeish = (b: HTMLElement): boolean => {
@@ -283,8 +329,8 @@ async function mainDocBox(page: Page, wantText: string): Promise<{ left: number;
       const label = ((el as HTMLInputElement).placeholder || "") + " " + ((el as HTMLInputElement).value || "") + " " + (el.getAttribute("data-setting") || "");
       return label.toLowerCase().indexOf(want.toLowerCase()) !== -1 || (el.innerText || "").indexOf(want) !== -1;
     };
-    // Prefer the Elementor side panel: a document-wide search can land on
-    // unrelated admin-bar inputs with similar text.
+    // Panel only: a document-wide search can box unrelated admin inputs
+    // with similar text. A missing panel field fails loudly instead.
     const panel = document.querySelector("#elementor-panel");
     if (panel) {
       const els = panel.querySelectorAll("input, button");
@@ -293,12 +339,6 @@ async function mainDocBox(page: Page, wantText: string): Promise<{ left: number;
         const r = visible(els[i]);
         if (r) return r;
       }
-    }
-    const els = document.querySelectorAll("input, button");
-    for (let i = 0; i < els.length; i++) {
-      if (!matches(els[i])) continue;
-      const r = visible(els[i]);
-      if (r) return r;
     }
     return null;
   }, wantText).catch(() => null) as Promise<{ left: number; top: number; width: number; height: number } | null>;
