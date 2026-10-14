@@ -37,7 +37,7 @@ export const buildEl4Steps = (startIndex: number): { steps: PlanStep[]; nextInde
   const steps = [
     el4Step("select-image", i++, "Select the Hero Image", "Click the large hero image [Hero Image] on the canvas to select it.",
       "click", ["#elementor-preview-iframe"], ["Hero Image"], "The image toolbar appears above it."),
-    el4Step("open-library", i++, "Open the Media Library", "Click Choose Image [Media Library] in the side panel to browse uploaded photos.",
+    el4Step("open-library", i++, "Open the Media Library", "In the side panel, click Choose Image [Media Library] (under the Style tab for banner photos) to browse uploaded photos.",
       "click", ["#elementor-preview-iframe"], ["Media Library"], "Pick from existing uploads first."),
     el4Step("pick-image", i++, "Pick a Replacement", "Click any thumbnail [Replacement Photo] to swap it in. Nothing saves until Publish.",
       "click", ["#elementor-preview-iframe"], ["Replacement Photo"], "Reload discards the swap until you approve it."),
@@ -68,7 +68,7 @@ export async function prepareEl4Step(page: Page, stepKey: string): Promise<void>
   try {
     const frame = await editorFrame(page);
     if (!frame) return;
-    if (stepKey === "select-image" || stepKey === "open-library") {
+    if (stepKey === "select-image" || stepKey === "open-library" || stepKey === "pick-image") {
       // Detect hero kind first: a background banner has no <img> to click,
       // so blindly clicking the first image silently does the wrong thing.
       const hero = await frame.evaluate(() => {
@@ -113,6 +113,27 @@ export async function prepareEl4Step(page: Page, stepKey: string): Promise<void>
           return sel ? ((sel as HTMLElement).tagName || "?") : "none";
         }).catch(() => "unknown");
         process.stdout.write(`[section-3-elementor-4:prepare:${stepKey}] clicked ${hero.kind} hero, selected=${selected}\n`);
+      }
+      if (hero.kind === "background" && (stepKey === "open-library" || stepKey === "pick-image")) {
+        // Banner photos have no image control on the Content tab: the
+        // Choose Image control lives under Style > Background.
+        const styleTab = page.locator('.elementor-panel-navigation-tab[data-tab="style"]').first();
+        const tabVisible = await styleTab.isVisible().catch(() => false);
+        process.stdout.write(`[section-3-elementor-4:prepare:${stepKey}] style tab visible=${tabVisible}\n`);
+        if (tabVisible) {
+          await styleTab.click({ timeout: 5000 }).catch(() => undefined);
+          await page.waitForTimeout(700).catch(() => undefined);
+        }
+        const chooseNow = await page.locator("button:has-text('Choose Image')").first().isVisible().catch(() => false);
+        const bgHead = page.locator(".elementor-control-background_background .elementor-panel-heading-title").first();
+        const headVisible = await bgHead.isVisible().catch(() => false);
+        process.stdout.write(`[section-3-elementor-4:prepare:${stepKey}] background heading visible=${headVisible} choose-image visible=${chooseNow}\n`);
+        if (!chooseNow && headVisible) {
+          await bgHead.click({ timeout: 5000 }).catch(() => undefined);
+          await page.waitForTimeout(500).catch(() => undefined);
+          const reopened = await page.locator("button:has-text('Choose Image')").first().isVisible().catch(() => false);
+          process.stdout.write(`[section-3-elementor-4:prepare:${stepKey}] after background expand choose-image visible=${reopened}\n`);
+        }
       }
     }
     if (stepKey === "open-library" || stepKey === "pick-image") {
@@ -204,28 +225,68 @@ export async function annotateEl4Step(page: Page, stepKey: string): Promise<El4A
         if (off) box = { left: r.left + off.left, top: r.top + off.top, width: r.width, height: r.height };
       }
     }
-  } else {
-    const found = await page.evaluate(({ wantText }) => {
+  } else if (stepKey === "open-library") {
+    // Box the open library window itself when it is up; otherwise box the
+    // button that opens it. Boxing a button hidden behind the modal would
+    // point at something the reader cannot see.
+    const found = await page.evaluate(() => {
+      const visible = (h: Element) => {
+        const el = h as HTMLElement;
+        const style = window.getComputedStyle(el);
+        if (style.display === "none" || style.visibility === "hidden") return null;
+        const r = el.getBoundingClientRect();
+        if (r.width < 10 || r.height < 10) return null;
+        return { left: r.left, top: r.top, width: r.width, height: r.height };
+      };
+      const modal = document.querySelector(".media-modal-content, .media-modal");
+      const m = modal ? visible(modal) : null;
+      if (m) return m;
       const btns = document.querySelectorAll("button");
       for (let i = 0; i < btns.length; i++) {
-        const h = btns[i] as HTMLElement;
-        const style = window.getComputedStyle(h);
-        if (style.display === "none" || style.visibility === "hidden") continue;
-        if ((h.innerText || "").indexOf(wantText) === -1) continue;
-        const r = h.getBoundingClientRect();
-        if (r.width < 10 || r.height < 10) continue;
-        return { left: r.left, top: r.top, width: r.width, height: r.height };
-      }
-      const thumbs = document.querySelectorAll(".attachments-wrapper li.attachment");
-      if (thumbs.length > 0) {
-        const r = (thumbs[0] as HTMLElement).getBoundingClientRect();
-        if (r.width > 10 && r.height > 10) return { left: r.left, top: r.top, width: r.width, height: r.height };
+        if (((btns[i] as HTMLElement).innerText || "").indexOf("Choose Image") === -1) continue;
+        const r = visible(btns[i]);
+        if (r) return r;
       }
       return null;
-    }, { wantText: stepKey === "open-library" ? "Choose Image" : "Insert" }).catch(() => null);
+    }).catch(() => null);
+    box = found as { left: number; top: number; width: number; height: number } | null;
+  } else {
+    // Box the replacement thumbnail itself (what prepare just clicked);
+    // fall back to the Insert button.
+    const found = await page.evaluate(() => {
+      const visible = (h: Element) => {
+        const el = h as HTMLElement;
+        const style = window.getComputedStyle(el);
+        if (style.display === "none" || style.visibility === "hidden") return null;
+        const r = el.getBoundingClientRect();
+        if (r.width < 10 || r.height < 10) return null;
+        return { left: r.left, top: r.top, width: r.width, height: r.height };
+      };
+      const thumbs = document.querySelectorAll(".attachments-wrapper li.attachment");
+      if (thumbs.length > 0) {
+        const r = visible(thumbs[0]);
+        if (r) return r;
+      }
+      const btns = document.querySelectorAll("button");
+      for (let i = 0; i < btns.length; i++) {
+        if (((btns[i] as HTMLElement).innerText || "").indexOf("Insert") === -1) continue;
+        const r = visible(btns[i]);
+        if (r) return r;
+      }
+      return null;
+    }).catch(() => null);
     box = found as { left: number; top: number; width: number; height: number } | null;
   }
   if (!box) return { count: 0, labels: [] };
+  // A box fully outside the viewport would photograph as "no annotation":
+  // fail loudly instead so the step records a reason.
+  const vp = page.viewportSize();
+  const vw = vp?.width ?? 1280;
+  const vh = vp?.height ?? 800;
+  if (box.left >= vw || box.top >= vh || box.left + box.width <= 0 || box.top + box.height <= 0) {
+    process.stdout.write(`[section-3-elementor-4:annotate:${stepKey}] box off-screen, failing loudly\n`);
+    return { count: 0, labels: [] };
+  }
   const full = { left: box.left, top: box.top, width: box.width, height: box.height, right: box.left + box.width, bottom: box.top + box.height };
   await page.evaluate(({ b }) => {
     const existing = document.querySelectorAll(".guidebook-annotation-box, .guidebook-annotation-badge");
@@ -268,6 +329,15 @@ export async function annotateEl4Step(page: Page, stepKey: string): Promise<El4A
       } else if (b.top - 104 >= 4) {
         const ax = Math.max(4, Math.min(cx - 14, vw - 32));
         const ay = Math.round(b.top - 98);
+        arrow = open + "left:" + ax + "px;top:" + ay + 'px;width:28px;height:100px;">'
+          + '<line x1="14" y1="2" x2="14" y2="78" stroke="#ffffff" stroke-width="8" stroke-linecap="round"/>'
+          + '<line x1="14" y1="2" x2="14" y2="78" stroke="' + ac + '" stroke-width="4" stroke-linecap="round"/>'
+          + '<path d="M14,96 L5,78 L23,78 Z" fill="' + ac + '" stroke="#ffffff" stroke-width="2"/>' + close;
+      } else {
+        // Giant box (e.g. a full banner): no side has room, so pin a
+        // down-pointer overlapping the top edge instead of drawing nothing.
+        const ax = Math.max(4, Math.min(cx - 14, vw - 32));
+        const ay = Math.max(4, Math.min(Math.round(b.top) + 6, vh - 104));
         arrow = open + "left:" + ax + "px;top:" + ay + 'px;width:28px;height:100px;">'
           + '<line x1="14" y1="2" x2="14" y2="78" stroke="#ffffff" stroke-width="8" stroke-linecap="round"/>'
           + '<line x1="14" y1="2" x2="14" y2="78" stroke="' + ac + '" stroke-width="4" stroke-linecap="round"/>'
