@@ -5,8 +5,9 @@ import type { SectionModule } from "./types";
 
 /**
  * Section 3 Elementor 4 — Change images (section-3-elementor-4.ts).
- * Select the hero image, open the media library, pick a replacement.
- * No save is ever clicked; restore reloads to discard the unsaved change.
+ * Scroll-search a replaceable photo widget, open the media library on the
+ * Media Library tab, pick a replacement. The Select button is shown but
+ * never clicked; restore reloads to discard the unsaved change.
  */
 
 export const EL4_SECTION_TITLE = "9. Change Images";
@@ -37,7 +38,7 @@ export const buildEl4Steps = (startIndex: number): { steps: PlanStep[]; nextInde
   const steps = [
     el4Step("select-image", i++, "Select the Hero Image", "Click the large hero image [Hero Image] on the canvas to select it.",
       "click", ["#elementor-preview-iframe"], ["Hero Image"], "The image toolbar appears above it."),
-    el4Step("open-library", i++, "Open the Media Library", "Click Choose Image [Media Library] in the side panel to browse uploaded photos.",
+    el4Step("open-library", i++, "Open the Media Library", "Click Choose Image [Media Library] in the side panel. To add a brand-new photo use Upload files; if the photo is already on the site, click Media Library and pick it there.",
       "click", ["#elementor-preview-iframe"], ["Media Library"], "Pick from existing uploads first."),
     el4Step("pick-image", i++, "Pick a Replacement", "Click any thumbnail [Replacement Photo] to choose it. Do not click Select — nothing saves until Publish.",
       "click", ["#elementor-preview-iframe"], ["Replacement Photo"], "Reload discards the swap until you approve it."),
@@ -69,27 +70,42 @@ export async function prepareEl4Step(page: Page, stepKey: string): Promise<void>
     const frame = await editorFrame(page);
     if (!frame) return;
     if (stepKey === "select-image" || stepKey === "open-library" || stepKey === "pick-image") {
+      // Scroll the canvas top-to-bottom first: replaceable photos below the
+      // fold may be lazy and have no size until they render.
+      const scrollMax = await frame.evaluate(() => {
+        const el = (document.scrollingElement || document.documentElement) as HTMLElement;
+        return Math.max(0, el.scrollHeight - window.innerHeight);
+      }).catch(() => 0);
+      for (let s = 0; s <= 4; s++) {
+        await frame.evaluate(({ m, step }) => {
+          const el = (document.scrollingElement || document.documentElement) as HTMLElement;
+          el.scrollTop = Math.round((m * step) / 4);
+        }, { m: scrollMax, step: s }).catch(() => undefined);
+        await page.waitForTimeout(350).catch(() => undefined);
+      }
+      process.stdout.write(`[section-3-elementor-4:prepare:${stepKey}] canvas scroll-through max=${scrollMax}\n`);
       // Detect hero kind first: a background banner has no <img> to click,
       // so blindly clicking the first image silently does the wrong thing.
       // Mark the hero and scroll it into view before measuring (rects taken
       // while it is off-screen photograph as "no annotation").
       const hero = await frame.evaluate(() => {
-        // Prefer a real Image widget (e.g. the about photo): clicking it
-        // opens the photo controls with the Choose Image tool. Background
-        // banners are only a fallback.
+        // Prefer a real, loaded Image widget (e.g. the about photo): only
+        // those open the photo controls with the Choose Image tool.
         let img: Element | null = null;
         let imgArea = 0;
         let imgId = "";
+        let imgSrc = "";
         const widgets = document.querySelectorAll("[data-widget_type='image.default'], .elementor-widget-image");
         for (let i = 0; i < widgets.length; i++) {
-          const photo = widgets[i].querySelector("img") as HTMLElement | null;
-          if (!photo) continue;
+          const photo = widgets[i].querySelector("img") as HTMLImageElement | null;
+          if (!photo || !photo.complete || photo.naturalWidth < 10) continue;
           const r = photo.getBoundingClientRect();
           if (r.width < 200 || r.height < 100) continue;
           const area = r.width * r.height;
           if (area > imgArea) {
             imgArea = area; img = photo;
             imgId = (widgets[i] as HTMLElement).getAttribute("data-id") || "";
+            imgSrc = ((photo.src || "").split("/").pop() || "").split("?")[0];
           }
         }
         let bg: Element | null = null;
@@ -114,9 +130,9 @@ export async function prepareEl4Step(page: Page, stepKey: string): Promise<void>
           try { ((el as HTMLElement).dataset as Record<string, string>).el4hero = "1"; } catch { /* ignore */ }
           (document as unknown as { __el4hero?: Element }).__el4hero = el;
         }
-        return { kind, id };
-      }).catch(() => ({ kind: "unknown", id: "" }) as const);
-      process.stdout.write(`[section-3-elementor-4:prepare:${stepKey}] hero kind=${hero.kind} id=${(hero as { id?: string }).id || ""}\n`);
+        return { kind, id, src: imgSrc };
+      }).catch(() => ({ kind: "unknown", id: "", src: "" }) as const);
+      process.stdout.write(`[section-3-elementor-4:prepare:${stepKey}] hero kind=${hero.kind} id=${hero.id} src=${hero.src}\n`);
       await page.waitForTimeout(700).catch(() => undefined);
       if (hero.kind === "widget" || hero.kind === "background") {
         // Sample click points whose top element belongs to the hero, not to
@@ -183,6 +199,34 @@ export async function prepareEl4Step(page: Page, stepKey: string): Promise<void>
         } else {
           process.stdout.write(`[section-3-elementor-4:prepare:${stepKey}] no text-free click point (off=${off ? "ok" : "none"})\n`);
         }
+      }
+      // Close the Structure/navigator popup when open: it covers the photo
+      // and makes the figure look unprofessional. Runs before any modal
+      // opens, so its close button cannot be confused with the modal's.
+      const structClosed = await page.evaluate(() => {
+        const btns = document.querySelectorAll("button");
+        for (let i = 0; i < btns.length; i++) {
+          const b = btns[i] as HTMLElement;
+          const label = ((b.getAttribute("aria-label") || b.innerText || "").trim() || "").toLowerCase();
+          if (label !== "close" && (b.innerText || "").trim() !== "×") continue;
+          let node: HTMLElement | null = b;
+          let ok = false;
+          for (let d = 0; d < 6 && node; d++) {
+            const t = node.innerText || "";
+            if (t.indexOf("Structure") !== -1 && t.length < 5000) { ok = true; break; }
+            node = node.parentElement;
+          }
+          if (!ok) continue;
+          const r = b.getBoundingClientRect();
+          if (r.width < 4 || r.height < 4) continue;
+          b.click();
+          return "clicked";
+        }
+        return "none-open";
+      }).catch(() => "probe-failed");
+      if (structClosed !== "none-open") {
+        process.stdout.write(`[section-3-elementor-4:prepare:${stepKey}] structure popup=${structClosed}\n`);
+        await page.waitForTimeout(300).catch(() => undefined);
       }
       if (hero.kind === "background" && (stepKey === "open-library" || stepKey === "pick-image")) {
         // Banner photos have no image control on the Content tab: the
@@ -259,6 +303,15 @@ export async function prepareEl4Step(page: Page, stepKey: string): Promise<void>
         if (divVisible) await replaceTool.click({ timeout: 5000 }).catch(() => undefined);
         else await chooseBtn.click({ timeout: 5000 }).catch(() => undefined);
         await page.waitForTimeout(800).catch(() => undefined);
+        // Show the library shelves, never the upload view: existing photos
+        // live under Media Library.
+        const libTab = page.locator(".media-menu-item:has-text('Media Library')").first();
+        const libVisible = await libTab.isVisible().catch(() => false);
+        if (libVisible) {
+          await libTab.click({ timeout: 5000 }).catch(() => undefined);
+          await page.waitForTimeout(800).catch(() => undefined);
+        }
+        process.stdout.write(`[section-3-elementor-4:prepare:${stepKey}] media library tab visible=${libVisible}\n`);
       }
       const modal = await page.locator(".attachments-wrapper li.attachment").count().catch(() => 0);
       process.stdout.write(`[section-3-elementor-4:prepare:${stepKey}] media thumbnails visible=${modal}\n`);
@@ -336,8 +389,9 @@ export async function annotateEl4Step(page: Page, stepKey: string): Promise<El4A
         };
         const widgets = document.querySelectorAll("[data-widget_type='image.default'], .elementor-widget-image");
         for (let i = 0; i < widgets.length; i++) {
-          const photo = widgets[i].querySelector("img") as HTMLElement | null;
-          if (photo) consider(photo);
+          const photo = widgets[i].querySelector("img") as HTMLImageElement | null;
+          if (!photo || !photo.complete || photo.naturalWidth < 10) continue;
+          consider(photo);
         }
         if (!best) {
           const secs = document.querySelectorAll("section, [data-element_type='container']");
@@ -355,8 +409,8 @@ export async function annotateEl4Step(page: Page, stepKey: string): Promise<El4A
         let img: { left: number; top: number; width: number; height: number; area: number } | null = null;
         const widgets = document.querySelectorAll("[data-widget_type='image.default'], .elementor-widget-image");
         for (let i = 0; i < widgets.length; i++) {
-          const photo = widgets[i].querySelector("img") as HTMLElement | null;
-          if (!photo) continue;
+          const photo = widgets[i].querySelector("img") as HTMLImageElement | null;
+          if (!photo || !photo.complete || photo.naturalWidth < 10) continue;
           const b = photo.getBoundingClientRect();
           if (b.width < 200 || b.height < 100) continue;
           const area = b.width * b.height;
