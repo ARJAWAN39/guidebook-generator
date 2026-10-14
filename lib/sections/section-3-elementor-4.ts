@@ -71,16 +71,20 @@ export async function prepareEl4Step(page: Page, stepKey: string): Promise<void>
     if (stepKey === "select-image" || stepKey === "open-library" || stepKey === "pick-image") {
       // Detect hero kind first: a background banner has no <img> to click,
       // so blindly clicking the first image silently does the wrong thing.
+      // Mark the hero and scroll it into view before measuring (rects taken
+      // while it is off-screen photograph as "no annotation").
       const hero = await frame.evaluate(() => {
-        let img: { x: number; y: number; area: number } | null = null;
+        let img: Element | null = null;
+        let imgArea = 0;
         const imgs = document.querySelectorAll("img");
         for (let i = 0; i < imgs.length; i++) {
           const r = (imgs[i] as HTMLElement).getBoundingClientRect();
           if (r.width < 200 || r.height < 100) continue;
           const area = r.width * r.height;
-          if (!img || area > img.area) img = { x: r.left + r.width / 2, y: r.top + r.height / 2, area };
+          if (area > imgArea) { imgArea = area; img = imgs[i]; }
         }
-        let bg: { x: number; y: number; area: number } | null = null;
+        let bg: Element | null = null;
+        let bgArea = 0;
         const secs = document.querySelectorAll("section, [data-element_type='container']");
         for (let i = 0; i < secs.length; i++) {
           const h = secs[i] as HTMLElement;
@@ -89,14 +93,52 @@ export async function prepareEl4Step(page: Page, stepKey: string): Promise<void>
           const r = h.getBoundingClientRect();
           if (r.width < 200 || r.height < 100) continue;
           const area = r.width * r.height;
-          if (!bg || area > bg.area) bg = { x: r.left + r.width / 2, y: r.top + r.height / 2, area };
+          if (area > bgArea) { bgArea = area; bg = secs[i]; }
         }
-        if (img && (!bg || bg.area < img.area * 3)) return { kind: "widget", x: img.x, y: img.y };
-        if (bg) return { kind: "background", x: bg.x, y: bg.y };
-        return { kind: "none", x: 0, y: 0 };
-      }).catch(() => ({ kind: "unknown", x: 0, y: 0 }) as const);
+        let el: Element | null = null;
+        let kind = "none";
+        if (img && (!bg || bgArea < imgArea * 3)) { el = img; kind = "widget"; }
+        else if (bg) { el = bg; kind = "background"; }
+        if (el) {
+          (el as HTMLElement).scrollIntoView({ block: "center", inline: "nearest" });
+          try { ((el as HTMLElement).dataset as Record<string, string>).el4hero = "1"; } catch { /* ignore */ }
+          (document as unknown as { __el4hero?: Element }).__el4hero = el;
+        }
+        return { kind };
+      }).catch(() => ({ kind: "unknown" }) as const);
       process.stdout.write(`[section-3-elementor-4:prepare:${stepKey}] hero kind=${hero.kind}\n`);
+      await page.waitForTimeout(700).catch(() => undefined);
       if (hero.kind === "widget" || hero.kind === "background") {
+        // Sample click points whose top element belongs to the hero, not to
+        // overlay text: clicking the headline over a banner selects the
+        // headline (H6), and the photo controls never appear.
+        const target = await frame.evaluate(() => {
+          const doc = document as unknown as { __el4hero?: Element };
+          const heroEl = (doc.__el4hero || document.querySelector("[data-el4hero='1']")) as HTMLElement | null;
+          if (!heroEl) return null;
+          const r = heroEl.getBoundingClientRect();
+          const rows = [0.85, 0.7, 0.5, 0.3, 0.15];
+          const cols = [0.5, 0.35, 0.65, 0.2, 0.8];
+          const points: { x: number; y: number }[] = [];
+          for (const ry of rows) {
+            for (const cx of cols) {
+              const x = r.left + r.width * cx;
+              const y = r.top + r.height * ry;
+              const top = document.elementFromPoint(x, y) as HTMLElement | null;
+              if (!top) continue;
+              if (top.closest("h1,h2,h3,h4,h5,h6,p,a,button")) continue;
+              const host = top.closest("section,[data-element_type]") as HTMLElement | null;
+              if (!host) continue;
+              if (host !== heroEl && !host.contains(heroEl) && !heroEl.contains(host)) continue;
+              points.push({ x, y });
+              if (points.length >= 4) break;
+            }
+            if (points.length >= 4) break;
+          }
+          return points.length > 0
+            ? { points, left: r.left, top: r.top, width: r.width, height: r.height }
+            : null;
+        }).catch(() => null);
         // Frame has no mouse API: offset into page coordinates and click.
         const off = await page.evaluate(() => {
           const f = document.querySelector("#elementor-preview-iframe") as HTMLElement | null;
@@ -104,35 +146,93 @@ export async function prepareEl4Step(page: Page, stepKey: string): Promise<void>
           const r = f.getBoundingClientRect();
           return { left: r.left, top: r.top };
         }).catch(() => null);
-        if (off) {
-          await page.mouse.click(off.left + hero.x, off.top + hero.y).catch(() => undefined);
-          await page.waitForTimeout(500).catch(() => undefined);
+        if (off && target) {
+          const wantSection = hero.kind === "background";
+          for (let i = 0; i < Math.min(target.points.length, 3); i++) {
+            const p = target.points[i];
+            await page.mouse.click(off.left + p.x, off.top + p.y).catch(() => undefined);
+            await page.waitForTimeout(500).catch(() => undefined);
+            const sel = await frame.evaluate(() => {
+              const ed = document.querySelector(".elementor-element-editable");
+              const host = ed ? (ed.closest("[data-element_type]") as HTMLElement | null) : null;
+              return {
+                type: host ? (host.getAttribute("data-element_type") || "?") : "none",
+                widget: host ? (host.getAttribute("data-widget_type") || "") : "",
+              };
+            }).catch(() => ({ type: "unknown", widget: "" }));
+            const panelTitle = await page.evaluate(() => {
+              const t = document.querySelector("#elementor-panel-header-title");
+              return t ? (((t as HTMLElement).innerText || "").trim().slice(0, 40) || "empty") : "no-panel-title";
+            }).catch(() => "unknown");
+            process.stdout.write(`[section-3-elementor-4:prepare:${stepKey}] click #${i} selected=${sel.type}/${sel.widget} panel="${panelTitle}"\n`);
+            const good = wantSection
+              ? (sel.type === "section" || sel.type === "container")
+              : (sel.widget.indexOf("image") !== -1 || sel.type === "widget");
+            if (good) break;
+          }
+        } else {
+          process.stdout.write(`[section-3-elementor-4:prepare:${stepKey}] no text-free click point (off=${off ? "ok" : "none"})\n`);
         }
-        const selected = await frame.evaluate(() => {
-          const sel = document.querySelector(".elementor-element-editable, [class*='-editing']");
-          return sel ? ((sel as HTMLElement).tagName || "?") : "none";
-        }).catch(() => "unknown");
-        process.stdout.write(`[section-3-elementor-4:prepare:${stepKey}] clicked ${hero.kind} hero, selected=${selected}\n`);
       }
       if (hero.kind === "background" && (stepKey === "open-library" || stepKey === "pick-image")) {
         // Banner photos have no image control on the Content tab: the
-        // Choose Image control lives under Style > Background.
+        // Choose Image control lives under Style > Background. Tabs are
+        // found by text so Elementor class renames cannot break this, and
+        // the probe logs what the panel actually shows for diagnosis.
         const styleTab = page.locator('.elementor-panel-navigation-tab[data-tab="style"]').first();
         const tabVisible = await styleTab.isVisible().catch(() => false);
-        process.stdout.write(`[section-3-elementor-4:prepare:${stepKey}] style tab visible=${tabVisible}\n`);
         if (tabVisible) {
           await styleTab.click({ timeout: 5000 }).catch(() => undefined);
           await page.waitForTimeout(700).catch(() => undefined);
+          process.stdout.write(`[section-3-elementor-4:prepare:${stepKey}] style tab clicked via data-tab\n`);
+        } else {
+          const tabProbe = await page.evaluate(() => {
+            const panel = document.querySelector("#elementor-panel");
+            if (!panel) return { tabs: [] as string[], clicked: "no-panel" };
+            const tabs: string[] = [];
+            let clicked = "none";
+            const all = panel.querySelectorAll("div,button,a,span");
+            for (let i = 0; i < all.length; i++) {
+              const el = all[i] as HTMLElement;
+              if (el.children.length !== 0) continue;
+              const t = ((el as HTMLElement).innerText || "").trim();
+              if (t !== "Content" && t !== "Style" && t !== "Advanced") continue;
+              tabs.push(t + "|" + ((el.className || "").toString().slice(0, 60)));
+              if (t === "Style" && clicked === "none") {
+                const r = el.getBoundingClientRect();
+                if (r.width > 4 && r.height > 4) {
+                  el.click();
+                  clicked = "style:" + ((el.className || "").toString().slice(0, 60));
+                } else clicked = "style-hidden";
+              }
+            }
+            return { tabs, clicked };
+          }).catch(() => ({ tabs: [] as string[], clicked: "probe-failed" }));
+          process.stdout.write(`[section-3-elementor-4:prepare:${stepKey}] style tabs=${JSON.stringify(tabProbe.tabs).slice(0, 300)} clicked=${tabProbe.clicked}\n`);
+          await page.waitForTimeout(700).catch(() => undefined);
         }
         const chooseNow = await page.locator("button:has-text('Choose Image')").first().isVisible().catch(() => false);
-        const bgHead = page.locator(".elementor-control-background_background .elementor-panel-heading-title").first();
-        const headVisible = await bgHead.isVisible().catch(() => false);
-        process.stdout.write(`[section-3-elementor-4:prepare:${stepKey}] background heading visible=${headVisible} choose-image visible=${chooseNow}\n`);
-        if (!chooseNow && headVisible) {
-          await bgHead.click({ timeout: 5000 }).catch(() => undefined);
+        if (!chooseNow) {
+          const bgProbe = await page.evaluate(() => {
+            const panel = document.querySelector("#elementor-panel");
+            if (!panel) return "no-panel";
+            const all = panel.querySelectorAll("div,span");
+            for (let i = 0; i < all.length; i++) {
+              const el = all[i] as HTMLElement;
+              if (el.children.length !== 0) continue;
+              if (((el as HTMLElement).innerText || "").trim() !== "Background") continue;
+              const r = el.getBoundingClientRect();
+              if (r.width < 4 || r.height < 4) continue;
+              el.click();
+              return "background:" + ((el.className || "").toString().slice(0, 60));
+            }
+            return "not-found";
+          }).catch(() => "probe-failed");
           await page.waitForTimeout(500).catch(() => undefined);
           const reopened = await page.locator("button:has-text('Choose Image')").first().isVisible().catch(() => false);
-          process.stdout.write(`[section-3-elementor-4:prepare:${stepKey}] after background expand choose-image visible=${reopened}\n`);
+          process.stdout.write(`[section-3-elementor-4:prepare:${stepKey}] background heading clicked=${bgProbe} choose-image visible=${reopened}\n`);
+        } else {
+          process.stdout.write(`[section-3-elementor-4:prepare:${stepKey}] choose-image already visible after style tab\n`);
         }
       }
     }
@@ -191,6 +291,29 @@ export async function annotateEl4Step(page: Page, stepKey: string): Promise<El4A
     // section when the banner is a background image (gx homepage).
     const frame = await editorFrame(page);
     if (frame) {
+      // Bring the hero back into view first: the canvas may have moved
+      // since prepare ran, and a box measured off-screen is useless.
+      await frame.evaluate(() => {
+        let best: HTMLElement | null = null;
+        let bestArea = 0;
+        const consider = (el: HTMLElement) => {
+          const b = el.getBoundingClientRect();
+          if (b.width < 200 || b.height < 100) return;
+          const area = b.width * b.height;
+          if (area > bestArea) { bestArea = area; best = el; }
+        };
+        const imgs = document.querySelectorAll("img");
+        for (let i = 0; i < imgs.length; i++) consider(imgs[i] as HTMLElement);
+        const secs = document.querySelectorAll("section, [data-element_type='container']");
+        for (let i = 0; i < secs.length; i++) {
+          const h = secs[i] as HTMLElement;
+          const bi = window.getComputedStyle(h).backgroundImage || "";
+          if (bi === "none" || bi.indexOf("url(") === -1) continue;
+          consider(h);
+        }
+        if (best) (best as HTMLElement).scrollIntoView({ block: "center", inline: "nearest" });
+      }).catch(() => undefined);
+      await page.waitForTimeout(500).catch(() => undefined);
       const r = await frame.evaluate(() => {
         let img: { left: number; top: number; width: number; height: number; area: number } | null = null;
         const imgs = document.querySelectorAll("img");
