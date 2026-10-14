@@ -63,15 +63,40 @@ export async function waitForEl5Stable(page: Page): Promise<void> {
   }
 }
 
+/** Wait until the Elementor side panel is ready: it loads separately from
+ *  the canvas, and clicking/filling before it appears silently does nothing. */
+export async function waitForEl5Panel(page: Page, stepKey: string): Promise<boolean> {
+  for (let t = 0; t < 30; t++) {
+    const ready = await page.evaluate(() => {
+      const panel = document.querySelector("#elementor-panel") as HTMLElement | null;
+      if (!panel) return false;
+      if (panel.getBoundingClientRect().width < 10) return false;
+      const title = document.querySelector("#elementor-panel-header-title") as HTMLElement | null;
+      return Boolean(title && (title.innerText || "").trim());
+    }).catch(() => false);
+    if (ready) {
+      process.stdout.write(`[section-3-elementor-5:prepare:${stepKey}] panel ready=true\n`);
+      return true;
+    }
+    await page.waitForTimeout(1000).catch(() => undefined);
+  }
+  process.stdout.write(`[section-3-elementor-5:prepare:${stepKey}] panel ready=false\n`);
+  return false;
+}
+
 /** Select the CTA button, edit its label, set its URL (all unsaved). */
 export async function prepareEl5Step(page: Page, stepKey: string): Promise<void> {
   await waitForEl5Stable(page);
+  if (!(await waitForEl5Panel(page, stepKey))) return;
   try {
     const frame = await editorFrame(page);
     if (!frame) return;
     if (stepKey === "select-button" || stepKey === "edit-button-text" || stepKey === "set-button-url") {
-      // Find the CTA button (VIEW PRODUCTS preferred), scroll it into view.
-      const found = await frame.evaluate(() => {
+      // Find the CTA button (VIEW PRODUCTS preferred), polling while the
+      // canvas finishes rendering; scroll it into view once found.
+      let found: { via: string } | null = null;
+      for (let t = 0; t < 8 && !found; t++) {
+        found = await frame.evaluate(() => {
         let el: Element | null = null;
         let via = "";
         const links = document.querySelectorAll("a");
@@ -96,6 +121,11 @@ export async function prepareEl5Step(page: Page, stepKey: string): Promise<void>
         }
         return via ? { via } : null;
       }).catch(() => null);
+        if (!found) await page.waitForTimeout(1000).catch(() => undefined);
+      }
+      if (!found) {
+        process.stdout.write(`[section-3-elementor-5:prepare:${stepKey}] button not found after retries\n`);
+      }
       // Settle: wait until the button stops moving and is on-screen.
       let rect: { left: number; top: number; width: number; height: number } | null = null;
       for (let t = 0; t < 6; t++) {
