@@ -37,9 +37,9 @@ export const buildEl4Steps = (startIndex: number): { steps: PlanStep[]; nextInde
   const steps = [
     el4Step("select-image", i++, "Select the Hero Image", "Click the large hero image [Hero Image] on the canvas to select it.",
       "click", ["#elementor-preview-iframe"], ["Hero Image"], "The image toolbar appears above it."),
-    el4Step("open-library", i++, "Open the Media Library", "In the side panel, click Choose Image [Media Library] (under the Style tab for banner photos) to browse uploaded photos.",
+    el4Step("open-library", i++, "Open the Media Library", "Click Choose Image [Media Library] in the side panel to browse uploaded photos.",
       "click", ["#elementor-preview-iframe"], ["Media Library"], "Pick from existing uploads first."),
-    el4Step("pick-image", i++, "Pick a Replacement", "Click any thumbnail [Replacement Photo] to swap it in. Nothing saves until Publish.",
+    el4Step("pick-image", i++, "Pick a Replacement", "Click any thumbnail [Replacement Photo] to choose it. Do not click Select — nothing saves until Publish.",
       "click", ["#elementor-preview-iframe"], ["Replacement Photo"], "Reload discards the swap until you approve it."),
   ];
   return { steps, nextIndex: i };
@@ -74,14 +74,23 @@ export async function prepareEl4Step(page: Page, stepKey: string): Promise<void>
       // Mark the hero and scroll it into view before measuring (rects taken
       // while it is off-screen photograph as "no annotation").
       const hero = await frame.evaluate(() => {
+        // Prefer a real Image widget (e.g. the about photo): clicking it
+        // opens the photo controls with the Choose Image tool. Background
+        // banners are only a fallback.
         let img: Element | null = null;
         let imgArea = 0;
-        const imgs = document.querySelectorAll("img");
-        for (let i = 0; i < imgs.length; i++) {
-          const r = (imgs[i] as HTMLElement).getBoundingClientRect();
+        let imgId = "";
+        const widgets = document.querySelectorAll("[data-widget_type='image.default'], .elementor-widget-image");
+        for (let i = 0; i < widgets.length; i++) {
+          const photo = widgets[i].querySelector("img") as HTMLElement | null;
+          if (!photo) continue;
+          const r = photo.getBoundingClientRect();
           if (r.width < 200 || r.height < 100) continue;
           const area = r.width * r.height;
-          if (area > imgArea) { imgArea = area; img = imgs[i]; }
+          if (area > imgArea) {
+            imgArea = area; img = photo;
+            imgId = (widgets[i] as HTMLElement).getAttribute("data-id") || "";
+          }
         }
         let bg: Element | null = null;
         let bgArea = 0;
@@ -97,16 +106,17 @@ export async function prepareEl4Step(page: Page, stepKey: string): Promise<void>
         }
         let el: Element | null = null;
         let kind = "none";
-        if (img && (!bg || bgArea < imgArea * 3)) { el = img; kind = "widget"; }
+        let id = "";
+        if (img) { el = img; kind = "widget"; id = imgId; }
         else if (bg) { el = bg; kind = "background"; }
         if (el) {
           (el as HTMLElement).scrollIntoView({ block: "center", inline: "nearest" });
           try { ((el as HTMLElement).dataset as Record<string, string>).el4hero = "1"; } catch { /* ignore */ }
           (document as unknown as { __el4hero?: Element }).__el4hero = el;
         }
-        return { kind };
-      }).catch(() => ({ kind: "unknown" }) as const);
-      process.stdout.write(`[section-3-elementor-4:prepare:${stepKey}] hero kind=${hero.kind}\n`);
+        return { kind, id };
+      }).catch(() => ({ kind: "unknown", id: "" }) as const);
+      process.stdout.write(`[section-3-elementor-4:prepare:${stepKey}] hero kind=${hero.kind} id=${(hero as { id?: string }).id || ""}\n`);
       await page.waitForTimeout(700).catch(() => undefined);
       if (hero.kind === "widget" || hero.kind === "background") {
         // Sample click points whose top element belongs to the hero, not to
@@ -211,7 +221,7 @@ export async function prepareEl4Step(page: Page, stepKey: string): Promise<void>
           process.stdout.write(`[section-3-elementor-4:prepare:${stepKey}] style tabs=${JSON.stringify(tabProbe.tabs).slice(0, 300)} clicked=${tabProbe.clicked}\n`);
           await page.waitForTimeout(700).catch(() => undefined);
         }
-        const chooseNow = await page.locator("button:has-text('Choose Image')").first().isVisible().catch(() => false);
+        const chooseNow = await page.locator(".elementor-control-media__replace, button:has-text('Choose Image')").first().isVisible().catch(() => false);
         if (!chooseNow) {
           const bgProbe = await page.evaluate(() => {
             const panel = document.querySelector("#elementor-panel");
@@ -229,7 +239,7 @@ export async function prepareEl4Step(page: Page, stepKey: string): Promise<void>
             return "not-found";
           }).catch(() => "probe-failed");
           await page.waitForTimeout(500).catch(() => undefined);
-          const reopened = await page.locator("button:has-text('Choose Image')").first().isVisible().catch(() => false);
+          const reopened = await page.locator(".elementor-control-media__replace, button:has-text('Choose Image')").first().isVisible().catch(() => false);
           process.stdout.write(`[section-3-elementor-4:prepare:${stepKey}] background heading clicked=${bgProbe} choose-image visible=${reopened}\n`);
         } else {
           process.stdout.write(`[section-3-elementor-4:prepare:${stepKey}] choose-image already visible after style tab\n`);
@@ -237,18 +247,39 @@ export async function prepareEl4Step(page: Page, stepKey: string): Promise<void>
       }
     }
     if (stepKey === "open-library" || stepKey === "pick-image") {
-      const choose = page.locator("button:has-text('Choose Image')").first();
-      const chooseVisible = await choose.isVisible().catch(() => false);
-      process.stdout.write(`[section-3-elementor-4:prepare:${stepKey}] choose-image visible=${chooseVisible}\n`);
-      if ((stepKey === "open-library" || stepKey === "pick-image") && chooseVisible) {
-        await choose.click({ timeout: 5000 }).catch(() => undefined);
+      // The Choose Image control is a div (elementor-control-media__replace),
+      // not a button: look for the div first, fall back to a button.
+      const replaceTool = page.locator(".elementor-control-media__replace").first();
+      const chooseBtn = page.locator("button:has-text('Choose Image')").first();
+      const divVisible = await replaceTool.isVisible().catch(() => false);
+      const btnVisible = await chooseBtn.isVisible().catch(() => false);
+      const chooseVisible = divVisible || btnVisible;
+      process.stdout.write(`[section-3-elementor-4:prepare:${stepKey}] choose-image visible=${chooseVisible} via=${divVisible ? "replace-div" : "button"}\n`);
+      if (chooseVisible) {
+        if (divVisible) await replaceTool.click({ timeout: 5000 }).catch(() => undefined);
+        else await chooseBtn.click({ timeout: 5000 }).catch(() => undefined);
         await page.waitForTimeout(800).catch(() => undefined);
       }
       const modal = await page.locator(".attachments-wrapper li.attachment").count().catch(() => 0);
       process.stdout.write(`[section-3-elementor-4:prepare:${stepKey}] media thumbnails visible=${modal}\n`);
       if (stepKey === "pick-image" && modal > 0) {
-        await page.locator(".attachments-wrapper li.attachment").first().click({ timeout: 5000 }).catch(() => undefined);
-        await page.waitForTimeout(400).catch(() => undefined);
+        // Click a thumbnail whose photo has actually loaded (skip blank
+        // placeholders), and log which file was picked.
+        const picked = await page.evaluate(() => {
+          const thumbs = document.querySelectorAll(".attachments-wrapper li.attachment");
+          const nameOf = (li: Element): string =>
+            ((li.getAttribute("data-id") || li.textContent || "").trim().slice(0, 60));
+          for (let i = 0; i < thumbs.length; i++) {
+            const img = thumbs[i].querySelector("img") as HTMLImageElement | null;
+            if (img && img.complete && img.naturalWidth > 10) return { index: i, name: nameOf(thumbs[i]) };
+          }
+          return thumbs.length > 0 ? { index: 0, name: nameOf(thumbs[0]) } : null;
+        }).catch(() => null);
+        if (picked) {
+          await page.locator(".attachments-wrapper li.attachment").nth(picked.index).click({ timeout: 5000 }).catch(() => undefined);
+          await page.waitForTimeout(400).catch(() => undefined);
+          process.stdout.write(`[section-3-elementor-4:prepare:${stepKey}] picked thumbnail #${picked.index} "${picked.name}"\n`);
+        }
       }
     }
   } catch {
@@ -293,6 +324,7 @@ export async function annotateEl4Step(page: Page, stepKey: string): Promise<El4A
     if (frame) {
       // Bring the hero back into view first: the canvas may have moved
       // since prepare ran, and a box measured off-screen is useless.
+      // Prefer the Image widget; background banners are only a fallback.
       await frame.evaluate(() => {
         let best: HTMLElement | null = null;
         let bestArea = 0;
@@ -302,28 +334,35 @@ export async function annotateEl4Step(page: Page, stepKey: string): Promise<El4A
           const area = b.width * b.height;
           if (area > bestArea) { bestArea = area; best = el; }
         };
-        const imgs = document.querySelectorAll("img");
-        for (let i = 0; i < imgs.length; i++) consider(imgs[i] as HTMLElement);
-        const secs = document.querySelectorAll("section, [data-element_type='container']");
-        for (let i = 0; i < secs.length; i++) {
-          const h = secs[i] as HTMLElement;
-          const bi = window.getComputedStyle(h).backgroundImage || "";
-          if (bi === "none" || bi.indexOf("url(") === -1) continue;
-          consider(h);
+        const widgets = document.querySelectorAll("[data-widget_type='image.default'], .elementor-widget-image");
+        for (let i = 0; i < widgets.length; i++) {
+          const photo = widgets[i].querySelector("img") as HTMLElement | null;
+          if (photo) consider(photo);
+        }
+        if (!best) {
+          const secs = document.querySelectorAll("section, [data-element_type='container']");
+          for (let i = 0; i < secs.length; i++) {
+            const h = secs[i] as HTMLElement;
+            const bi = window.getComputedStyle(h).backgroundImage || "";
+            if (bi === "none" || bi.indexOf("url(") === -1) continue;
+            consider(h);
+          }
         }
         if (best) (best as HTMLElement).scrollIntoView({ block: "center", inline: "nearest" });
       }).catch(() => undefined);
       await page.waitForTimeout(500).catch(() => undefined);
       const r = await frame.evaluate(() => {
         let img: { left: number; top: number; width: number; height: number; area: number } | null = null;
-        const imgs = document.querySelectorAll("img");
-        for (let i = 0; i < imgs.length; i++) {
-          const h = imgs[i] as HTMLElement;
-          const b = h.getBoundingClientRect();
+        const widgets = document.querySelectorAll("[data-widget_type='image.default'], .elementor-widget-image");
+        for (let i = 0; i < widgets.length; i++) {
+          const photo = widgets[i].querySelector("img") as HTMLElement | null;
+          if (!photo) continue;
+          const b = photo.getBoundingClientRect();
           if (b.width < 200 || b.height < 100) continue;
           const area = b.width * b.height;
           if (!img || area > img.area) img = { left: b.left, top: b.top, width: b.width, height: b.height, area };
         }
+        if (img) return img;
         let bg: { left: number; top: number; width: number; height: number; area: number } | null = null;
         const secs = document.querySelectorAll("section, [data-element_type='container']");
         for (let i = 0; i < secs.length; i++) {
@@ -335,7 +374,6 @@ export async function annotateEl4Step(page: Page, stepKey: string): Promise<El4A
           const area = b.width * b.height;
           if (!bg || area > bg.area) bg = { left: b.left, top: b.top, width: b.width, height: b.height, area };
         }
-        if (img && (!bg || bg.area < img.area * 3)) return img;
         return bg;
       }).catch(() => null) as { left: number; top: number; width: number; height: number } | null;
       if (r) {
@@ -364,6 +402,14 @@ export async function annotateEl4Step(page: Page, stepKey: string): Promise<El4A
       const modal = document.querySelector(".media-modal-content, .media-modal");
       const m = modal ? visible(modal) : null;
       if (m) return m;
+      // The Choose Image control is a div, not a button (exact text match
+      // so panel groups with longer labels are not boxed by mistake).
+      const divs = document.querySelectorAll("div");
+      for (let i = 0; i < divs.length; i++) {
+        if (((divs[i] as HTMLElement).innerText || "").trim() !== "Choose Image") continue;
+        const r = visible(divs[i]);
+        if (r) return r;
+      }
       const btns = document.querySelectorAll("button");
       for (let i = 0; i < btns.length; i++) {
         if (((btns[i] as HTMLElement).innerText || "").indexOf("Choose Image") === -1) continue;
@@ -374,8 +420,8 @@ export async function annotateEl4Step(page: Page, stepKey: string): Promise<El4A
     }).catch(() => null);
     box = found as { left: number; top: number; width: number; height: number } | null;
   } else {
-    // Box the replacement thumbnail itself (what prepare just clicked);
-    // fall back to the Insert button.
+    // Box the modal's Select button (shown, never clicked: nothing saves
+    // until Publish), then the chosen thumbnail as fallback.
     const found = await page.evaluate(() => {
       const visible = (h: Element) => {
         const el = h as HTMLElement;
@@ -385,15 +431,23 @@ export async function annotateEl4Step(page: Page, stepKey: string): Promise<El4A
         if (r.width < 10 || r.height < 10) return null;
         return { left: r.left, top: r.top, width: r.width, height: r.height };
       };
+      const selectBtn = document.querySelector(".media-button-select");
+      const s = selectBtn ? visible(selectBtn) : null;
+      if (s) return s;
+      const btns = document.querySelectorAll(".media-modal button");
+      for (let i = 0; i < btns.length; i++) {
+        if (((btns[i] as HTMLElement).innerText || "").trim() !== "Select") continue;
+        const r = visible(btns[i]);
+        if (r) return r;
+      }
+      const chosen = document.querySelector(".attachments-wrapper li.attachment.selected");
+      if (chosen) {
+        const r = visible(chosen);
+        if (r) return r;
+      }
       const thumbs = document.querySelectorAll(".attachments-wrapper li.attachment");
       if (thumbs.length > 0) {
         const r = visible(thumbs[0]);
-        if (r) return r;
-      }
-      const btns = document.querySelectorAll("button");
-      for (let i = 0; i < btns.length; i++) {
-        if (((btns[i] as HTMLElement).innerText || "").indexOf("Insert") === -1) continue;
-        const r = visible(btns[i]);
         if (r) return r;
       }
       return null;
