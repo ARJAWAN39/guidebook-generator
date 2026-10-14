@@ -70,17 +70,131 @@ export async function prepareEl5Step(page: Page, stepKey: string): Promise<void>
     const frame = await editorFrame(page);
     if (!frame) return;
     if (stepKey === "select-button" || stepKey === "edit-button-text" || stepKey === "set-button-url") {
-      const btn = frame.locator("a:has-text('VIEW PRODUCTS'), .elementor-button").first();
-      await btn.click({ timeout: 5000 }).catch(() => undefined);
-      await page.waitForTimeout(400);
+      // Find the CTA button (VIEW PRODUCTS preferred), scroll it into view.
+      const found = await frame.evaluate(() => {
+        let el: Element | null = null;
+        let via = "";
+        const links = document.querySelectorAll("a");
+        for (let i = 0; i < links.length; i++) {
+          if ((((links[i] as HTMLElement).innerText) || "").toUpperCase().indexOf("VIEW PRODUCTS") === -1) continue;
+          const r = (links[i] as HTMLElement).getBoundingClientRect();
+          if (r.width < 40 || r.height < 10) continue;
+          el = links[i]; via = "view-products"; break;
+        }
+        if (!el) {
+          const btns = document.querySelectorAll(".elementor-button");
+          for (let i = 0; i < btns.length; i++) {
+            const r = (btns[i] as HTMLElement).getBoundingClientRect();
+            if (r.width < 40 || r.height < 10) continue;
+            el = btns[i]; via = "fallback"; break;
+          }
+        }
+        if (el) {
+          (el as HTMLElement).scrollIntoView({ block: "center", inline: "nearest" });
+          try { ((el as HTMLElement).dataset as Record<string, string>).el5btn = "1"; } catch { /* ignore */ }
+          (document as unknown as { __el5btn?: Element }).__el5btn = el;
+        }
+        return via ? { via } : null;
+      }).catch(() => null);
+      // Settle: wait until the button stops moving and is on-screen.
+      let rect: { left: number; top: number; width: number; height: number } | null = null;
+      for (let t = 0; t < 6; t++) {
+        const cur = await frame.evaluate(() => {
+          const doc = document as unknown as { __el5btn?: Element };
+          const b = (doc.__el5btn || document.querySelector("[data-el5btn='1']")) as HTMLElement | null;
+          if (!b) return null;
+          const r = b.getBoundingClientRect();
+          return { left: Math.round(r.left), top: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height), vw: window.innerWidth, vh: window.innerHeight };
+        }).catch(() => null);
+        if (cur && cur.left < cur.vw && cur.top < cur.vh && cur.left + cur.width > 0 && cur.top + cur.height > 0) {
+          if (rect && rect.left === cur.left && rect.top === cur.top && rect.width === cur.width && rect.height === cur.height) { rect = cur; break; }
+          rect = cur;
+        }
+        await page.waitForTimeout(400).catch(() => undefined);
+      }
+      const off = await page.evaluate(() => {
+        const f = document.querySelector("#elementor-preview-iframe") as HTMLElement | null;
+        if (!f) return null;
+        const r = f.getBoundingClientRect();
+        return { left: r.left, top: r.top };
+      }).catch(() => null);
+      if (off && rect && found) {
+        await page.mouse.click(off.left + rect.left + rect.width / 2, off.top + rect.top + rect.height / 2).catch(() => undefined);
+        await page.waitForTimeout(500).catch(() => undefined);
+      } else {
+        process.stdout.write(`[section-3-elementor-5:prepare:${stepKey}] no button (found=${found ? found.via : "none"} settled=${rect ? "ok" : "none"} off=${off ? "ok" : "none"})\n`);
+      }
+      const sel = await frame.evaluate(() => {
+        const ed = document.querySelector(".elementor-element-editable");
+        const host = ed ? (ed.closest("[data-element_type]") as HTMLElement | null) : null;
+        return {
+          type: host ? (host.getAttribute("data-element_type") || "?") : "none",
+          widget: host ? (host.getAttribute("data-widget_type") || "") : "",
+        };
+      }).catch(() => ({ type: "unknown", widget: "" }));
+      const panelTitle = await page.evaluate(() => {
+        const t = document.querySelector("#elementor-panel-header-title");
+        return t ? ((((t as HTMLElement).innerText || "").trim().slice(0, 40) || "empty")) : "no-panel-title";
+      }).catch(() => "unknown");
+      process.stdout.write(`[section-3-elementor-5:prepare:${stepKey}] button via=${found ? found.via : "none"} selected=${sel.type}/${sel.widget} panel="${panelTitle}"\n`);
+      // Close the Structure/navigator popup when open: it covers the canvas.
+      const structClosed = await page.evaluate(() => {
+        const closeish = (b: HTMLElement): boolean => {
+          const aria = (((b.getAttribute("aria-label") || "").trim() || "").toLowerCase());
+          const title = (((b.getAttribute("title") || "").trim() || "").toLowerCase());
+          if (aria === "close" || title === "close") return true;
+          const txt = ((b as HTMLElement).innerText || "").trim();
+          if (txt === "×" || txt === "x" || txt === "Close") return true;
+          const cls = ((((b as HTMLElement).className || "") as unknown as string).toString() || "").toLowerCase();
+          if (cls.indexOf("close") !== -1) return true;
+          const icon = b.querySelector("i,svg");
+          if (icon) {
+            const ic = ((((icon as HTMLElement).className || "") as unknown as string).toString() || "").toLowerCase();
+            if (ic.indexOf("close") !== -1) return true;
+          }
+          return false;
+        };
+        const cands = document.querySelectorAll("button, [role='button']");
+        for (let i = 0; i < cands.length; i++) {
+          const b = cands[i] as HTMLElement;
+          if (!closeish(b)) continue;
+          let node: HTMLElement | null = b;
+          let ok = false;
+          for (let d = 0; d < 6 && node; d++) {
+            const t = node.innerText || "";
+            if (t.indexOf("Structure") !== -1 && t.length < 8000) { ok = true; break; }
+            node = node.parentElement;
+          }
+          if (!ok) continue;
+          const r = b.getBoundingClientRect();
+          if (r.width < 4 || r.height < 4) continue;
+          b.click();
+          return "clicked";
+        }
+        return "none-open";
+      }).catch(() => "probe-failed");
+      if (structClosed !== "none-open") {
+        process.stdout.write(`[section-3-elementor-5:prepare:${stepKey}] structure popup=${structClosed}\n`);
+        await page.waitForTimeout(300).catch(() => undefined);
+      }
     }
     if (stepKey === "edit-button-text") {
-      await page.locator("input[data-setting='text']").first().fill("Guidebook Demo Button").catch(() => undefined);
-      await page.waitForTimeout(400);
+      const field = page.locator("input[data-setting='text']").first();
+      const visible = await field.isVisible().catch(() => false);
+      process.stdout.write(`[section-3-elementor-5:prepare:${stepKey}] label field visible=${visible}\n`);
+      if (visible) {
+        await field.fill("Guidebook Demo Button").catch(() => undefined);
+        await page.waitForTimeout(400).catch(() => undefined);
+      }
     }
     if (stepKey === "set-button-url") {
-      await page.locator("input[data-setting='url'], input[placeholder*='URL' i]").first().fill("https://example.test/demo").catch(() => undefined);
-      await page.waitForTimeout(400);
+      const field = page.locator("input[data-setting='url'], input[placeholder*='URL' i]").first();
+      const visible = await field.isVisible().catch(() => false);
+      process.stdout.write(`[section-3-elementor-5:prepare:${stepKey}] link field visible=${visible}\n`);
+      if (visible) {
+        await field.fill("https://example.test/demo").catch(() => undefined);
+        await page.waitForTimeout(400).catch(() => undefined);
+      }
     }
   } catch {
     // Non-fatal.
@@ -106,16 +220,35 @@ export interface El5AnnotationResult {
 
 async function mainDocBox(page: Page, wantText: string): Promise<{ left: number; top: number; width: number; height: number } | null> {
   return page.evaluate((want) => {
+    const visible = (h: Element) => {
+      const el = h as HTMLElement;
+      const style = window.getComputedStyle(el);
+      if (style.display === "none" || style.visibility === "hidden") return null;
+      const r = el.getBoundingClientRect();
+      if (r.width < 10 || r.height < 10) return null;
+      return { left: r.left, top: r.top, width: r.width, height: r.height };
+    };
+    const matches = (h: Element): boolean => {
+      const el = h as HTMLElement;
+      const label = ((el as HTMLInputElement).placeholder || "") + " " + ((el as HTMLInputElement).value || "") + " " + (el.getAttribute("data-setting") || "");
+      return label.toLowerCase().indexOf(want.toLowerCase()) !== -1 || (el.innerText || "").indexOf(want) !== -1;
+    };
+    // Prefer the Elementor side panel: a document-wide search can land on
+    // unrelated admin-bar inputs with similar text.
+    const panel = document.querySelector("#elementor-panel");
+    if (panel) {
+      const els = panel.querySelectorAll("input, button");
+      for (let i = 0; i < els.length; i++) {
+        if (!matches(els[i])) continue;
+        const r = visible(els[i]);
+        if (r) return r;
+      }
+    }
     const els = document.querySelectorAll("input, button");
     for (let i = 0; i < els.length; i++) {
-      const h = els[i] as HTMLElement;
-      const style = window.getComputedStyle(h);
-      if (style.display === "none" || style.visibility === "hidden") continue;
-      const label = ((h as HTMLInputElement).placeholder || "") + " " + ((h as HTMLInputElement).value || "") + " " + (h.getAttribute("data-setting") || "");
-      if (label.toLowerCase().indexOf(want.toLowerCase()) === -1 && (h.innerText || "").indexOf(want) === -1) continue;
-      const r = h.getBoundingClientRect();
-      if (r.width < 10 || r.height < 10) continue;
-      return { left: r.left, top: r.top, width: r.width, height: r.height };
+      if (!matches(els[i])) continue;
+      const r = visible(els[i]);
+      if (r) return r;
     }
     return null;
   }, wantText).catch(() => null) as Promise<{ left: number; top: number; width: number; height: number } | null>;
@@ -124,6 +257,20 @@ async function mainDocBox(page: Page, wantText: string): Promise<{ left: number;
 async function frameButtonBox(page: Page): Promise<{ left: number; top: number; width: number; height: number } | null> {
   const frame = await editorFrame(page);
   if (!frame) return null;
+  // Bring the button into view first: a rect measured off-screen would
+  // photograph as "no annotation".
+  await frame.evaluate(() => {
+    const els = document.querySelectorAll("a.elementor-button, .elementor-button");
+    for (let i = 0; i < els.length; i++) {
+      const h = els[i] as HTMLElement;
+      const b = h.getBoundingClientRect();
+      if (b.width > 40 && b.height > 10) {
+        h.scrollIntoView({ block: "center", inline: "nearest" });
+        break;
+      }
+    }
+  }).catch(() => undefined);
+  await page.waitForTimeout(500).catch(() => undefined);
   const r = await frame.evaluate(() => {
     const els = document.querySelectorAll("a.elementor-button, .elementor-button");
     for (let i = 0; i < els.length; i++) {
@@ -156,6 +303,15 @@ export async function annotateEl5Step(page: Page, stepKey: string): Promise<El5A
     ? await frameButtonBox(page)
     : await mainDocBox(page, stepKey === "edit-button-text" ? "text" : "url");
   if (!box) return { count: 0, labels: [] };
+  // A box fully outside the viewport would photograph as "no annotation":
+  // fail loudly instead so the step records a reason.
+  const vp = page.viewportSize();
+  const vw0 = vp?.width ?? 1280;
+  const vh0 = vp?.height ?? 800;
+  if (box.left >= vw0 || box.top >= vh0 || box.left + box.width <= 0 || box.top + box.height <= 0) {
+    process.stdout.write(`[section-3-elementor-5:annotate:${stepKey}] box off-screen, failing loudly\n`);
+    return { count: 0, labels: [] };
+  }
   const full = { left: box.left, top: box.top, width: box.width, height: box.height, right: box.left + box.width, bottom: box.top + box.height };
   await page.evaluate(({ b }) => {
     const existing = document.querySelectorAll(".guidebook-annotation-box, .guidebook-annotation-badge");
@@ -198,6 +354,15 @@ export async function annotateEl5Step(page: Page, stepKey: string): Promise<El5A
       } else if (b.top - 104 >= 4) {
         const ax = Math.max(4, Math.min(cx - 14, vw - 32));
         const ay = Math.round(b.top - 98);
+        arrow = open + "left:" + ax + "px;top:" + ay + 'px;width:28px;height:100px;">'
+          + '<line x1="14" y1="2" x2="14" y2="78" stroke="#ffffff" stroke-width="8" stroke-linecap="round"/>'
+          + '<line x1="14" y1="2" x2="14" y2="78" stroke="' + ac + '" stroke-width="4" stroke-linecap="round"/>'
+          + '<path d="M14,96 L5,78 L23,78 Z" fill="' + ac + '" stroke="#ffffff" stroke-width="2"/>' + close;
+      } else {
+        // Tiny control with no side room: pin a down-pointer overlapping
+        // its top edge instead of drawing nothing.
+        const ax = Math.max(4, Math.min(cx - 14, vw - 32));
+        const ay = Math.max(4, Math.min(Math.round(b.top) + 2, vh - 104));
         arrow = open + "left:" + ax + "px;top:" + ay + 'px;width:28px;height:100px;">'
           + '<line x1="14" y1="2" x2="14" y2="78" stroke="#ffffff" stroke-width="8" stroke-linecap="round"/>'
           + '<line x1="14" y1="2" x2="14" y2="78" stroke="' + ac + '" stroke-width="4" stroke-linecap="round"/>'
