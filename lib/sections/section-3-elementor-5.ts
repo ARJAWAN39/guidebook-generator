@@ -243,7 +243,7 @@ export function renderButtonsSection(args: El5RenderArgs): string {
     const label = step?.step.labels?.join(" + ") || keys[i];
     md += `### 10.${i + 1} ${label}\n`;
     md += `${step?.step.instruction || ""}\n\n`;
-    md += renderScreenshot(step, step?.step.title || label, `8.${i + 1}`) || missingNote;
+    md += renderScreenshot(step, step?.step.title || label, `10.${i + 1}`) || missingNote;
   }
   return md;
 }
@@ -251,6 +251,16 @@ export function renderButtonsSection(args: El5RenderArgs): string {
 export const el5Section: SectionModule = {
   id: "section-3-elementor-5",
   title: "Update Buttons and Links",
+  guideTitle: "10. Update Buttons and Links",
+  tocLine: `- [10. Update Buttons and Links](#10-update-buttons-and-links)`,
+  takes: [{ key: "steps", slot: "el5", match: (s) => isEl5Step(s.step), many: true }],
+  renderGuide: (ctx, taken) =>
+    renderButtonsSection({
+      domain: ctx.domain,
+      steps: taken.steps,
+      renderScreenshot: ctx.renderScreenshot,
+      missingNote: ctx.missingNote,
+    }),
   buildSteps(_ctx: SiteDiscoveryContext, startIndex: number) {
     const { steps } = buildEl5Steps(startIndex);
     return { steps, nextIndex: startIndex + steps.length };

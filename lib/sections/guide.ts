@@ -1,15 +1,7 @@
 import type { PlanStep, SiteDiscoveryContext } from "../ai/planner";
 import type { ExecutedStep } from "../ai/synthesizer";
 import type { SectionModule } from "./types";
-import { section1 } from "./section-1";
-import { section2 } from "./section-2";
-import { section3 } from "./section-3-entry";
-import { el1Section } from "./section-3-elementor-1";
-import { el10Section } from "./section-3-elementor-10";
-import { el2Section } from "./section-3-elementor-2";
-import { el3Section } from "./section-3-elementor-3";
-import { el4Section } from "./section-3-elementor-4";
-import { el11Section } from "./section-3-elementor-11";
+import { el5Section } from "./section-3-elementor-5";
 
 /**
  * Single source of truth for the guide: to show a section file, list its
@@ -18,8 +10,7 @@ import { el11Section } from "./section-3-elementor-11";
  * (see SectionModule guide fields); this file only runs the engine.
  */
 export const GUIDE_SECTIONS: SectionModule[] = [
-  section1,
-  el4Section,
+  el5Section,
 ];
 
 export type { GuideTakeSpec, GuideRenderContext, GuideScreenshotRenderer } from "./types";

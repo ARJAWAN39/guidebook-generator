@@ -54,8 +54,8 @@ describe("AI Action Planner & Synthesizer", () => {
     expect(guidebook.markdown).toContain("CONFIDENTIAL");
     expect(guidebook.markdown).toContain("Table of Contents");
     expect(guidebook.markdown).toContain("Shinjiru Technology Sdn. Bhd.");
-    // Welcome-only guide: text only, no figures.
-    expect(guidebook.markdown).toContain("DO NOT TOUCH");
+    // El5-only guide: buttons section renders, no welcome section.
+    expect(guidebook.markdown).toContain("## 10. Update Buttons and Links");
     expect(guidebook.markdown).not.toContain("### 3.1 Entry Method A");
     expect(guidebook.markdown).not.toContain("Figure 3.1 —");
     expect(guidebook.markdown).not.toContain("## 2. System Access");
