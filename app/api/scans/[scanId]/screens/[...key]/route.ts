@@ -38,17 +38,17 @@ export async function GET(
   try {
     await authorize(request, scanId);
   } catch {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401, headers: { "Cache-Control": "no-store" } });
   }
   const key = (keyParts || []).join("/");
   if (!isServeableScreenKey(key)) {
-    return NextResponse.json({ error: "Invalid screenshot key" }, { status: 400 });
+    return NextResponse.json({ error: "Invalid screenshot key" }, { status: 400, headers: { "Cache-Control": "no-store" } });
   }
   try {
     const snapshot = await getScanSnapshot(scanId);
-    if (!snapshot) return NextResponse.json({ error: "Scan not found" }, { status: 404 });
+    if (!snapshot) return NextResponse.json({ error: "Scan not found" }, { status: 404, headers: { "Cache-Control": "no-store" } });
     if (!(await scanOwnsScreenKey(scanId, key))) {
-      return NextResponse.json({ error: "Screenshot not found for this scan" }, { status: 404 });
+      return NextResponse.json({ error: "Screenshot not found for this scan" }, { status: 404, headers: { "Cache-Control": "no-store" } });
     }
     const { bytes, contentType } = await getArtifactBytes(key);
     return new NextResponse(new Uint8Array(bytes), {
@@ -59,6 +59,6 @@ export async function GET(
       },
     });
   } catch {
-    return NextResponse.json({ error: "The scan service is temporarily unavailable" }, { status: 503 });
+    return NextResponse.json({ error: "The scan service is temporarily unavailable" }, { status: 503, headers: { "Cache-Control": "no-store" } });
   }
 }

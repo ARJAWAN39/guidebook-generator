@@ -64,8 +64,39 @@ export async function waitForEl4Stable(page: Page): Promise<void> {
   }
 }
 
+/** Wait until the editor canvas has fully loaded: every visible photo
+ *  complete with real pixels, so figures never show gray placeholder bars. */
+export async function waitForEl4CanvasLoaded(page: Page): Promise<void> {
+  const frame = await editorFrame(page);
+  if (!frame) return;
+  for (let t = 0; t < 30; t++) {
+    const st = await frame.evaluate(() => {
+      const imgs = document.querySelectorAll("img");
+      let incomplete = 0;
+      let blank = 0;
+      let total = 0;
+      for (let i = 0; i < imgs.length; i++) {
+        const im = imgs[i] as HTMLImageElement;
+        const r = im.getBoundingClientRect();
+        if (r.width < 50 || r.height < 50) continue;
+        total++;
+        if (!im.complete) incomplete++;
+        else if (im.naturalWidth < 10) blank++;
+      }
+      return { incomplete, blank, total };
+    }).catch(() => ({ incomplete: 0, blank: 0, total: 0 }));
+    if (st.incomplete === 0 && st.blank === 0) {
+      process.stdout.write(`[section-3-elementor-4:canvas-loaded] ${st.total} photos ready\n`);
+      return;
+    }
+    await page.waitForTimeout(500).catch(() => undefined);
+  }
+  process.stdout.write(`[section-3-elementor-4:canvas-loaded] timed out waiting\n`);
+}
+
 export async function prepareEl4Step(page: Page, stepKey: string): Promise<void> {
   await waitForEl4Stable(page);
+  await waitForEl4CanvasLoaded(page);
   try {
     const frame = await editorFrame(page);
     if (!frame) return;
@@ -420,6 +451,7 @@ export interface El4AnnotationResult {
 }
 
 export async function annotateEl4Step(page: Page, stepKey: string): Promise<El4AnnotationResult> {
+  await waitForEl4CanvasLoaded(page);
   const labels: Record<string, string> = {
     "select-image": "Hero Image",
     "open-library": "Media Library",

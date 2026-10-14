@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect, useRef } from "react";
 import { marked } from "marked";
 import { GuidebookData } from "../data/mockGuidebook";
 
@@ -21,6 +21,42 @@ export default function GuidebookView({ guidebook, onReset }: GuidebookViewProps
       return "<p>Error parsing markdown guidebook content.</p>";
     }
   }, [guidebook.markdown]);
+
+  // Figures load from the same-origin screens route: a photo viewed before
+  // its bytes finish uploading 404s once, so retry a few times before
+  // degrading to a note instead of a broken icon.
+  const contentRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const root = contentRef.current;
+    if (!root) return;
+    const swapBroken = (img: HTMLImageElement) => {
+      if (img.dataset.gbFallbackApplied) return;
+      img.dataset.gbFallbackApplied = "1";
+      const note = document.createElement("div");
+      note.textContent = "⚠️ Screenshot missing: the photo was not ready when viewed. Refresh the page — it loads once the scan finishes uploading.";
+      note.setAttribute("style", "border:1px solid rgba(225,29,72,.4);background:rgba(225,29,72,.08);color:#fda4af;border-radius:8px;padding:12px 16px;margin:12px 0;font-size:.85rem;");
+      img.replaceWith(note);
+    };
+    const retryOrSwap = (img: HTMLImageElement) => {
+      const n = Number(img.dataset.gbRetries || 0);
+      if (n >= 3) { swapBroken(img); return; }
+      img.dataset.gbRetries = String(n + 1);
+      window.setTimeout(() => {
+        const sep = img.src.includes("?") ? "&" : "?";
+        img.src = `${img.src.split("#")[0].split("?")[0]}${sep}retry=${n + 1}`;
+      }, 4000);
+    };
+    const onError = (e: Event) => {
+      const t = e.target as HTMLElement | null;
+      if (t && t.tagName === "IMG") retryOrSwap(t as HTMLImageElement);
+    };
+    root.addEventListener("error", onError, true);
+    root.querySelectorAll("img").forEach((img) => {
+      const el = img as HTMLImageElement;
+      if (el.complete && el.naturalWidth === 0) retryOrSwap(el);
+    });
+    return () => root.removeEventListener("error", onError, true);
+  }, [htmlContent]);
 
   const handleCopyMarkdown = () => {
     navigator.clipboard.writeText(guidebook.markdown);
@@ -155,6 +191,7 @@ export default function GuidebookView({ guidebook, onReset }: GuidebookViewProps
           <div className="glass-card" style={{ flex: 1, padding: "40px", background: "rgba(15, 23, 42, 0.75)", minWidth: 0 }}>
             <div
               className="guidebook-markdown"
+              ref={contentRef}
               dangerouslySetInnerHTML={{ __html: htmlContent }}
             />
           </div>
