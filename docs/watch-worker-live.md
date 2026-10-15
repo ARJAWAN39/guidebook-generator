@@ -31,24 +31,23 @@ headless everywhere else. Staging behavior is unchanged.
    HEADED=1
    ```
 
-## Demo run
+## Demo run (one command)
 
-1. Make sure no scan is running (dashboard, or DB check for
-   `status='running'`). Two workers must never share the queue.
-2. Pause the staging worker (leave web/postgres/redis/minio up):
-   `ssh guidebook-staging 'cd ~/guidebook-gen && docker compose stop worker'`
-3. Start tunnels (see above), then locally:
-   ```sh
-   set -a; source .env.headed; set +a
-   HEADED=1 npm run worker
-   ```
-   Expect: `WordPress evidence worker listening on wordpress-evidence-scans.`
-4. Trigger the scan from the dashboard as usual. A Chromium window opens on
-   your screen — do not touch its mouse/keyboard; watch only. Follow along in
-   the terminal via the `[section-3-elementor-*]` log lines.
-5. When done: Ctrl+C the local worker, then unpause staging:
-   `ssh guidebook-staging 'cd ~/guidebook-gen && docker compose start worker'`
-   and confirm `listening...` in `docker logs guidebook-gen-worker-1`.
+```sh
+npm run watch
+```
+
+That single command does everything below automatically: refuses if a scan
+is running, stops the staging worker, opens the tunnels, verifies Chromium
+and `DISPLAY`, runs the worker headed, and on exit (even Ctrl+C) kills the
+tunnels and starts the staging worker back (verifying `listening`). Trigger
+the scan from the dashboard once it prints "listening", then hands off —
+watch Chromium plus the `[section-3-elementor-*]` log lines.
+
+One-time setup first: create `.env.headed` (git-ignored, never commit) per
+the previous section. Without it, `npm run watch` stops at preflight and
+tells you so. The manual steps that follow are the fallback if the script
+ever needs bypassing.
 
 ## Rules
 
