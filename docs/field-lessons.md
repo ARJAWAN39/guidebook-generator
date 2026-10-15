@@ -70,6 +70,10 @@ restart to pick up code; web bakes code into its image, so it needs a rebuild.
 
 - Staging cannot `git pull` (deploy key denied): deploy = `git archive`.
   VPS `git log` is stale; the working tree is truth.
+- SSH tunnel targets resolve on the VPS host, NOT inside Docker networks:
+  use VPS-localhost ports (publish loopback-only ports in compose for
+  postgres/redis), never service names. TCP-accept proves nothing — verify
+  with a real protocol ping (Redis PING) before starting work.
 - Swap is nearly full and the rasterizer stalls under pressure: screenshot IPC
   timeouts and slow panel loads are environmental, not code bugs. Retry and
   gate; do not "fix" timing with longer blind sleeps.
