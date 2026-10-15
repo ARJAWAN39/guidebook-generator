@@ -22,10 +22,15 @@ restart to pick up code; web bakes code into its image, so it needs a rebuild.
 - 2026-10-14 — Clicking a banner headline selects the headline (H6), never
   the section. Sample click points with `elementFromPoint`; skip points whose
   top element is text; verify `selected=section/container` + panel title.
-- 2026-10-14 — Sticky-header controls hide under Elementor chrome
-  (`DIV.elementor-document-handle`). Skipping covered points is correct, but
-  have a fallback: DOM `.click()` is acceptable ONLY through Elementor chrome,
-  never through real content (that means wrong target).
+- 2026-10-15 — Header/footer-template buttons need a document switch first.
+  Get A Quote lives in the Header-Ejaj document, not the page: clicking from
+  the page editor selects nothing. Skip header/footer candidates
+  (`data-elementor-type="header|footer"`, `header`, theme locations) and
+  prefer in-page buttons (Get Started style); log `skipped-header` /
+  `only header-template buttons`. If only header buttons exist, fail loud.
+- 2026-10-15 — Sticky-header controls hide under `DIV.elementor-document-handle`.
+  Check the top element per candidate point, skip covered ones, retry; DOM
+  `.click()` is acceptable ONLY through Elementor chrome, never real content.
 - 2026-10-14 — Every scan step loads a fresh page, so every step must select
   for itself. Never assume selection carries over from a previous step.
 - 2026-10-14 — Gate on the side panel, not just the canvas. `#elementor-panel`

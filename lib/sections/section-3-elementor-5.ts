@@ -95,12 +95,21 @@ export async function prepareEl5Step(page: Page, stepKey: string): Promise<void>
       // Understand the page first: list every button-like control with its
       // real label and link, rank call-to-action likeness, pick the best.
       // No hardcoded labels: gx says VIEW PRODUCTS, Earthen says Get a Quote.
+      // Header/footer-template buttons are skipped: they live in a separate
+      // Elementor document needing a document switch first (Header-Ejaj).
       let found: { via: string; label: string } | null = null;
-      for (let t = 0; t < 8 && !found; t++) {
-        found = await frame.evaluate(() => {
+      let headerSkipped: string[] = [];
+      for (let t = 0; t < 8 && !found && headerSkipped.length === 0; t++) {
+        const res: { via: string; label: string } | { skipped: string[] } | null = await frame.evaluate(() => {
         const CTA_WORDS = ["view", "product", "quote", "contact", "shop", "buy", "get", "learn", "more", "read", "sign", "start", "book", "call", "demo", "trial", "order", "price", "service"];
         const els = document.querySelectorAll("a.elementor-button, .elementor-button a, .elementor-button, a.wp-element-button, .wp-block-button__link");
         const table: { text: string; href: string; score: number }[] = [];
+        const skipped: string[] = [];
+        const inHeaderFooter = (h: HTMLElement): string => {
+          const t = h.closest('[data-elementor-type="header"],[data-elementor-type="footer"],header,footer,.elementor-location-header,.elementor-location-footer') as HTMLElement | null;
+          if (!t) return "";
+          return ((t.getAttribute && t.getAttribute("data-elementor-type")) || t.tagName || "header").toLowerCase();
+        };
         let best: Element | null = null;
         let bestScore = -1;
         let bestLabel = "";
@@ -110,6 +119,11 @@ export async function prepareEl5Step(page: Page, stepKey: string): Promise<void>
           if (r.width < 40 || r.height < 10) continue;
           const text = ((h.innerText || "").replace(/\s+/g, " ").trim()).slice(0, 40);
           if (!text) continue;
+          const chrome = inHeaderFooter(h);
+          if (chrome) {
+            if (skipped.length < 6) skipped.push(`${text} (${chrome})`);
+            continue;
+          }
           const href = (h as HTMLAnchorElement).href || h.getAttribute("href") || "";
           const words = text.split(" ").length;
           let score = 0;
@@ -132,13 +146,20 @@ export async function prepareEl5Step(page: Page, stepKey: string): Promise<void>
           (document as unknown as { __el5btn?: Element }).__el5btn = best;
           return { via: `cta-score-${bestScore}`, label: bestLabel };
         }
+        if (skipped.length > 0) return { skipped };
         return null;
       }).catch(() => null);
+        if (res && "skipped" in res) { headerSkipped = (res as { skipped: string[] }).skipped; break; }
+        found = res as { via: string; label: string } | null;
         if (!found) await page.waitForTimeout(1000).catch(() => undefined);
       }
-      if (!found) {
+      if (!found && headerSkipped.length > 0) {
+        process.stdout.write(`[section-3-elementor-5:prepare:${stepKey}] only header-template buttons, skipping (needs document switch): ${JSON.stringify(headerSkipped).slice(0, 200)}\n`);
+      }
+      if (!found && headerSkipped.length === 0) {
         process.stdout.write(`[section-3-elementor-5:prepare:${stepKey}] button not found after retries\n`);
-      } else {
+      }
+      if (found) {
         const table = await frame.evaluate(() => {
           try {
             return (window as unknown as { __el5table?: unknown }).__el5table as { text: string; href: string; score: number }[];
