@@ -140,6 +140,13 @@ async function main() {
   }
 
   const env = { ...process.env, ...parseEnvFile(ENV_FILE), HEADED: "1" };
+  const required = ["DATABASE_URL", "REDIS_URL", "S3_BUCKET", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY", "SCAN_ENCRYPTION_KEY"];
+  const missing = required.filter((k) => !env[k] || /FILL_ME/.test(env[k]));
+  if (missing.length > 0) {
+    console.error(`[watch] ${ENV_FILE} still has placeholders: ${missing.join(", ")}. Fill them from the staging .env (see docs/watch-worker-live.md).`);
+    process.exitCode = 1;
+    return;
+  }
   console.log("[watch] Starting local headed worker. Trigger the scan from the dashboard, then hands off.");
   const child = spawn("npm", ["run", "worker", "--silent"], { cwd: ROOT, env, stdio: "inherit" });
 
