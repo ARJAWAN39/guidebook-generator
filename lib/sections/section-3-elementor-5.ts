@@ -84,6 +84,12 @@ export async function waitForEl5Panel(page: Page, stepKey: string): Promise<bool
   return false;
 }
 
+/** Locked CTA across steps of one run: 10.1 finds it once, 10.2/10.3 go
+ *  straight back to it by widget id instead of re-hunting and re-scrolling.
+ *  The worker runs one scan at a time, so module state is safe; a label
+ *  mismatch or missing element drops the lock and hunts fresh. */
+let lockedButton: { id: string; label: string } | null = null;
+
 /** Select the CTA button, edit its label, set its URL (all unsaved). */
 export async function prepareEl5Step(page: Page, stepKey: string): Promise<void> {
   await waitForEl5Stable(page);
@@ -100,9 +106,32 @@ export async function prepareEl5Step(page: Page, stepKey: string): Promise<void>
       // Understand the page first: look at the visible area before touching
       // the scrollbar. Scroll slowly downward only while nothing is found,
       // hunting after every step and stopping at the first pick.
-      let found: { via: string; label: string; doc: string } | null = null;
+      let found: { via: string; label: string; doc: string; wid?: string } | null = null;
       let headerSkipped: string[] = [];
       let diag = "";
+      // Locked pick first: 10.2/10.3 go straight back to 10.1's button by
+      // widget id — no search, no scroll. A label mismatch drops the lock.
+      if (!found && stepKey !== "select-button" && lockedButton) {
+        const relock = await frame.evaluate((wanted) => {
+          const host = document.querySelector(`[data-id="${wanted}"]`) as HTMLElement | null;
+          if (!host) return null;
+          const btn = (host.matches("a.elementor-button, .elementor-button, a.wp-element-button, .wp-block-button__link") ? host : host.querySelector("a.elementor-button, .elementor-button, a.wp-element-button, .wp-block-button__link")) as HTMLElement | null;
+          const target = btn || host;
+          const r = target.getBoundingClientRect();
+          if (r.width < 40 || r.height < 10) return null;
+          target.scrollIntoView({ block: "center", inline: "nearest" });
+          try { (target.dataset as Record<string, string>).el5btn = "1"; } catch { /* ignore */ }
+          (document as unknown as { __el5btn?: Element }).__el5btn = target;
+          return { label: ((target.innerText || "").replace(/\s+/g, " ").trim().slice(0, 40)) };
+        }, lockedButton.id).catch(() => null);
+        if (relock && (!lockedButton.label || !relock.label || relock.label === lockedButton.label)) {
+          found = { via: "locked-id", label: relock.label || lockedButton.label, doc: "frame" };
+          process.stdout.write(`[section-3-elementor-5:prepare:${stepKey}] locked id=${lockedButton.id} reused label="${found.label}"\n`);
+        } else {
+          process.stdout.write(`[section-3-elementor-5:prepare:${stepKey}] locked id=${lockedButton.id} stale, hunting\n`);
+          lockedButton = null;
+        }
+      }
       const huntFrame = async (): Promise<boolean> => {
         const res: { via: string; label: string; doc: string } | { skipped: string[] } | { counts: string } | null = await frame.evaluate(() => {
         const CTA_WORDS = ["view", "product", "quote", "contact", "shop", "buy", "get", "learn", "more", "read", "sign", "start", "book", "call", "demo", "trial", "order", "price", "service"];
@@ -119,6 +148,7 @@ export async function prepareEl5Step(page: Page, stepKey: string): Promise<void>
         let best: Element | null = null;
         let bestScore = -1;
         let bestLabel = "";
+        let bestWid = "";
         let total = 0;
         let sized = 0;
         let withText = 0;
@@ -148,7 +178,10 @@ export async function prepareEl5Step(page: Page, stepKey: string): Promise<void>
           }
           score += Math.min(2, Math.round((r.width * r.height) / 50000));
           table.push({ text, href: href.slice(0, 60), score });
-          if (score > bestScore) { bestScore = score; best = els[i]; bestLabel = text; }
+          if (score > bestScore) {
+            bestScore = score; best = els[i]; bestLabel = text;
+            bestWid = ((els[i] as HTMLElement).closest("[data-id]") as HTMLElement | null)?.getAttribute("data-id") || "";
+          }
         }
         try {
           (window as unknown as { __el5table?: unknown }).__el5table = table.slice(0, 8);
@@ -157,7 +190,7 @@ export async function prepareEl5Step(page: Page, stepKey: string): Promise<void>
           (best as HTMLElement).scrollIntoView({ block: "center", inline: "nearest" });
           try { ((best as HTMLElement).dataset as Record<string, string>).el5btn = "1"; } catch { /* ignore */ }
           (document as unknown as { __el5btn?: Element }).__el5btn = best;
-          return { via: `cta-score-${bestScore}`, label: bestLabel, doc: "frame", counts: `total=${total} sized=${sized} text=${withText}` };
+          return { via: `cta-score-${bestScore}`, label: bestLabel, doc: "frame", wid: bestWid, counts: `total=${total} sized=${sized} text=${withText}` };
         }
         if (skipped.length > 0) return { skipped };
         return { counts: `total=${total} sized=${sized} text=${withText}` };
@@ -167,12 +200,12 @@ export async function prepareEl5Step(page: Page, stepKey: string): Promise<void>
           diag = (res as { counts: string }).counts;
           return false;
         }
-        found = res as { via: string; label: string; doc: string } | null;
+        found = res as { via: string; label: string; doc: string; wid?: string } | null;
         if (found) diag = "";
         return found !== null;
       };
-      // Visible area first: no scrolling.
-      await huntFrame();
+      // Visible area first: no scrolling (skipped when the lock hit).
+      if (!found) await huntFrame();
       if (!found && headerSkipped.length === 0) {
         // Slow human-visible sweep: small steps with watchable pauses.
         const sweepMax = await frame.evaluate(() => {
@@ -213,6 +246,7 @@ export async function prepareEl5Step(page: Page, stepKey: string): Promise<void>
           let best: Element | null = null;
           let bestScore = -1;
           let bestLabel = "";
+        let bestWid = "";
           for (let i = 0; i < els.length; i++) {
             const h = els[i] as HTMLElement;
             if (h.closest("#elementor-panel,#wpadminbar,.elementor-panel,.elementor-top-bar,#elementor-navigator,.media-modal,.dialog-widget")) continue;
@@ -232,18 +266,21 @@ export async function prepareEl5Step(page: Page, stepKey: string): Promise<void>
               }
             }
             score += Math.min(2, Math.round((r.width * r.height) / 50000));
-            if (score > bestScore) { bestScore = score; best = els[i]; bestLabel = text; }
+            if (score > bestScore) {
+            bestScore = score; best = els[i]; bestLabel = text;
+            bestWid = ((els[i] as HTMLElement).closest("[data-id]") as HTMLElement | null)?.getAttribute("data-id") || "";
+          }
           }
           if (best) {
             (best as HTMLElement).scrollIntoView({ block: "center", inline: "nearest" });
             try { ((best as HTMLElement).dataset as Record<string, string>).el5btn = "1"; } catch { /* ignore */ }
             (document as unknown as { __el5btn?: Element }).__el5btn = best;
-            return { via: `page-cta-score-${bestScore}`, label: bestLabel, doc: "page" };
+            return { via: `page-cta-score-${bestScore}`, label: bestLabel, doc: "page", wid: bestWid };
           }
           return null;
         }).catch(() => null);
         if (pres) {
-          found = pres as { via: string; label: string; doc: string };
+          found = pres as { via: string; label: string; doc: string; wid?: string };
           process.stdout.write(`[section-3-elementor-5:prepare:${stepKey}] page fallback picked label="${found.label}"\n`);
         }
       }
@@ -268,6 +305,10 @@ export async function prepareEl5Step(page: Page, stepKey: string): Promise<void>
       }
       if (!found) {
         process.stdout.write(`[section-3-elementor-5:prepare:${stepKey}] button not found after retries (${diag || "no counts"})\n`);
+      }
+      if (found && found.wid) {
+        lockedButton = { id: found.wid, label: found.label };
+        process.stdout.write(`[section-3-elementor-5:prepare:${stepKey}] locked id=${found.wid} label="${found.label}"\n`);
       }
       if (found) {
         const table = await frame.evaluate(() => {
