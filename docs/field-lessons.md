@@ -82,6 +82,9 @@ restart to pick up code; web bakes code into its image, so it needs a rebuild.
 - Swap is nearly full and the rasterizer stalls under pressure: screenshot IPC
   timeouts and slow panel loads are environmental, not code bugs. Retry and
   gate; do not "fix" timing with longer blind sleeps.
+- A `queued` job with an idle `listening` worker means the worker's queue
+  connection went deaf (not a code bug): restart the worker and it picks the
+  job up immediately. Check wait/active list lengths, not just the log line.
 - No `running` rows + empty BullMQ wait/active = actually finished. Dashboard
   progress bars lag; trust the DB, not the percentage.
 - Cancel must land mid-step, not just between steps: check the flag after
