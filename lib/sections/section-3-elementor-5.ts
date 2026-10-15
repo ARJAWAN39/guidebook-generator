@@ -99,13 +99,24 @@ export async function prepareEl5Step(page: Page, stepKey: string): Promise<void>
       // Elementor document needing a document switch first (Header-Ejaj).
       // Understand the page first: sweep the canvas awake (lazy content is
       // sizeless until scrolled to), then list every button-like control.
-      for (let s = 0; s <= 3; s++) {
-        await frame.evaluate((step) => {
+      // Slow human-visible sweep: small steps with watchable pauses, so the
+      // headed window shows the search and lazy content wakes as we pass.
+      // The visible area is checked first (y=0), then downward.
+      const sweepMax = await frame.evaluate(() => {
+        const el = (document.scrollingElement || document.documentElement) as HTMLElement;
+        return Math.max(0, el.scrollHeight - window.innerHeight);
+      }).catch(() => 0);
+      const sweepStep = 400;
+      for (let y = 0; y <= sweepMax; y += sweepStep) {
+        const top = Math.min(y, sweepMax);
+        await frame.evaluate((pos) => {
           const el = (document.scrollingElement || document.documentElement) as HTMLElement;
-          const max = Math.max(0, el.scrollHeight - window.innerHeight);
-          el.scrollTop = Math.round((max * step) / 3);
-        }, s).catch(() => undefined);
-        await page.waitForTimeout(300).catch(() => undefined);
+          el.scrollTop = pos;
+        }, top).catch(() => undefined);
+        await page.waitForTimeout(600).catch(() => undefined);
+        if (top === 0 || top + sweepStep > sweepMax || top % 1200 < sweepStep) {
+          process.stdout.write(`[section-3-elementor-5:prepare:${stepKey}] sweep y=${top}/${sweepMax}\n`);
+        }
       }
       let found: { via: string; label: string; doc: string } | null = null;
       let headerSkipped: string[] = [];
