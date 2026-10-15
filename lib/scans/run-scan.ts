@@ -1,8 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { chromium, type BrowserContext, type BrowserContextOptions, type Locator, type Page } from "playwright";
-import { authenticateWordPress, AuthenticationBlockedError } from "./authenticate";
+import { chromium, type BrowserContext, type Locator, type Page } from "playwright";
+import { loginWordPressPage, AuthenticationBlockedError } from "./authenticate";
 import { installBrowserGuards } from "./browser-guards";
 import { browserHeadless } from "./config";
 import { pauseEditorVideos, settlePage, waitForEvidenceReady } from "./settle";
@@ -198,42 +198,6 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
     const target = resolvedTarget.url;
     const pinnedAddress = resolvedTarget.addresses[0];
 
-    const auth = await timed("auth", () => authenticateWordPress(target, credentials, pinnedAddress));
-    await updateScan(scanId, { title: auth.title, stage: "discovering" });
-
-    // 0. Origin warmup (NOT a cache: nothing stored, nothing skipped — just
-    // live requests so PHP/opcache and the page cache serve warm hits for
-    // the heavy navigations below). Parallel, capped, best-effort: on warm
-    // days it costs ~3s, on cold days it saves ~60s of 12s+ TTFBs.
-    await timed("warmup", async () => {
-      try {
-        const jarCookies = ((auth.storageState as { cookies?: Array<{ name: string; value: string; domain?: string }> }).cookies || [])
-          .filter((c) => c.domain && target.hostname.endsWith(c.domain.replace(/^\./, "")))
-          .map((c) => `${c.name}=${c.value}`)
-          .join("; ");
-        const warmPaths = ["/", "/wp-login.php", "/wp-admin/index.php", "/wp-admin/edit.php?post_type=page"];
-        await Promise.all(warmPaths.map((warmPath) =>
-          fetch(new URL(warmPath, target.origin).toString(), {
-            headers: jarCookies ? { Cookie: jarCookies } : {},
-            signal: AbortSignal.timeout(15_000),
-          })
-            .then((res) => res.arrayBuffer().then(() => res).catch(() => res))
-            .catch(() => null),
-        ));
-      } catch {
-        // best-effort only: the scan proceeds cold if warmup fails
-      }
-    });
-
-    // 2. Discover WordPress Components & Post Types via REST API & DOM
-    const apiDiscovery = await timed("discovery-api", () => discoverWordPressApi(auth.siteBaseUrl));
-    apiDiscovery.components.forEach((c) => components.add(c));
-    const postTypes = (apiDiscovery.postTypes || []).map((pt) => pt.slug);
-
-    const storageState = auth.storageState as NonNullable<BrowserContextOptions["storageState"]>;
-    const origin = new URL(auth.siteBaseUrl).origin;
-    const screenshotPrefix = `scans/${scanId}/screens`;
-
     // Shared HTTP asset cache (NOT result reuse): Chromium profile surgery.
     // Each scan gets a FRESH profile (empty cookies/storage every time, so no
     // session or state bleeds across clients), but the previous scan's HTTP
@@ -302,22 +266,28 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
       });
     }
 
-    // Apply this scan's login cookies only (localStorage unused by WP auth).
-    // Clearing first is belt-and-braces: the profile is fresh, but a retried
-    // launch above could theoretically reuse remnants.
-    await context.clearCookies().catch(() => undefined);
-    const jarCookies = ((storageState as { cookies?: Array<{ name: string; value: string; domain?: string; path?: string; expires?: number; httpOnly?: boolean; secure?: boolean; sameSite?: "Strict" | "Lax" | "None" }> }).cookies || [])
-      .filter((c) => c.name && typeof c.value === "string")
-      .map((c) => ({
-        name: c.name,
-        value: c.value,
-        ...(c.domain ? { domain: c.domain } : {}),
-        ...(c.path ? { path: c.path } : {}),
-      }));
-    if (jarCookies.length > 0) {
-      await context.addCookies(jarCookies as Parameters<BrowserContext["addCookies"]>[0]);
-    }
-
+    // One browser, one tab, human flow: permissive guards for the login POST,
+    // then login right here on the scan's own page. Everything after —
+    // discovery, probes, every capture step — navigates this same tab.
+    await installBrowserGuards(context, { allowLoginPost: true });
+    const page = await context.newPage();
+    page.on("console", (message) => {
+      if (message.type() === "error") {
+        void recordFinding({
+          scanId,
+          severity: "warning",
+          kind: "console_error",
+          url: redactUrl(page.url()),
+          message: redactSensitiveText(message.text()).slice(0, 2_000),
+        });
+      }
+    });
+    const auth = await timed("auth", () => loginWordPressPage(page, target, credentials));
+    page.setDefaultTimeout(25_000);
+    page.setDefaultNavigationTimeout(25_000);
+    await updateScan(scanId, { title: auth.title, stage: "discovering" });
+    // Strict guards from here on: the login POST already happened, and the
+    // read-only engine must not let mutation traffic through afterwards.
     await installBrowserGuards(context, {
       allowLoginPost: false,
       onBlocked: async ({ method, url, reason }) => {
@@ -331,21 +301,37 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
       },
     });
 
-    const page = await context.newPage();
-    page.setDefaultTimeout(25_000);
-    page.setDefaultNavigationTimeout(25_000);
-
-    page.on("console", (message) => {
-      if (message.type() === "error") {
-        void recordFinding({
-          scanId,
-          severity: "warning",
-          kind: "console_error",
-          url: redactUrl(page.url()),
-          message: redactSensitiveText(message.text()).slice(0, 2_000),
-        });
+    // 0. Origin warmup (NOT a cache: nothing stored, nothing skipped — just
+    // live requests so PHP/opcache and the page cache serve warm hits for
+    // the heavy navigations below). Parallel, capped, best-effort: on warm
+    // days it costs ~3s, on cold days it saves ~60s of 12s+ TTFBs.
+    await timed("warmup", async () => {
+      try {
+        const jarCookies = ((await context.cookies())
+          .filter((c) => c.domain && target.hostname.endsWith(c.domain.replace(/^\./, "")))
+          .map((c) => `${c.name}=${c.value}`)
+          .join("; "));
+        const warmPaths = ["/", "/wp-login.php", "/wp-admin/index.php", "/wp-admin/edit.php?post_type=page"];
+        await Promise.all(warmPaths.map((warmPath) =>
+          fetch(new URL(warmPath, target.origin).toString(), {
+            headers: jarCookies ? { Cookie: jarCookies } : {},
+            signal: AbortSignal.timeout(15_000),
+          })
+            .then((res) => res.arrayBuffer().then(() => res).catch(() => res))
+            .catch(() => null),
+        ));
+      } catch {
+        // best-effort only: the scan proceeds cold if warmup fails
       }
     });
+
+    // 2. Discover WordPress Components & Post Types via REST API & DOM
+    const apiDiscovery = await timed("discovery-api", () => discoverWordPressApi(auth.siteBaseUrl));
+    apiDiscovery.components.forEach((c) => components.add(c));
+    const postTypes = (apiDiscovery.postTypes || []).map((pt) => pt.slug);
+
+    const origin = new URL(auth.siteBaseUrl).origin;
+    const screenshotPrefix = `scans/${scanId}/screens`;
 
     // 3. Extract Admin Menu Tree from WordPress
     const tDiscoveryDom = Date.now();
@@ -424,54 +410,50 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
         }
         return undefined;
       })();
-      const editProbePage = await probeTimeout(context.newPage().catch(() => null), 20_000, null);
-      const homeProbePage = await probeTimeout(context.newPage().catch(() => null), 20_000, null);
+      // One tab, human flow: Pages list first, then the public homepage.
+      // Sequential in-place navigations (no extra tabs); each leg capped so
+      // a wedged renderer parks the scan at most ~25s per leg.
+      let editUrl: string | undefined;
       try {
-        // 2. edit.php?post_type=page table #the-list (commit + targeted row
-        // wait instead of the full load event).
-        const probeEdit: Promise<string | undefined> = (async () => {
-          if (!editProbePage) return undefined;
-          await editProbePage.goto(new URL("edit.php?post_type=page", auth.adminUrl).toString(), { waitUntil: "commit", timeout: 15_000 }).catch(() => null);
-          await editProbePage.waitForSelector("#the-list tr", { state: "attached", timeout: 8_000 }).catch(() => undefined);
-          return editProbePage.evaluate(() => {
-            // Prefer the Home-titled row so editor figures open the homepage;
-            // fall back to the first Elementor row as before.
-            const rows = document.querySelectorAll("#the-list tr");
-            let fallback: string | undefined;
-            for (const row of Array.from(rows)) {
-              const editWithElementor = row.querySelector("a[href*='post.php'][href*='action=elementor']") as HTMLAnchorElement | null;
-              if (!editWithElementor?.href) continue;
-              if (!fallback) fallback = editWithElementor.href;
-              const titleEl = row.querySelector(".row-title");
-              const title = (titleEl?.textContent || "").trim().toLowerCase();
-              if (/^(home|homepage|front page)(\s|-|$)/.test(title)) return editWithElementor.href;
-            }
-            return fallback;
-          }).catch(() => undefined);
-        })();
+        await page.goto(new URL("edit.php?post_type=page", auth.adminUrl).toString(), { waitUntil: "commit", timeout: 15_000 }).catch(() => null);
+        await page.waitForSelector("#the-list tr", { state: "attached", timeout: 8_000 }).catch(() => undefined);
+        editUrl = await page.evaluate(() => {
+          // Prefer the Home-titled row so editor figures open the homepage;
+          // fall back to the first Elementor row as before.
+          const rows = document.querySelectorAll("#the-list tr");
+          let fallback: string | undefined;
+          for (const row of Array.from(rows)) {
+            const editWithElementor = row.querySelector("a[href*='post.php'][href*='action=elementor']") as HTMLAnchorElement | null;
+            if (!editWithElementor?.href) continue;
+            if (!fallback) fallback = editWithElementor.href;
+            const titleEl = row.querySelector(".row-title");
+            const title = (titleEl?.textContent || "").trim().toLowerCase();
+            if (/^(home|homepage|front page)(\s|-|$)/.test(title)) return editWithElementor.href;
+          }
+          return fallback;
+        }).catch(() => undefined);
+      } catch {
+        // non-fatal
+      }
+      let homeUrl: string | undefined;
+      try {
         // 3. Public homepage admin bar.
-        const probeHome: Promise<string | undefined> = (async () => {
-          if (!homeProbePage) return undefined;
-          await homeProbePage.goto(record.site_url, { waitUntil: "commit", timeout: 15_000 }).catch(() => null);
-          await homeProbePage.waitForSelector("#wpadminbar", { state: "attached", timeout: 8_000 }).catch(() => undefined);
-          return homeProbePage.evaluate(() => {
-            const topBarEl = document.querySelector("#wp-admin-bar-elementor_edit a") as HTMLAnchorElement | null;
-            if (topBarEl?.href && topBarEl.href.includes("action=elementor")) return topBarEl.href;
-            return undefined;
-          }).catch(() => undefined);
-        })();
-        // Overall cap: all three probes together must finish inside ~75s
-        // even if one evaluate parks on a wedged renderer (probe pages are
-        // closed in finally, which releases hung evaluates).
-        const [restUrl, editUrl, homeUrl] = await probeTimeout(
-          Promise.all([probeRest, probeEdit, probeHome]),
-          75_000,
-          [undefined, undefined, undefined] as Array<string | undefined>,
-        );
+        await page.goto(record.site_url, { waitUntil: "commit", timeout: 15_000 }).catch(() => null);
+        await page.waitForSelector("#wpadminbar", { state: "attached", timeout: 8_000 }).catch(() => undefined);
+        homeUrl = await page.evaluate(() => {
+          const topBarEl = document.querySelector("#wp-admin-bar-elementor_edit a") as HTMLAnchorElement | null;
+          if (topBarEl?.href && topBarEl.href.includes("action=elementor")) return topBarEl.href;
+          return undefined;
+        }).catch(() => undefined);
+      } catch {
+        // non-fatal
+      }
+      try {
+        // Overall cap: discovery must finish even if one leg hangs.
+        const restUrl = await probeTimeout(probeRest, 20_000, undefined);
         discoveredElementorUrl = restUrl || editUrl || homeUrl;
       } finally {
-        await editProbePage?.close().catch(() => undefined);
-        await homeProbePage?.close().catch(() => undefined);
+        // Single tab: nothing to close; the page continues into capture.
       }
     } catch {
       // non-fatal
@@ -1490,21 +1472,12 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
       queue: typeof indexedSteps,
       limit: number,
     ): Promise<ExecutedStep[]> {
+      void limit;
+      // One tab, fully serial: every step navigates the scan's single page
+      // in place (human flow). The shared page already carries the console
+      // listener and 25s timeouts, so per-item pages, listeners, and closes
+      // are gone. Slower wall clock than lanes, far calmer and lighter.
       const results: Array<ExecutedStep | null> = new Array(queue.length).fill(null);
-      let next = 0;
-      const tapConsole = (stepPage: Page) => {
-        stepPage.on("console", (message) => {
-          if (message.type() === "error") {
-            void recordFinding({
-              scanId,
-              severity: "warning",
-              kind: "console_error",
-              url: redactUrl(stepPage.url()),
-              message: redactSensitiveText(message.text()).slice(0, 2_000),
-            });
-          }
-        });
-      };
       const runOne = async (qi: number): Promise<void> => {
         const item = queue[qi];
         const laneTab: "core" | "visual" = isVisualStep(item.step) ? "visual" : "core";
@@ -1519,26 +1492,20 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
           await updateScan(scanId, { stage: "capturing_evidence", progress, detectedComponents: [...components] });
           return;
         }
-        // Cold editor hydration in progress: wait for it instead of opening
-        // a page that would contend for pipe/CPU (reused fast-path above
-        // needs no browser, so it skips the wait).
+        // Cold editor hydration in progress: wait for it instead of
+        // contending for pipe/CPU (reused fast-path above needs no browser,
+        // so it skips the wait).
         await coldLoadGate;
-        const stepPage = await context.newPage();
-        stepPage.setDefaultTimeout(25_000);
-        stepPage.setDefaultNavigationTimeout(25_000);
-        tapConsole(stepPage);
+        // Single tab: navigate the shared page in place, never open/close.
         try {
           // Arrival carries the 50MB hero: capture it exclusively so its
-          // download doesn't starve the other lanes' renderers.
+          // download doesn't starve anything else mid-flight.
           const outcome = isArrivalElementor(item.step)
-            ? await runHeavyExclusive(() => captureStepEvidence(stepPage, item.step, item.stepNum, laneTab))
-            : await captureStepEvidence(stepPage, item.step, item.stepNum, laneTab);
+            ? await runHeavyExclusive(() => captureStepEvidence(page, item.step, item.stepNum, laneTab))
+            : await captureStepEvidence(page, item.step, item.stepNum, laneTab);
           if (outcome === null) {
             executedStepIds.add(item.step.id);
           } else if ("kind" in outcome) {
-            // Single-use page is done: close NOW so its background downloads
-            // stop contending with the other lanes while the review settles.
-            await stepPage.close().catch(() => undefined);
             const reviewed = await reviewCapturedEvidence(outcome).catch(() => null);
             if (reviewed) results[qi] = reviewed;
             executedStepIds.add(item.step.id);
@@ -1549,21 +1516,12 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
           markSectionCheckpoint();
           await updateScan(scanId, { stage: "capturing_evidence", progress, detectedComponents: [...components] });
         } finally {
-          await stepPage.close().catch(() => undefined);
+          // Single tab: nothing to close; the next step navigates in place.
         }
       };
-      const workerCount = Math.max(1, Math.min(limit, queue.length));
-      const lanes: Array<Promise<void>> = [];
-      for (let w = 0; w < workerCount; w++) {
-        lanes.push((async () => {
-          while (next < queue.length) {
-            const qi = next;
-            next += 1;
-            await runOne(qi);
-          }
-        })());
+      for (let qi = 0; qi < queue.length; qi++) {
+        await runOne(qi);
       }
-      await Promise.all(lanes);
       return results.filter((r): r is ExecutedStep => r !== null);
     }
 
@@ -1577,30 +1535,13 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
     async function runEditorSerial(queue: typeof indexedSteps): Promise<ExecutedStep[]> {
       const results: ExecutedStep[] = [];
       if (queue.length === 0) return results;
-      let editorPage: Page;
-      try {
-        editorPage = await context.newPage();
-      } catch {
-        // No editor page: release the pool gate so stateless lanes proceed.
-        finishColdLoad();
-        throw new Error("editor lane could not open a browser page");
-      }
-      editorPage.setDefaultTimeout(25_000);
-      editorPage.setDefaultNavigationTimeout(25_000);
+      // Single tab: the editor lane reuses the scan's page (console
+      // listener and timeouts already on it). The prewarm navigation below
+      // keeps the human flow: an already-open editor is not reloaded.
+      const editorPage: Page = page;
       // Preview canvas shows behind every editor figure: let hero videos
-      // through once per editor page so previews paint instead of grey.
+      // through so previews paint instead of grey.
       await allowHeroVideo(editorPage);
-      editorPage.on("console", (message) => {
-        if (message.type() === "error") {
-          void recordFinding({
-            scanId,
-            severity: "warning",
-            kind: "console_error",
-            url: redactUrl(editorPage.url()),
-            message: redactSensitiveText(message.text()).slice(0, 2_000),
-          });
-        }
-      });
       try {
         if (discoveredElementorUrl) {
           try {
@@ -1655,7 +1596,7 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
         finishColdLoad();
       } finally {
         finishColdLoad();
-        await editorPage.close().catch(() => undefined);
+        // Single tab: nothing to close; capture continues on this page.
       }
       return results;
     }
@@ -1672,10 +1613,11 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
     armColdLoadGate(editorItems.length > 0);
     let allExecutedSteps: ExecutedStep[] = [];
     const tCaptureAll = Date.now();
-    const [editorResults, statelessResults] = await Promise.all([
-      runEditorSerial(editorItems),
-      runPool(statelessItems, 3),
-    ]);
+    // One tab, fully serial: editor steps first (the cold load warms the
+    // page), then stateless steps ride the warm session. Slower wall clock
+    // than lanes, but a single calm window and far fewer renderer processes.
+    const editorResults = await runEditorSerial(editorItems);
+    const statelessResults = await runPool(statelessItems, 1);
     allExecutedSteps = [...editorResults, ...statelessResults];
 
     // The final step's review leaves its annotation boxes in this page's DOM

@@ -87,3 +87,8 @@ restart to pick up code; web bakes code into its image, so it needs a rebuild.
 - Cancel must land mid-step, not just between steps: check the flag after
   prepare and before capture too, and always answer the button (pending
   state, rejection error). A silent click reads as a broken button.
+- One browser, one tab: login happens on the scan's own page, probes run
+  sequential in-place navigations, all capture lanes share that single page
+  fully serial (editor first, then stateless). No second browser, no per-step
+  pages. Slower wall clock, far fewer renderer processes and a calm headed
+  view. Recapture keeps its own browser (separate job).

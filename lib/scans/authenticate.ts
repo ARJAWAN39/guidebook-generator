@@ -37,42 +37,21 @@ async function isAuthenticatedAdmin(page: Page) {
   return onAdminPage && !stillOnLoginForm && hasAdminMenu;
 }
 
-export async function authenticateWordPress(
+export async function loginWordPressPage(
+  page: Page,
   target: URL,
   credentials: ScanCredentials,
-  pinnedAddress: string,
-): Promise<AuthenticationResult> {
-  const browser = await chromium.launch({
-    headless: browserHeadless(),
-    args: [
-      `--host-resolver-rules=${chromiumHostResolverRule(target.hostname, pinnedAddress)}`,
-      "--disable-dev-shm-usage",
-      "--no-sandbox",
-      "--disable-setuid-sandbox",
-      "--disable-gpu",
-    ],
-  });
+): Promise<{ adminUrl: string; siteBaseUrl: string; title: string }> {
   const base = wordpressBaseUrl(target);
-  const adminUrl = new URL("wp-admin/", base).toString();
-  const context = await browser.newContext({
-    viewport: { width: 1440, height: 1000 },
-    userAgent:
-      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
-    colorScheme: "light",
-    locale: "en-US",
-  });
-  await installBrowserGuards(context, { allowLoginPost: true });
-  const page = await context.newPage();
   page.setDefaultTimeout(60_000);
   page.setDefaultNavigationTimeout(60_000);
 
   try {
-    try {
-      await page.goto(adminUrl, { waitUntil: "domcontentloaded", timeout: 60_000 });
+    await page.goto(new URL("wp-admin/", base).toString(), { waitUntil: "domcontentloaded", timeout: 60_000 });
     } catch {
       // If domcontentloaded timed out on slow external assets, fallback to commit or direct check
       if (!page.url() || page.url() === "about:blank") {
-        await page.goto(adminUrl, { waitUntil: "commit", timeout: 60_000 });
+        await page.goto(new URL("wp-admin/", base).toString(), { waitUntil: "commit", timeout: 60_000 });
       }
     }
 
@@ -97,7 +76,7 @@ export async function authenticateWordPress(
 
       const loginErrorVisible = (await page.locator("#login_error, .login-error").count()) > 0;
       if (!loginErrorVisible && !(await isAuthenticatedAdmin(page))) {
-        await page.goto(adminUrl, { waitUntil: "domcontentloaded", timeout: 60_000 }).catch(() => undefined);
+        await page.goto(new URL("wp-admin/", base).toString(), { waitUntil: "domcontentloaded", timeout: 60_000 }).catch(() => undefined);
       }
     }
 
@@ -132,18 +111,15 @@ export async function authenticateWordPress(
       if (await gateInput.isVisible({ timeout: 3000 }).catch(() => false)) {
         let gatePassword = "";
 
-        // Attempt 1: If Hide My Site is active, extract the configured password from admin options
+        // Attempt 1: If Hide My Site is active, extract the configured
+        // password from admin options (same tab, then back to the gate).
         try {
-          const settingsPage = await context.newPage();
-          await settingsPage.goto(new URL("wp-admin/options-general.php?page=hide_my_site-setting-admin", authenticatedBase).toString(), {
+          await page.goto(new URL("wp-admin/options-general.php?page=hide_my_site-setting-admin", authenticatedBase).toString(), {
             waitUntil: "domcontentloaded",
             timeout: 15_000,
           });
-          const extracted = await settingsPage.locator("#hide_my_site_password").inputValue().catch(() => "");
-          if (extracted) {
-            gatePassword = extracted;
-          }
-          await settingsPage.close().catch(() => undefined);
+          gatePassword = await page.locator("#hide_my_site_password").inputValue().catch(() => "");
+          await page.goto(authenticatedBase.toString(), { waitUntil: "domcontentloaded", timeout: 15_000 }).catch(() => undefined);
         } catch {
           // non-fatal
         }
@@ -177,13 +153,42 @@ export async function authenticateWordPress(
       // Non-fatal, proceed with authenticated session
     }
 
-    const storageState = await context.storageState();
     return {
-      storageState,
       adminUrl: new URL("wp-admin/", authenticatedBase).toString(),
       siteBaseUrl: authenticatedBase.toString(),
       title,
     };
+}
+
+export async function authenticateWordPress(
+  target: URL,
+  credentials: ScanCredentials,
+  pinnedAddress: string,
+): Promise<AuthenticationResult> {
+  const browser = await chromium.launch({
+    headless: browserHeadless(),
+    args: [
+      `--host-resolver-rules=${chromiumHostResolverRule(target.hostname, pinnedAddress)}`,
+      "--disable-dev-shm-usage",
+      "--no-sandbox",
+      "--disable-setuid-sandbox",
+      "--disable-gpu",
+    ],
+  });
+  const base = wordpressBaseUrl(target);
+  const context = await browser.newContext({
+    viewport: { width: 1440, height: 1000 },
+    userAgent:
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+    colorScheme: "light",
+    locale: "en-US",
+  });
+  await installBrowserGuards(context, { allowLoginPost: true });
+  const page = await context.newPage();
+  try {
+    const result = await loginWordPressPage(page, target, credentials);
+    const storageState = await context.storageState();
+    return { storageState, ...result };
   } finally {
     await context.close().catch(() => undefined);
     await browser.close().catch(() => undefined);
