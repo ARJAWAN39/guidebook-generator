@@ -84,3 +84,6 @@ restart to pick up code; web bakes code into its image, so it needs a rebuild.
   gate; do not "fix" timing with longer blind sleeps.
 - No `running` rows + empty BullMQ wait/active = actually finished. Dashboard
   progress bars lag; trust the DB, not the percentage.
+- Cancel must land mid-step, not just between steps: check the flag after
+  prepare and before capture too, and always answer the button (pending
+  state, rejection error). A silent click reads as a broken button.
