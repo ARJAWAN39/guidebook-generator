@@ -173,6 +173,7 @@ export async function authenticateWordPress(
       "--no-sandbox",
       "--disable-setuid-sandbox",
       "--disable-gpu",
+      "--disable-save-password-bubble",
     ],
   });
   const base = wordpressBaseUrl(target);

@@ -241,7 +241,7 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
     try {
       context = await chromium.launchPersistentContext(scanProfileDir, {
         headless: browserHeadless(),
-        args: launchArgs,
+        args: [...launchArgs, "--disable-save-password-bubble"],
         viewport: { width: 1440, height: 1000 },
         userAgent:
           "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
@@ -257,7 +257,7 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
       }
       context = await chromium.launchPersistentContext(scanProfileDir, {
         headless: browserHeadless(),
-        args: launchArgs,
+        args: [...launchArgs, "--disable-save-password-bubble"],
         viewport: { width: 1440, height: 1000 },
         userAgent:
           "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
@@ -281,6 +281,17 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
           message: redactSensitiveText(message.text()).slice(0, 2_000),
         });
       }
+    });
+    // Uncaught page exceptions (e.g. a wedged editor boot) must explain
+    // themselves in findings instead of needing a screen recording.
+    page.on("pageerror", (error) => {
+      void recordFinding({
+        scanId,
+        severity: "warning",
+        kind: "page_error",
+        url: redactUrl(page.url()),
+        message: redactSensitiveText(error instanceof Error ? error.message : String(error)).slice(0, 2_000),
+      }).catch(() => undefined);
     });
     const auth = await timed("auth", () => loginWordPressPage(page, target, credentials));
     page.setDefaultTimeout(25_000);
@@ -966,7 +977,7 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
         // Cheap pre-screen before capture: a still-loading editor shell must
         // never become a figure (fail closed, no shot, no LLM review spent).
         if (planStep.urlPath.includes("action=elementor") || targetPage.url().includes("action=elementor")) {
-          const loadingShell = await targetPage.evaluate(() => {
+          const isLoadingShell = () => targetPage.evaluate(() => {
             const loaders = document.querySelectorAll("#elementor-loading, .elementor-loading");
             for (let i = 0; i < loaders.length; i++) {
               const r = (loaders[i] as HTMLElement).getBoundingClientRect();
@@ -977,6 +988,15 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
             if (/can't edit\?/i.test(t) && /safe mode/i.test(t)) return true;
             return false;
           }).catch(() => false);
+          let loadingShell = await isLoadingShell();
+          if (loadingShell) {
+            // Hydration watchdog: one reload rescue before giving up — a
+            // wedged boot (spinner forever) must never become a figure.
+            process.stdout.write(`[${tabName.toUpperCase()} Step ${stepNum}/${planSteps.length}] ${planStep.title} -> loader still present, reloading once\n`);
+            await targetPage.reload({ waitUntil: "domcontentloaded", timeout: 20_000 }).catch(() => undefined);
+            await targetPage.waitForTimeout(8000).catch(() => undefined);
+            loadingShell = await isLoadingShell();
+          }
           if (loadingShell) {
             progress.skippedActions += 1;
             await recordFinding({

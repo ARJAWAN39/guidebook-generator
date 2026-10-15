@@ -92,3 +92,6 @@ restart to pick up code; web bakes code into its image, so it needs a rebuild.
   fully serial (editor first, then stateless). No second browser, no per-step
   pages. Slower wall clock, far fewer renderer processes and a calm headed
   view. Recapture keeps its own browser (separate job).
+- Headed-only Chrome noise (password-save bubble) is suppressed at launch;
+  a spinner-past-60s editor gets one reload rescue, then fails loud.
+  Uncaught page exceptions land in findings as page_error.

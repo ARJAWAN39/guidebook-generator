@@ -168,6 +168,7 @@ export async function runRecaptureStep(scanId: string, stepId: string): Promise<
         "--no-sandbox",
         "--disable-setuid-sandbox",
         "--disable-gpu",
+        "--disable-save-password-bubble",
       ],
     })
     .catch(() => null);
