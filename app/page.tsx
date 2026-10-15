@@ -86,6 +86,7 @@ export default function Home() {
   const [session, setSession] = useState<ScanSession | null>(null);
   const [snapshot, setSnapshot] = useState<ScanSnapshot | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   // User Auth State
@@ -287,15 +288,24 @@ export default function Home() {
   };
 
   const cancelScan = async () => {
-    if (!session) return;
-    const headers: Record<string, string> = {};
-    if (session.accessToken) {
-      headers["Authorization"] = `Bearer ${session.accessToken}`;
+    if (!session || cancelling) return;
+    setCancelling(true);
+    setError(null);
+    try {
+      const headers: Record<string, string> = {};
+      if (session.accessToken) {
+        headers["Authorization"] = `Bearer ${session.accessToken}`;
+      }
+      const res = await fetch(`/api/scans/${session.scanId}`, {
+        method: "DELETE",
+        headers,
+      });
+      if (!res.ok) throw new Error("Cancel request was rejected — the scan keeps running.");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Unable to cancel scan");
+    } finally {
+      setCancelling(false);
     }
-    await fetch(`/api/scans/${session.scanId}`, {
-      method: "DELETE",
-      headers,
-    });
     await loadSnapshot(session);
   };
 
@@ -505,7 +515,7 @@ export default function Home() {
         )}
 
         {session && snapshot && !TERMINAL_STATUSES.has(snapshot.status) && (
-          <LoadingScanner snapshot={snapshot} onCancel={cancelScan} />
+          <LoadingScanner snapshot={snapshot} onCancel={cancelScan} cancelling={cancelling} />
         )}
 
         {session && snapshot && TERMINAL_STATUSES.has(snapshot.status) && (

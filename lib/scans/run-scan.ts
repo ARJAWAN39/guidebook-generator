@@ -918,6 +918,9 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
         if (task) {
           await task.owner.prepare(targetPage, task.key);
         }
+        // Cancel lands between phases, not just between steps: a single
+        // editor step can run minutes, and waiting it out looks broken.
+        await checkControl();
         const sectionTag = sectionIdForPlanStep(planStep) || "generic";
         const stepTag = `step ${stepNum} (${planStep.title})`;
         let annotationResult: { count: number; labels: string[] };
@@ -1074,6 +1077,7 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
         }
 
         const tShot = Date.now();
+        await checkControl();
         let viewport: Buffer | null = null;
         if (isDashboardOwned) {
           viewport = await captureDashboardScreenshot(targetPage, [piiMask]);

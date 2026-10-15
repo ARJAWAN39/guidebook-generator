@@ -16,7 +16,7 @@ const STAGES: Array<{ id: ScanStage; label: string; icon: string }> = [
   { id: "finalizing", label: "Finalizing guidebook and assets", icon: "📦" },
 ];
 
-export default function LoadingScanner({ snapshot, onCancel }: { snapshot: ScanSnapshot; onCancel: () => void }) {
+export default function LoadingScanner({ snapshot, onCancel, cancelling }: { snapshot: ScanSnapshot; onCancel: () => void; cancelling?: boolean }) {
   const activeIndex = Math.max(0, STAGES.findIndex((stage) => stage.id === snapshot.stage));
   const progress = snapshot.progress;
   const plan = snapshot.plan;
@@ -142,8 +142,8 @@ export default function LoadingScanner({ snapshot, onCancel }: { snapshot: ScanS
             </div>
           </div>
 
-          <button className="btn-secondary" onClick={onCancel} style={{ marginTop: "12px" }}>
-            Cancel Scan
+          <button className="btn-secondary" onClick={onCancel} disabled={cancelling} style={{ marginTop: "12px" }}>
+            {cancelling ? "Cancelling…" : "Cancel Scan"}
           </button>
         </section>
       </div>
