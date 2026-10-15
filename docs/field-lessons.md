@@ -31,6 +31,11 @@ restart to pick up code; web bakes code into its image, so it needs a rebuild.
 - 2026-10-15 — Sticky-header controls hide under `DIV.elementor-document-handle`.
   Check the top element per candidate point, skip covered ones, retry; DOM
   `.click()` is acceptable ONLY through Elementor chrome, never real content.
+- 2026-10-15 — Screenshots prove pixels, finders query DOM: the two can
+  disagree (content outside the probed frame, late-streaming labels). Hunt
+  both DOMs (preview iframe, then canvas-scoped main document), keep
+  size-only candidates, re-read labels late, and prove with elementFromPoint
+  before clicking: see it, prove it, click it.
 - 2026-10-14 — Every scan step loads a fresh page, so every step must select
   for itself. Never assume selection carries over from a previous step.
 - 2026-10-14 — Gate on the side panel, not just the canvas. `#elementor-panel`
