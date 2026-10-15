@@ -1,0 +1,72 @@
+# Field Lessons — self-learning log for this repo
+
+Read this before touching `lib/sections/*`, `lib/scans/*`, or figure serving.
+Append a dated entry whenever a fresh failure mode is diagnosed on a real
+scan, with the scan id and the exact log line as evidence. Facts beat memory:
+re-check cheaply instead of assuming a lesson still holds.
+
+Standing deploy routine (every change): `tsc --noEmit --skipLibCheck` +
+`vitest run` (72 tests) → commit + push `main` → `git archive HEAD |
+ssh guidebook-staging tar -x -C ~/guidebook-gen` → rebuild
+(`up -d --build web worker` for shared code, `restart worker` for
+worker-only lib changes with no running scan) → verify worker `listening`,
+web `Ready`, zero `running` rows. Worker mounts the repo live, so it needs a
+restart to pick up code; web bakes code into its image, so it needs a rebuild.
+
+## Capture (prepare)
+
+- 2026-10-14 — Choose Image is a div, not a button
+  (`div.elementor-control-media__replace`). `button:has-text('Choose Image')`
+  is invisible forever on this Elementor. Always probe the div first.
+  Log signature: `choose-image visible=false via=button`.
+- 2026-10-14 — Clicking a banner headline selects the headline (H6), never
+  the section. Sample click points with `elementFromPoint`; skip points whose
+  top element is text; verify `selected=section/container` + panel title.
+- 2026-10-14 — Sticky-header controls hide under Elementor chrome
+  (`DIV.elementor-document-handle`). Skipping covered points is correct, but
+  have a fallback: DOM `.click()` is acceptable ONLY through Elementor chrome,
+  never through real content (that means wrong target).
+- 2026-10-14 — Every scan step loads a fresh page, so every step must select
+  for itself. Never assume selection carries over from a previous step.
+- 2026-10-14 — Gate on the side panel, not just the canvas. `#elementor-panel`
+  + header title load separately; acting early clicks nothing.
+  Log: `panel ready=true/false`.
+- 2026-10-14 — Scroll the canvas top-to-bottom before searching: below-fold
+  photos are lazy and sizeless until rendered. Then scroll the target into
+  view and poll until its rect stops moving (`settled left=…`).
+- 2026-10-14 — Never hardcode site words (VIEW PRODUCTS vs Get A Quote).
+  Enumerate candidates live (label + href + rect), score CTA-likeness, log the
+  table, print the winner's real label in headings via annotate labels.
+
+## Annotate
+
+- 2026-10-14 — Box what was actually selected (largest Image widget, panel
+  input), never a fallback stranger. Prefer panel-scoped queries
+  (`#elementor-panel input`); a missing target fails loud (`count: 0`) instead
+  of boxing admin-bar lookalikes.
+- 2026-10-14 — The Structure/navigator X is icon-only (no text). Match by
+  aria-label/title/class/icon + an ancestor containing "Structure".
+- 2026-10-14 — Always draw the arrow, even for giant/tiny boxes (clamped
+  fallback placement). Reject fully off-screen boxes with a reason.
+- 2026-10-14 — Layout shifts after measuring: re-check the target before
+  capture and redraw once on drift (`box drifted Npx, redrawing`).
+
+## Figures and serving
+
+- 2026-10-14 — A broken figure is diagnosed bytes → key → auth, in that order:
+  MinIO object valid? `scan_screens` key present? session/owner cookie sent?
+- 2026-10-14 — Uploads can land minutes after "completed". Screens-route
+  errors are `no-store`; the dashboard retries a dead image 3× before showing
+  the missing note. Never cache a transient 404.
+- 2026-10-14 — Re-Generate resynthesizes from STORED photos and STORED words
+  by design. Judge fixes only on fresh (New Guidebook) scans.
+
+## Scan ops (VPS)
+
+- Staging cannot `git pull` (deploy key denied): deploy = `git archive`.
+  VPS `git log` is stale; the working tree is truth.
+- Swap is nearly full and the rasterizer stalls under pressure: screenshot IPC
+  timeouts and slow panel loads are environmental, not code bugs. Retry and
+  gate; do not "fix" timing with longer blind sleeps.
+- No `running` rows + empty BullMQ wait/active = actually finished. Dashboard
+  progress bars lag; trust the DB, not the percentage.
