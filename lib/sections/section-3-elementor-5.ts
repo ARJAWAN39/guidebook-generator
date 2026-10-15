@@ -97,31 +97,13 @@ export async function prepareEl5Step(page: Page, stepKey: string): Promise<void>
       // No hardcoded labels: gx says VIEW PRODUCTS, Earthen says Get a Quote.
       // Header/footer-template buttons are skipped: they live in a separate
       // Elementor document needing a document switch first (Header-Ejaj).
-      // Understand the page first: sweep the canvas awake (lazy content is
-      // sizeless until scrolled to), then list every button-like control.
-      // Slow human-visible sweep: small steps with watchable pauses, so the
-      // headed window shows the search and lazy content wakes as we pass.
-      // The visible area is checked first (y=0), then downward.
-      const sweepMax = await frame.evaluate(() => {
-        const el = (document.scrollingElement || document.documentElement) as HTMLElement;
-        return Math.max(0, el.scrollHeight - window.innerHeight);
-      }).catch(() => 0);
-      const sweepStep = 400;
-      for (let y = 0; y <= sweepMax; y += sweepStep) {
-        const top = Math.min(y, sweepMax);
-        await frame.evaluate((pos) => {
-          const el = (document.scrollingElement || document.documentElement) as HTMLElement;
-          el.scrollTop = pos;
-        }, top).catch(() => undefined);
-        await page.waitForTimeout(600).catch(() => undefined);
-        if (top === 0 || top + sweepStep > sweepMax || top % 1200 < sweepStep) {
-          process.stdout.write(`[section-3-elementor-5:prepare:${stepKey}] sweep y=${top}/${sweepMax}\n`);
-        }
-      }
+      // Understand the page first: look at the visible area before touching
+      // the scrollbar. Scroll slowly downward only while nothing is found,
+      // hunting after every step and stopping at the first pick.
       let found: { via: string; label: string; doc: string } | null = null;
       let headerSkipped: string[] = [];
       let diag = "";
-      for (let t = 0; t < 8 && !found && headerSkipped.length === 0; t++) {
+      const huntFrame = async (): Promise<boolean> => {
         const res: { via: string; label: string; doc: string } | { skipped: string[] } | { counts: string } | null = await frame.evaluate(() => {
         const CTA_WORDS = ["view", "product", "quote", "contact", "shop", "buy", "get", "learn", "more", "read", "sign", "start", "book", "call", "demo", "trial", "order", "price", "service"];
         const els = document.querySelectorAll("a.elementor-button, .elementor-button a, .elementor-button, a.wp-element-button, .wp-block-button__link");
@@ -180,14 +162,43 @@ export async function prepareEl5Step(page: Page, stepKey: string): Promise<void>
         if (skipped.length > 0) return { skipped };
         return { counts: `total=${total} sized=${sized} text=${withText}` };
       }).catch(() => null);
-        if (res && "skipped" in res) { headerSkipped = (res as { skipped: string[] }).skipped; break; }
+        if (res && "skipped" in res) { headerSkipped = (res as { skipped: string[] }).skipped; return true; }
         if (res && "counts" in res && !("via" in res)) {
           diag = (res as { counts: string }).counts;
-        } else {
-          found = res as { via: string; label: string; doc: string } | null;
-          if (found) diag = "";
+          return false;
         }
-        if (!found) await page.waitForTimeout(1000).catch(() => undefined);
+        found = res as { via: string; label: string; doc: string } | null;
+        if (found) diag = "";
+        return found !== null;
+      };
+      // Visible area first: no scrolling.
+      await huntFrame();
+      if (!found && headerSkipped.length === 0) {
+        // Slow human-visible sweep: small steps with watchable pauses.
+        const sweepMax = await frame.evaluate(() => {
+          const el = (document.scrollingElement || document.documentElement) as HTMLElement;
+          return Math.max(0, el.scrollHeight - window.innerHeight);
+        }).catch(() => 0);
+        const sweepStep = 400;
+        for (let y = sweepStep; y <= sweepMax && !found && headerSkipped.length === 0; y += sweepStep) {
+          const top = Math.min(y, sweepMax);
+          await frame.evaluate((pos) => {
+            const el = (document.scrollingElement || document.documentElement) as HTMLElement;
+            el.scrollTop = pos;
+          }, top).catch(() => undefined);
+          await page.waitForTimeout(600).catch(() => undefined);
+          process.stdout.write(`[section-3-elementor-5:prepare:${stepKey}] sweep y=${top}/${sweepMax}\n`);
+          await huntFrame();
+        }
+        // One last look at the top: late paint may have finished behind us.
+        if (!found && headerSkipped.length === 0 && sweepMax > 0) {
+          await frame.evaluate(() => {
+            const el = (document.scrollingElement || document.documentElement) as HTMLElement;
+            el.scrollTop = 0;
+          }).catch(() => undefined);
+          await page.waitForTimeout(600).catch(() => undefined);
+          await huntFrame();
+        }
       }
       if (!found && headerSkipped.length > 0) {
         process.stdout.write(`[section-3-elementor-5:prepare:${stepKey}] only header-template buttons, skipping (needs document switch): ${JSON.stringify(headerSkipped).slice(0, 200)}\n`);
