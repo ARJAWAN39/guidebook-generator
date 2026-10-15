@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
  * One-command live watch: `npm run watch`.
- * Stops the staging worker, tunnels staging services locally, runs the
- * worker headed on your screen, then restores everything on exit.
+ * Stops the staging worker, opens supervised SSH tunnels, runs the worker
+ * headed on your screen, then restores everything on exit.
  * Selenium-simple: trigger the scan from the dashboard AFTER this prints
  * "listening", hands off mouse/keyboard, watch.
  *
@@ -26,7 +26,10 @@ const TUNNELS = [
   { local: 9000, remote: "localhost:9002", name: "minio" },
 ];
 
-let cleaned = false;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let stagingStopped = false;
+let tunnelProc = null;
+let restored = false;
 
 function sh(cmd, args, opts = {}) {
   const r = spawnSync(cmd, args, { encoding: "utf8", timeout: 30000, ...opts });
@@ -72,126 +75,161 @@ function redisPing(port) {
   });
 }
 
-async function waitPort(port, label) {
-  for (let i = 0; i < 15; i++) {
-    if (await portOpen(port)) return true;
-    await new Promise((r) => setTimeout(r, 1000));
+function startTunnel() {
+  const args = ["-N", "-o", "ExitOnForwardFailure=yes", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=4"];
+  for (const t of TUNNELS) args.push("-L", `${t.local}:${t.remote}`);
+  args.push(SSH_HOST);
+  tunnelProc = spawn("ssh", args, { stdio: "ignore" });
+  tunnelProc.on("exit", (code) => {
+    tunnelProc = null;
+    if (!restored) console.error(`[watch] tunnel ssh exited (${code ?? "?"}).`);
+  });
+  tunnelProc.on("error", (e) => {
+    tunnelProc = null;
+    if (!restored) console.error(`[watch] tunnel ssh error: ${e.message}`);
+  });
+}
+
+function killTunnels() {
+  try { tunnelProc?.kill("SIGKILL"); } catch { /* ignore */ }
+  tunnelProc = null;
+  // Backup: catch orphans from killed runs (same ports, same target).
+  sh("pkill", ["-f", `ssh.*-L 54321:localhost:55432.*${SSH_HOST}`]);
+}
+
+async function waitStagingListening() {
+  for (let i = 0; i < 12; i++) {
+    await sleep(5000);
+    const logs = sshRemote("docker logs guidebook-gen-worker-1 --tail 5 2>&1");
+    if (logs.out.includes("listening")) return true;
   }
-  console.error(`Tunnel for ${label} (:${port}) never came up.`);
   return false;
 }
 
-function cleanup(reason) {
-  if (cleaned) return;
-  cleaned = true;
+async function restoreStaging(reason) {
+  if (restored) return;
+  restored = true;
   console.log(`\n[watch] ${reason}; restoring staging worker and killing tunnels…`);
-  // Kill our tunnel ssh (pkill our own -f pattern only).
-  sh("pkill", ["-f", `ssh.*-L 54321:localhost:55432.*${SSH_HOST}`]);
-  const start = sshRemote("cd ~/guidebook-gen && docker compose start worker 2>&1 | tail -n 2");
-  console.log(`[watch] staging worker start: ${start.out.split("\n").pop()}`);
-  const logs = sshRemote("sleep 20; docker logs guidebook-gen-worker-1 --tail 2 2>&1 | tail -n 2");
-  if (logs.out.includes("listening")) console.log("[watch] staging worker listening again. Done.");
+  killTunnels();
+  if (!stagingStopped) {
+    console.log("[watch] staging worker was never stopped; nothing to restore.");
+    return;
+  }
+  sshRemote("cd ~/guidebook-gen && docker compose start worker >/dev/null 2>&1");
+  if (await waitStagingListening()) console.log("[watch] staging worker listening again. Done.");
   else console.log(`[watch] WARNING: staging worker may not be listening. Check: ssh ${SSH_HOST} 'docker logs guidebook-gen-worker-1 --tail 5'`);
 }
 
 async function main() {
-  console.log("[watch] Preflight…");
-  if (!existsSync(ENV_FILE)) {
-    console.error(`[watch] Missing ${ENV_FILE}. One-time setup: see docs/watch-worker-live.md ("One-time setup" + ".env.headed").`);
-    process.exitCode = 1;
-    return;
-  }
-  if (!process.env.DISPLAY) {
-    console.error("[watch] No DISPLAY — run this on your desktop machine, not over plain ssh.");
-    process.exitCode = 1;
-    return;
-  }
-  const chromium = sh("bash", ["-c", "ls -d ~/.cache/ms-playwright/chromium-* 2>/dev/null | head -n 1"]);
-  if (!chromium.out) {
-    console.error("[watch] No local Chromium. Run: npx playwright install chromium");
-    process.exitCode = 1;
-    return;
-  }
-  const dirty = sh("git", ["status", "--short"], { cwd: ROOT });
-  if (dirty.out) console.log("[watch] NOTE: uncommitted local changes — this run differs from staging code:\n" + dirty.out);
-
-  // Refuse while a scan runs: two workers must never share the queue.
-  const running = sshRemote(`docker exec guidebook-gen-postgres-1 psql -U guidebook -d guidebook -t -A -c "SELECT count(*) FROM scans WHERE status='running';"`);
-  if (running.code !== 0) {
-    console.error("[watch] Cannot reach staging. Aborting.");
-    process.exitCode = 1;
-    return;
-  }
-  if (running.out.trim() !== "0") {
-    console.error("[watch] A scan is running on staging. Wait for it to finish, then retry.");
-    process.exitCode = 1;
-    return;
-  }
-
-  console.log("[watch] Stopping staging worker…");
-  const stop = sshRemote("cd ~/guidebook-gen && docker compose stop worker 2>&1 | tail -n 1");
-  if (stop.code !== 0) {
-    console.error(`[watch] Could not stop staging worker: ${stop.out}`);
-    process.exitCode = 1;
-    return;
-  }
-
-  console.log("[watch] Opening tunnels…");
-  const tunnelArgs = ["-f", "-N", "-o", "ExitOnForwardFailure=yes"];
-  for (const t of TUNNELS) tunnelArgs.push("-L", `${t.local}:${t.remote}`);
-  tunnelArgs.push(SSH_HOST);
-  const tun = sh("ssh", tunnelArgs);
-  if (tun.code !== 0) {
-    console.error(`[watch] Tunnel failed: ${tun.out}`);
-    sshRemote("cd ~/guidebook-gen && docker compose start worker >/dev/null 2>&1");
-    process.exitCode = 1;
-    return;
-  }
-  for (const t of TUNNELS) {
-    if (!(await waitPort(t.local, t.name))) {
-      cleanup("tunnel failure");
+  let exitCode = 0;
+  try {
+    console.log("[watch] Preflight…");
+    if (!existsSync(ENV_FILE)) {
+      console.error(`[watch] Missing ${ENV_FILE}. One-time setup: see docs/watch-worker-live.md ("One-time setup" + ".env.headed").`);
       process.exitCode = 1;
       return;
     }
-  }
-  // Protocol-level proof for Redis (staging redis has no password).
-  for (let i = 0; i < 10; i++) {
-    if (await redisPing(63790)) break;
-    if (i === 9) {
-      console.error("[watch] Redis PING through the tunnel failed — forwarded path is dead. Aborting.");
-      cleanup("redis ping failure");
+    if (!process.env.DISPLAY) {
+      console.error("[watch] No DISPLAY — run this on your desktop machine, not over plain ssh.");
       process.exitCode = 1;
       return;
     }
-    await new Promise((r) => setTimeout(r, 1000));
-  }
-  console.log("[watch] Tunnels verified (Redis PONG).");
+    const chromium = sh("bash", ["-c", "ls -d ~/.cache/ms-playwright/chromium-* 2>/dev/null | head -n 1"]);
+    if (!chromium.out) {
+      console.error("[watch] No local Chromium. Run: npx playwright install chromium");
+      process.exitCode = 1;
+      return;
+    }
+    const dirty = sh("git", ["status", "--short"], { cwd: ROOT });
+    if (dirty.out) console.log("[watch] NOTE: uncommitted local changes — this run differs from staging code:\n" + dirty.out);
 
-  const env = { ...process.env, ...parseEnvFile(ENV_FILE), HEADED: "1" };
-  const required = ["DATABASE_URL", "REDIS_URL", "S3_BUCKET", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY", "SCAN_ENCRYPTION_KEY"];
-  const missing = required.filter((k) => !env[k] || /FILL_ME/.test(env[k]));
-  if (missing.length > 0) {
-    console.error(`[watch] ${ENV_FILE} still has placeholders: ${missing.join(", ")}. Fill them from the staging .env (see docs/watch-worker-live.md).`);
-    process.exitCode = 1;
-    return;
-  }
-  console.log("[watch] Starting local headed worker. Trigger the scan from the dashboard, then hands off.");
-  const child = spawn("npm", ["run", "worker", "--silent"], { cwd: ROOT, env, stdio: "inherit" });
+    // Refuse while a scan runs: two workers must never share the queue.
+    const running = sshRemote(`docker exec guidebook-gen-postgres-1 psql -U guidebook -d guidebook -t -A -c "SELECT count(*) FROM scans WHERE status='running';"`);
+    if (running.code !== 0) {
+      console.error("[watch] Cannot reach staging. Aborting.");
+      process.exitCode = 1;
+      return;
+    }
+    if (running.out.trim() !== "0") {
+      console.error("[watch] A scan is running on staging. Wait for it to finish, then retry.");
+      process.exitCode = 1;
+      return;
+    }
 
-  const code = await new Promise((resolve) => {
-    const done = (c) => resolve(c ?? 0);
-    child.on("exit", done);
+    const env = { ...process.env, ...parseEnvFile(ENV_FILE), HEADED: "1" };
+    const required = ["DATABASE_URL", "REDIS_URL", "S3_BUCKET", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY", "SCAN_ENCRYPTION_KEY"];
+    const missing = required.filter((k) => !env[k] || /FILL_ME/.test(env[k]));
+    if (missing.length > 0) {
+      console.error(`[watch] ${ENV_FILE} still has placeholders: ${missing.join(", ")}. Fill them from the staging .env (see docs/watch-worker-live.md).`);
+      process.exitCode = 1;
+      return;
+    }
+
+    console.log("[watch] Stopping staging worker…");
+    const stop = sshRemote("cd ~/guidebook-gen && docker compose stop worker 2>&1 | tail -n 1");
+    if (stop.code !== 0) {
+      console.error(`[watch] Could not stop staging worker: ${stop.out}`);
+      process.exitCode = 1;
+      return;
+    }
+    stagingStopped = true;
+
+    console.log("[watch] Opening supervised tunnels…");
+    startTunnel();
+    for (const t of TUNNELS) {
+      let ok = false;
+      for (let i = 0; i < 15 && !ok; i++) {
+        ok = await portOpen(t.local);
+        if (!ok) await sleep(1000);
+      }
+      if (!ok) throw new Error(`tunnel for ${t.name} (:${t.local}) never came up`);
+    }
+    for (let i = 0; i < 10; i++) {
+      if (await redisPing(63790)) break;
+      if (i === 9) throw new Error("Redis PING through the tunnel failed");
+      await sleep(1000);
+    }
+    // Soak test: a tunnel can pass one PING then die. Prove 10s of life.
+    console.log("[watch] Soak-testing tunnel 10s…");
+    await sleep(10000);
+    if (!(await redisPing(63790))) throw new Error("Tunnel died during soak test");
+    console.log("[watch] Tunnels verified (Redis PONG, soaked).");
+
+    console.log("[watch] Starting local headed worker. Trigger the scan from the dashboard, then hands off.");
+    const child = spawn("npm", ["run", "worker", "--silent"], { cwd: ROOT, env, stdio: "inherit" });
+    let workerCode = null;
+    child.on("exit", (c) => { workerCode = c ?? 0; });
     process.on("SIGINT", () => { child.kill("SIGINT"); });
     process.on("SIGTERM", () => { child.kill("SIGTERM"); });
-  });
-  cleanup(`local worker exited (${code})`);
-  process.exitCode = code;
-}
 
-process.on("uncaughtException", (e) => {
-  console.error(`[watch] crashed: ${e.message}`);
-  cleanup("crash");
-  process.exitCode = 1;
-});
+    // Supervisor: re-PONG every 15s; restart the tunnel on failure, abort
+    // the run after 3 consecutive dead cycles (~45s of dead air).
+    let failures = 0;
+    const sup = setInterval(async () => {
+      if (workerCode !== null) return;
+      if (await redisPing(63790)) { failures = 0; return; }
+      failures++;
+      if (failures >= 3) {
+        console.error("[watch] tunnel unrecoverable; stopping local worker.");
+        child.kill("SIGTERM");
+        return;
+      }
+      console.error(`[watch] tunnel PONG failed (${failures}); restarting tunnel…`);
+      killTunnels();
+      await sleep(1000);
+      startTunnel();
+    }, 15000);
+
+    await new Promise((resolve) => child.on("exit", () => resolve()));
+    clearInterval(sup);
+    exitCode = workerCode ?? 0;
+  } catch (e) {
+    console.error(`[watch] aborted: ${e instanceof Error ? e.message : e}`);
+    exitCode = 1;
+  } finally {
+    await restoreStaging(exitCode === 0 ? "local worker exited" : "aborted");
+    process.exitCode = exitCode;
+  }
+}
 
 await main();
