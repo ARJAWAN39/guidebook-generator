@@ -97,28 +97,48 @@ export async function prepareEl5Step(page: Page, stepKey: string): Promise<void>
       // No hardcoded labels: gx says VIEW PRODUCTS, Earthen says Get a Quote.
       // Header/footer-template buttons are skipped: they live in a separate
       // Elementor document needing a document switch first (Header-Ejaj).
-      let found: { via: string; label: string } | null = null;
+      // Understand the page first: sweep the canvas awake (lazy content is
+      // sizeless until scrolled to), then list every button-like control.
+      for (let s = 0; s <= 3; s++) {
+        await frame.evaluate((step) => {
+          const el = (document.scrollingElement || document.documentElement) as HTMLElement;
+          const max = Math.max(0, el.scrollHeight - window.innerHeight);
+          el.scrollTop = Math.round((max * step) / 3);
+        }, s).catch(() => undefined);
+        await page.waitForTimeout(300).catch(() => undefined);
+      }
+      let found: { via: string; label: string; doc: string } | null = null;
       let headerSkipped: string[] = [];
+      let diag = "";
       for (let t = 0; t < 8 && !found && headerSkipped.length === 0; t++) {
-        const res: { via: string; label: string } | { skipped: string[] } | null = await frame.evaluate(() => {
+        const res: { via: string; label: string; doc: string } | { skipped: string[] } | { counts: string } | null = await frame.evaluate(() => {
         const CTA_WORDS = ["view", "product", "quote", "contact", "shop", "buy", "get", "learn", "more", "read", "sign", "start", "book", "call", "demo", "trial", "order", "price", "service"];
         const els = document.querySelectorAll("a.elementor-button, .elementor-button a, .elementor-button, a.wp-element-button, .wp-block-button__link");
         const table: { text: string; href: string; score: number }[] = [];
         const skipped: string[] = [];
         const inHeaderFooter = (h: HTMLElement): string => {
-          const t = h.closest('[data-elementor-type="header"],[data-elementor-type="footer"],header,footer,.elementor-location-header,.elementor-location-footer') as HTMLElement | null;
+          // Theme-builder templates only: plain header/footer tags are
+          // everywhere (heroes live in them) and stay eligible.
+          const t = h.closest('[data-elementor-type="header"],[data-elementor-type="footer"],.elementor-location-header,.elementor-location-footer') as HTMLElement | null;
           if (!t) return "";
           return ((t.getAttribute && t.getAttribute("data-elementor-type")) || t.tagName || "header").toLowerCase();
         };
         let best: Element | null = null;
         let bestScore = -1;
         let bestLabel = "";
+        let total = 0;
+        let sized = 0;
+        let withText = 0;
         for (let i = 0; i < els.length; i++) {
           const h = els[i] as HTMLElement;
           const r = h.getBoundingClientRect();
+          total++;
           if (r.width < 40 || r.height < 10) continue;
+          sized++;
           const text = ((h.innerText || "").replace(/\s+/g, " ").trim()).slice(0, 40);
-          if (!text) continue;
+          if (text) withText++;
+          // Size alone keeps candidacy: labels stream in late on slow
+          // canvases, and filtering them early hunts an empty page.
           const chrome = inHeaderFooter(h);
           if (chrome) {
             if (skipped.length < 6) skipped.push(`${text} (${chrome})`);
@@ -144,20 +164,88 @@ export async function prepareEl5Step(page: Page, stepKey: string): Promise<void>
           (best as HTMLElement).scrollIntoView({ block: "center", inline: "nearest" });
           try { ((best as HTMLElement).dataset as Record<string, string>).el5btn = "1"; } catch { /* ignore */ }
           (document as unknown as { __el5btn?: Element }).__el5btn = best;
-          return { via: `cta-score-${bestScore}`, label: bestLabel };
+          return { via: `cta-score-${bestScore}`, label: bestLabel, doc: "frame", counts: `total=${total} sized=${sized} text=${withText}` };
         }
         if (skipped.length > 0) return { skipped };
-        return null;
+        return { counts: `total=${total} sized=${sized} text=${withText}` };
       }).catch(() => null);
         if (res && "skipped" in res) { headerSkipped = (res as { skipped: string[] }).skipped; break; }
-        found = res as { via: string; label: string } | null;
+        if (res && "counts" in res && !("via" in res)) {
+          diag = (res as { counts: string }).counts;
+        } else {
+          found = res as { via: string; label: string; doc: string } | null;
+          if (found) diag = "";
+        }
         if (!found) await page.waitForTimeout(1000).catch(() => undefined);
       }
       if (!found && headerSkipped.length > 0) {
         process.stdout.write(`[section-3-elementor-5:prepare:${stepKey}] only header-template buttons, skipping (needs document switch): ${JSON.stringify(headerSkipped).slice(0, 200)}\n`);
       }
       if (!found && headerSkipped.length === 0) {
-        process.stdout.write(`[section-3-elementor-5:prepare:${stepKey}] button not found after retries\n`);
+        // Whole-window fallback: the canvas sometimes renders outside the
+        // preview iframe. Canvas containers only — never panel, admin bar,
+        // top bar, navigator, or modal (clicking those would save or stray).
+        const pres = await page.evaluate(() => {
+          const CTA_WORDS = ["view", "product", "quote", "contact", "shop", "buy", "get", "learn", "more", "read", "sign", "start", "book", "call", "demo", "trial", "order", "price", "service"];
+          const els = document.querySelectorAll("#elementor-preview a.elementor-button, #elementor-preview .elementor-button, .elementor-editor-preview a.elementor-button, .elementor-editor-preview .elementor-button, #elementor-canvas a.elementor-button, #elementor-canvas .elementor-button");
+          let best: Element | null = null;
+          let bestScore = -1;
+          let bestLabel = "";
+          for (let i = 0; i < els.length; i++) {
+            const h = els[i] as HTMLElement;
+            if (h.closest("#elementor-panel,#wpadminbar,.elementor-panel,.elementor-top-bar,#elementor-navigator,.media-modal,.dialog-widget")) continue;
+            if (h.closest('[data-elementor-type="header"],[data-elementor-type="footer"],.elementor-location-header,.elementor-location-footer')) continue;
+            const r = h.getBoundingClientRect();
+            if (r.width < 40 || r.height < 10) continue;
+            const text = ((h.innerText || "").replace(/\s+/g, " ").trim()).slice(0, 40);
+            const href = (h as HTMLAnchorElement).href || h.getAttribute("href") || "";
+            let score = 0;
+            if (href && href.indexOf("#") !== 0) score += 2;
+            if (text) {
+              const words = text.split(" ").length;
+              if (words >= 1 && words <= 4) score += 1;
+              const low = text.toLowerCase();
+              for (let w = 0; w < CTA_WORDS.length; w++) {
+                if (low.indexOf(CTA_WORDS[w]) !== -1) { score += 2; break; }
+              }
+            }
+            score += Math.min(2, Math.round((r.width * r.height) / 50000));
+            if (score > bestScore) { bestScore = score; best = els[i]; bestLabel = text; }
+          }
+          if (best) {
+            (best as HTMLElement).scrollIntoView({ block: "center", inline: "nearest" });
+            try { ((best as HTMLElement).dataset as Record<string, string>).el5btn = "1"; } catch { /* ignore */ }
+            (document as unknown as { __el5btn?: Element }).__el5btn = best;
+            return { via: `page-cta-score-${bestScore}`, label: bestLabel, doc: "page" };
+          }
+          return null;
+        }).catch(() => null);
+        if (pres) {
+          found = pres as { via: string; label: string; doc: string };
+          process.stdout.write(`[section-3-elementor-5:prepare:${stepKey}] page fallback picked label="${found.label}"\n`);
+        }
+      }
+      if (found && !found.label) {
+        // Label streams in late: re-read the marked button before clicking.
+        for (let t = 0; t < 10 && !found.label; t++) {
+          await page.waitForTimeout(500).catch(() => undefined);
+          const late = await (found.doc === "page" ? page.evaluate(() => {
+            const doc = document as unknown as { __el5btn?: Element };
+            const b = (doc.__el5btn || document.querySelector("[data-el5btn='1']")) as HTMLElement | null;
+            return b ? ((b.innerText || "").replace(/\s+/g, " ").trim().slice(0, 40)) : "";
+          }).catch(() => "") : frame.evaluate(() => {
+            const doc = document as unknown as { __el5btn?: Element };
+            const b = (doc.__el5btn || document.querySelector("[data-el5btn='1']")) as HTMLElement | null;
+            return b ? ((b.innerText || "").replace(/\s+/g, " ").trim().slice(0, 40)) : "";
+          }).catch(() => ""));
+          if (late) {
+            found.label = late;
+            process.stdout.write(`[section-3-elementor-5:prepare:${stepKey}] label arrived late="${late}"\n`);
+          }
+        }
+      }
+      if (!found) {
+        process.stdout.write(`[section-3-elementor-5:prepare:${stepKey}] button not found after retries (${diag || "no counts"})\n`);
       }
       if (found) {
         const table = await frame.evaluate(() => {
@@ -167,37 +255,46 @@ export async function prepareEl5Step(page: Page, stepKey: string): Promise<void>
         }).catch(() => []);
         process.stdout.write(`[section-3-elementor-5:prepare:${stepKey}] buttons=${JSON.stringify(table || []).slice(0, 400)}\n`);
       }
-      // Settle: wait until the button stops moving and is on-screen.
+      // Settle: wait until the button stops moving and is on-screen, in
+      // whichever document holds the pick (frame preview or main page).
+      const inPage = found !== null && found.doc === "page";
+      const readMark = () => {
+        const doc = document as unknown as { __el5btn?: Element };
+        const b = (doc.__el5btn || document.querySelector("[data-el5btn='1']")) as HTMLElement | null;
+        if (!b) return null;
+        const r = b.getBoundingClientRect();
+        return { left: Math.round(r.left), top: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height), vw: window.innerWidth, vh: window.innerHeight };
+      };
       let rect: { left: number; top: number; width: number; height: number } | null = null;
       for (let t = 0; t < 6; t++) {
-        const cur = await frame.evaluate(() => {
-          const doc = document as unknown as { __el5btn?: Element };
-          const b = (doc.__el5btn || document.querySelector("[data-el5btn='1']")) as HTMLElement | null;
-          if (!b) return null;
-          const r = b.getBoundingClientRect();
-          return { left: Math.round(r.left), top: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height), vw: window.innerWidth, vh: window.innerHeight };
-        }).catch(() => null);
+        const cur = await (inPage ? page.evaluate(readMark) : frame.evaluate(readMark)).catch(() => null);
         if (cur && cur.left < cur.vw && cur.top < cur.vh && cur.left + cur.width > 0 && cur.top + cur.height > 0) {
           if (rect && rect.left === cur.left && rect.top === cur.top && rect.width === cur.width && rect.height === cur.height) { rect = cur; break; }
           rect = cur;
         }
         await page.waitForTimeout(400).catch(() => undefined);
       }
-      const off = await page.evaluate(() => {
-        const f = document.querySelector("#elementor-preview-iframe") as HTMLElement | null;
-        if (!f) return null;
-        const r = f.getBoundingClientRect();
-        return { left: r.left, top: r.top };
-      }).catch(() => null);
+      const off = inPage
+        ? { left: 0, top: 0 }
+        : await page.evaluate(() => {
+          const f = document.querySelector("#elementor-preview-iframe") as HTMLElement | null;
+          if (!f) return null;
+          const r = f.getBoundingClientRect();
+          return { left: r.left, top: r.top };
+        }).catch(() => null);
       const readSel = async (): Promise<{ type: string; widget: string; panel: string }> => {
-        const sel = await frame.evaluate(() => {
+        const readEd = () => {
           const ed = document.querySelector(".elementor-element-editable");
           const host = ed ? (ed.closest("[data-element_type]") as HTMLElement | null) : null;
           return {
             type: host ? (host.getAttribute("data-element_type") || "?") : "none",
             widget: host ? (host.getAttribute("data-widget_type") || "") : "",
           };
-        }).catch(() => ({ type: "unknown", widget: "" }));
+        };
+        let sel = await frame.evaluate(readEd).catch(() => ({ type: "unknown", widget: "" }));
+        if (sel.type === "none" || sel.type === "unknown") {
+          sel = await page.evaluate(readEd).catch(() => sel);
+        }
         const panel = await page.evaluate(() => {
           const t = document.querySelector("#elementor-panel-header-title");
           return t ? ((((t as HTMLElement).innerText || "").trim().slice(0, 40) || "empty")) : "no-panel-title";
@@ -208,7 +305,7 @@ export async function prepareEl5Step(page: Page, stepKey: string): Promise<void>
         // The button may sit under a sticky header or overlay: check the top
         // element at each candidate point, skip covered ones, and stop at
         // the first click that actually selects the button widget.
-        const points = await frame.evaluate(() => {
+        const pointsFn = () => {
           const doc = document as unknown as { __el5btn?: Element };
           const heroEl = (doc.__el5btn || document.querySelector("[data-el5btn='1']")) as HTMLElement | null;
           if (!heroEl) return null;
@@ -231,7 +328,8 @@ export async function prepareEl5Step(page: Page, stepKey: string): Promise<void>
             });
           }
           return { pts };
-        }).catch(() => null);
+        };
+        const points = await (inPage ? page.evaluate(pointsFn) : frame.evaluate(pointsFn)).catch(() => null);
         let done = false;
         if (points) {
           for (let i = 0; i < points.pts.length && !done; i++) {
@@ -366,22 +464,47 @@ async function mainDocBox(page: Page, wantText: string): Promise<{ left: number;
 }
 
 async function frameButtonBox(page: Page): Promise<{ left: number; top: number; width: number; height: number } | null> {
+  const readMarked = () => {
+    const doc = document as unknown as { __el5btn?: Element };
+    const b = (doc.__el5btn || document.querySelector("[data-el5btn='1']")) as HTMLElement | null;
+    if (!b) return null;
+    const r = b.getBoundingClientRect();
+    if (r.width < 10 || r.height < 10) return null;
+    return { left: r.left, top: r.top, width: r.width, height: r.height };
+  };
   const frame = await editorFrame(page);
-  if (!frame) return null;
-  // Bring the button into view first: a rect measured off-screen would
-  // photograph as "no annotation".
-  await frame.evaluate(() => {
-    const els = document.querySelectorAll("a.elementor-button, .elementor-button");
-    for (let i = 0; i < els.length; i++) {
-      const h = els[i] as HTMLElement;
-      const b = h.getBoundingClientRect();
-      if (b.width > 40 && b.height > 10) {
-        h.scrollIntoView({ block: "center", inline: "nearest" });
-        break;
+  if (frame) {
+    // Bring the button into view first: a rect measured off-screen would
+    // photograph as "no annotation".
+    await frame.evaluate(() => {
+      const els = document.querySelectorAll("a.elementor-button, .elementor-button");
+      for (let i = 0; i < els.length; i++) {
+        const h = els[i] as HTMLElement;
+        const b = h.getBoundingClientRect();
+        if (b.width > 40 && b.height > 10) {
+          h.scrollIntoView({ block: "center", inline: "nearest" });
+          break;
+        }
       }
+    }).catch(() => undefined);
+    await page.waitForTimeout(500).catch(() => undefined);
+    // Prefer prepare's pick (marked at click time) over first-sized.
+    const m = await frame.evaluate(readMarked).catch(() => null);
+    if (m) {
+      const off = await page.evaluate(() => {
+        const f = document.querySelector("#elementor-preview-iframe") as HTMLElement | null;
+        if (!f) return null;
+        const b = f.getBoundingClientRect();
+        return { left: b.left, top: b.top };
+      }).catch(() => null);
+      if (off) return { left: m.left + off.left, top: m.top + off.top, width: m.width, height: m.height };
     }
-  }).catch(() => undefined);
-  await page.waitForTimeout(500).catch(() => undefined);
+  }
+  // Main-document pick: the canvas sometimes renders outside the preview
+  // iframe, already in page coordinates.
+  const pm = await page.evaluate(readMarked).catch(() => null);
+  if (pm) return pm;
+  if (!frame) return null;
   const r = await frame.evaluate(() => {
     const els = document.querySelectorAll("a.elementor-button, .elementor-button");
     for (let i = 0; i < els.length; i++) {
@@ -414,24 +537,24 @@ export async function annotateEl5Step(page: Page, stepKey: string): Promise<El5A
   // (Get a Quote on Earthen, VIEW PRODUCTS on gx), never a hardcoded name.
   let realLabel = label;
   if (stepKey === "select-button") {
-    const frame = await editorFrame(page);
-    if (frame) {
-      const found = await frame.evaluate(() => {
-        const doc = document as unknown as { __el5btn?: Element };
-        const marked = (doc.__el5btn || document.querySelector("[data-el5btn='1']")) as HTMLElement | null;
-        const read = (el: HTMLElement | null): string =>
-          el ? ((el.innerText || "").replace(/\s+/g, " ").trim().slice(0, 40)) : "";
-        if (marked) {
-          const t = read(marked);
-          if (t) return t;
-        }
-        const ed = document.querySelector(".elementor-element-editable");
-        return read(ed as HTMLElement | null);
-      }).catch(() => "");
-      if (found) {
-        realLabel = found;
-        process.stdout.write(`[section-3-elementor-5:annotate:${stepKey}] label="${realLabel}"\n`);
+    const readLabel = () => {
+      const doc = document as unknown as { __el5btn?: Element };
+      const marked = (doc.__el5btn || document.querySelector("[data-el5btn='1']")) as HTMLElement | null;
+      const read = (el: HTMLElement | null): string =>
+        el ? ((el.innerText || "").replace(/\s+/g, " ").trim().slice(0, 40)) : "";
+      if (marked) {
+        const t = read(marked);
+        if (t) return t;
       }
+      const ed = document.querySelector(".elementor-element-editable");
+      return read(ed as HTMLElement | null);
+    };
+    const frame = await editorFrame(page);
+    let found = frame ? await frame.evaluate(readLabel).catch(() => "") : "";
+    if (!found) found = await page.evaluate(readLabel).catch(() => "");
+    if (found) {
+      realLabel = found;
+      process.stdout.write(`[section-3-elementor-5:annotate:${stepKey}] label="${realLabel}"\n`);
     }
   }
   const box = stepKey === "select-button"
