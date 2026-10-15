@@ -4,6 +4,7 @@ import path from "node:path";
 import { chromium, type BrowserContext, type BrowserContextOptions, type Locator, type Page } from "playwright";
 import { authenticateWordPress, AuthenticationBlockedError } from "./authenticate";
 import { installBrowserGuards } from "./browser-guards";
+import { browserHeadless } from "./config";
 import { pauseEditorVideos, settlePage, waitForEvidenceReady } from "./settle";
 import { pageHasInvalidEvidence, screenMatchesPlan } from "./evidence-checks";
 import { waitForIconFonts } from "../sections/page-ready";
@@ -275,7 +276,7 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
     let context: BrowserContext;
     try {
       context = await chromium.launchPersistentContext(scanProfileDir, {
-        headless: true,
+        headless: browserHeadless(),
         args: launchArgs,
         viewport: { width: 1440, height: 1000 },
         userAgent:
@@ -291,7 +292,7 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
         // ignore
       }
       context = await chromium.launchPersistentContext(scanProfileDir, {
-        headless: true,
+        headless: browserHeadless(),
         args: launchArgs,
         viewport: { width: 1440, height: 1000 },
         userAgent:

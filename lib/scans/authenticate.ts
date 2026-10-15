@@ -1,5 +1,6 @@
 import { chromium, type BrowserContextOptions, type Page } from "playwright";
 import { installBrowserGuards } from "./browser-guards";
+import { browserHeadless } from "./config";
 import { chromiumHostResolverRule, redactUrl, wordpressBaseUrl } from "./security";
 import type { ScanCredentials } from "./types";
 
@@ -42,7 +43,7 @@ export async function authenticateWordPress(
   pinnedAddress: string,
 ): Promise<AuthenticationResult> {
   const browser = await chromium.launch({
-    headless: true,
+    headless: browserHeadless(),
     args: [
       `--host-resolver-rules=${chromiumHostResolverRule(target.hostname, pinnedAddress)}`,
       "--disable-dev-shm-usage",

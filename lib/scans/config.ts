@@ -47,6 +47,15 @@ export function workerConcurrency(): number {
   return Number.isInteger(parsed) && parsed > 0 && parsed <= 10 ? parsed : 1;
 }
 
+/**
+ * Headed demo mode: HEADED=1 shows the real Chromium window so a run can be
+ * watched live (run the worker on a machine with a display, pointed at the
+ * staging queue). Default stays headless — the VPS has no display.
+ */
+export function browserHeadless(): boolean {
+  return process.env.HEADED !== "1";
+}
+
 export function crawlerConcurrency(): number {
   const parsed = Number(process.env.SCAN_BROWSER_CONCURRENCY || "2");
   return Number.isInteger(parsed) && parsed > 0 && parsed <= 4 ? parsed : 2;

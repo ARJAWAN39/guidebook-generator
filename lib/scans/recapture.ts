@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { chromium, type Locator } from "playwright";
 import { authenticateWordPress } from "./authenticate";
 import { installBrowserGuards } from "./browser-guards";
+import { browserHeadless } from "./config";
 import {
   deleteScanScreensByTitle,
   getScanSnapshot,
@@ -160,7 +161,7 @@ export async function runRecaptureStep(scanId: string, stepId: string): Promise<
 
   const browser = await chromium
     .launch({
-      headless: true,
+      headless: browserHeadless(),
       args: [
         `--host-resolver-rules=${chromiumHostResolverRule(target.hostname, pinnedAddress)}`,
         "--disable-dev-shm-usage",
