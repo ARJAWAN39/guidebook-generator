@@ -12,9 +12,10 @@ headless everywhere else. Staging behavior is unchanged.
 
 1. Local Chromium is already installed (`chromium-1234`, `DISPLAY=:0`). If it
    ever goes missing: `npx playwright install chromium`.
-2. Staging `postgres`/`redis`/`minio` publish no public ports, so tunnel them:
+2. Staging `postgres`/`redis` publish loopback-only ports for this
+   (`compose.yaml`), so tunnel them via VPS-localhost:
    ```sh
-   ssh -L 54321:postgres:5432 -L 63790:redis:6379 -L 9000:minio:9000 guidebook-staging -N
+   ssh -L 54321:localhost:55432 -L 63790:localhost:56379 -L 9000:localhost:9002 guidebook-staging -N
    ```
    (Local ports avoid clashing with anything you run locally.)
 3. Create `.env.headed` locally (never commit). Copy values from the staging

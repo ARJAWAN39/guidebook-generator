@@ -19,9 +19,11 @@ const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const SSH_HOST = process.env.GUIDEBOOK_STAGING_SSH || "guidebook-staging";
 const ENV_FILE = path.join(ROOT, ".env.headed");
 const TUNNELS = [
-  { local: 54321, remote: "postgres:5432", name: "postgres" },
-  { local: 63790, remote: "redis:6379", name: "redis" },
-  { local: 9000, remote: "minio:9000", name: "minio" },
+  // Remote ends are VPS-localhost ports: tunnel hostnames resolve on the VPS
+  // host itself, NOT inside Docker networks, so service names would RST.
+  { local: 54321, remote: "localhost:55432", name: "postgres" },
+  { local: 63790, remote: "localhost:56379", name: "redis" },
+  { local: 9000, remote: "localhost:9002", name: "minio" },
 ];
 
 let cleaned = false;
@@ -56,6 +58,20 @@ function portOpen(port) {
   });
 }
 
+// TCP-accept proves nothing about the forwarded path (that failure mode bit
+// us: accept OK, first byte RST). Speak real Redis protocol instead.
+function redisPing(port) {
+  return new Promise((resolve) => {
+    let done = false;
+    const ok = (v) => { if (!done) { done = true; s.destroy(); resolve(v); } };
+    const s = net.connect({ host: "127.0.0.1", port });
+    s.on("connect", () => s.write("PING\r\n"));
+    s.on("data", (d) => ok(d.toString().startsWith("+PONG")));
+    s.on("error", () => ok(false));
+    s.setTimeout(5000, () => ok(false));
+  });
+}
+
 async function waitPort(port, label) {
   for (let i = 0; i < 15; i++) {
     if (await portOpen(port)) return true;
@@ -70,7 +86,7 @@ function cleanup(reason) {
   cleaned = true;
   console.log(`\n[watch] ${reason}; restoring staging worker and killing tunnels…`);
   // Kill our tunnel ssh (pkill our own -f pattern only).
-  sh("pkill", ["-f", `ssh.*-L 54321:postgres:5432.*${SSH_HOST}`]);
+  sh("pkill", ["-f", `ssh.*-L 54321:localhost:55432.*${SSH_HOST}`]);
   const start = sshRemote("cd ~/guidebook-gen && docker compose start worker 2>&1 | tail -n 2");
   console.log(`[watch] staging worker start: ${start.out.split("\n").pop()}`);
   const logs = sshRemote("sleep 20; docker logs guidebook-gen-worker-1 --tail 2 2>&1 | tail -n 2");
@@ -138,6 +154,18 @@ async function main() {
       return;
     }
   }
+  // Protocol-level proof for Redis (staging redis has no password).
+  for (let i = 0; i < 10; i++) {
+    if (await redisPing(63790)) break;
+    if (i === 9) {
+      console.error("[watch] Redis PING through the tunnel failed — forwarded path is dead. Aborting.");
+      cleanup("redis ping failure");
+      process.exitCode = 1;
+      return;
+    }
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+  console.log("[watch] Tunnels verified (Redis PONG).");
 
   const env = { ...process.env, ...parseEnvFile(ENV_FILE), HEADED: "1" };
   const required = ["DATABASE_URL", "REDIS_URL", "S3_BUCKET", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY", "SCAN_ENCRYPTION_KEY"];
