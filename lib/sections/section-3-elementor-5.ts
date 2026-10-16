@@ -204,8 +204,27 @@ export async function prepareEl5Step(page: Page, stepKey: string): Promise<void>
         if (found) diag = "";
         return found !== null;
       };
+      // Settle first: never hunt a blank page. The panel loads before the
+      // canvas paints, so wait until content exists (or ~10s cap).
+      for (let t = 0; t < 20; t++) {
+        const content = await frame.evaluate(() => {
+          const els = document.querySelectorAll("a.elementor-button, .elementor-button a, .elementor-button, a.wp-element-button, .wp-block-button__link, img, h1, h2, h3, p");
+          for (let i = 0; i < els.length; i++) {
+            const r = (els[i] as HTMLElement).getBoundingClientRect();
+            if (r.width > 40 && r.height > 10) return true;
+          }
+          return false;
+        }).catch(() => true);
+        if (content) break;
+        await page.waitForTimeout(500).catch(() => undefined);
+      }
       // Visible area first: no scrolling (skipped when the lock hit).
       if (!found) await huntFrame();
+      if (found) {
+        process.stdout.write(`[section-3-elementor-5:prepare:${stepKey}] visible check: found "${found.label}"\n`);
+      } else if (headerSkipped.length === 0) {
+        process.stdout.write(`[section-3-elementor-5:prepare:${stepKey}] visible check: none (${diag || "no counts"})\n`);
+      }
       if (!found && headerSkipped.length === 0) {
         // Slow human-visible sweep: small steps with watchable pauses.
         const sweepMax = await frame.evaluate(() => {
