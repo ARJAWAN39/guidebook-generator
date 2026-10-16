@@ -140,20 +140,6 @@ export async function prepareEl5Step(page: Page, stepKey: string): Promise<void>
         const els = document.querySelectorAll("a.elementor-button-link, a.elementor-button, .elementor-button a, .elementor-button, button.elementor-button, a.wp-element-button, .wp-block-button__link");
         const table: { text: string; href: string; score: number }[] = [];
         const skipped: string[] = [];
-        const inHeaderFooter = (h: HTMLElement): string => {
-          // Theme-builder templates only: plain header/footer tags are
-          // everywhere (heroes live in them) and stay eligible.
-          const t = h.closest('[data-elementor-type="header"],[data-elementor-type="footer"],.elementor-location-header,.elementor-location-footer') as HTMLElement | null;
-          if (!t) return "";
-          return ((t.getAttribute && t.getAttribute("data-elementor-type")) || t.tagName || "header").toLowerCase();
-        };
-        // Label comes from the inner text span (both your sites agree on
-        // .elementor-button-text); whole-anchor text only as backup.
-        const labelOf = (h: HTMLElement): string => {
-          const t = h.querySelector(".elementor-button-text") as HTMLElement | null;
-          const raw = t && t.textContent ? t.textContent : (h.innerText || "");
-          return (raw.replace(/\s+/g, " ").trim()).slice(0, 40);
-        };
         let best: Element | null = null;
         let bestScore = -1;
         let bestLabel = "";
@@ -167,11 +153,19 @@ export async function prepareEl5Step(page: Page, stepKey: string): Promise<void>
           total++;
           if (r.width < 40 || r.height < 10) continue;
           sized++;
-          const text = labelOf(h);
+          // Label from the inner text span (both CTA shapes agree on it);
+          // whole-anchor text only as backup. Inline: no nested helpers
+          // (they get __name-wrapped and throw in the browser).
+          const _t = h.querySelector(".elementor-button-text") as HTMLElement | null;
+          const _raw = _t && _t.textContent ? _t.textContent : (h.innerText || "");
+          const text = (_raw.replace(/\s+/g, " ").trim()).slice(0, 40);
           if (text) withText++;
           // Size alone keeps candidacy: labels stream in late on slow
           // canvases, and filtering them early hunts an empty page.
-          const chrome = inHeaderFooter(h);
+          // Theme-builder templates only are skipped (separate document);
+          // plain header/footer tags stay eligible. Inline, same reason.
+          const _hdr = h.closest('[data-elementor-type="header"],[data-elementor-type="footer"],.elementor-location-header,.elementor-location-footer') as HTMLElement | null;
+          const chrome = _hdr ? (((_hdr.getAttribute && _hdr.getAttribute("data-elementor-type")) || _hdr.tagName || "header").toLowerCase()) : "";
           if (chrome) {
             if (skipped.length < 6) skipped.push(`${text} (${chrome})`);
             continue;
@@ -456,26 +450,30 @@ export async function prepareEl5Step(page: Page, stepKey: string): Promise<void>
         process.stdout.write(`[section-3-elementor-5:prepare:${stepKey}] no button (found=${found ? found.via : "none"} settled=${rect ? "ok" : "none"} off=${off ? "ok" : "none"})\n`);
       }
       // Close the Structure/navigator popup when open: it covers the canvas.
+      // Flat body: no nested helpers (they get __name-wrapped and throw).
       const structClosed = await page.evaluate(() => {
-        const closeish = (b: HTMLElement): boolean => {
-          const aria = (((b.getAttribute("aria-label") || "").trim() || "").toLowerCase());
-          const title = (((b.getAttribute("title") || "").trim() || "").toLowerCase());
-          if (aria === "close" || title === "close") return true;
-          const txt = ((b as HTMLElement).innerText || "").trim();
-          if (txt === "×" || txt === "x" || txt === "Close") return true;
-          const cls = ((((b as HTMLElement).className || "") as unknown as string).toString() || "").toLowerCase();
-          if (cls.indexOf("close") !== -1) return true;
-          const icon = b.querySelector("i,svg");
-          if (icon) {
-            const ic = ((((icon as HTMLElement).className || "") as unknown as string).toString() || "").toLowerCase();
-            if (ic.indexOf("close") !== -1) return true;
-          }
-          return false;
-        };
         const cands = document.querySelectorAll("button, [role='button']");
         for (let i = 0; i < cands.length; i++) {
           const b = cands[i] as HTMLElement;
-          if (!closeish(b)) continue;
+          const aria = (((b.getAttribute("aria-label") || "").trim() || "").toLowerCase());
+          const title = (((b.getAttribute("title") || "").trim() || "").toLowerCase());
+          let isClose = aria === "close" || title === "close";
+          if (!isClose) {
+            const txt = ((b as HTMLElement).innerText || "").trim();
+            if (txt === "×" || txt === "x" || txt === "Close") isClose = true;
+          }
+          if (!isClose) {
+            const cls = ((((b as HTMLElement).className || "") as unknown as string).toString() || "").toLowerCase();
+            if (cls.indexOf("close") !== -1) isClose = true;
+          }
+          if (!isClose) {
+            const icon = b.querySelector("i,svg");
+            if (icon) {
+              const ic = ((((icon as HTMLElement).className || "") as unknown as string).toString() || "").toLowerCase();
+              if (ic.indexOf("close") !== -1) isClose = true;
+            }
+          }
+          if (!isClose) continue;
           let node: HTMLElement | null = b;
           let ok = false;
           for (let d = 0; d < 6 && node; d++) {
@@ -537,29 +535,23 @@ export interface El5AnnotationResult {
 }
 
 async function mainDocBox(page: Page, wantText: string): Promise<{ left: number; top: number; width: number; height: number } | null> {
+  // Flat body: no nested helpers (they get __name-wrapped and throw).
   return page.evaluate((want) => {
-    const visible = (h: Element) => {
-      const el = h as HTMLElement;
-      const style = window.getComputedStyle(el);
-      if (style.display === "none" || style.visibility === "hidden") return null;
-      const r = el.getBoundingClientRect();
-      if (r.width < 10 || r.height < 10) return null;
-      return { left: r.left, top: r.top, width: r.width, height: r.height };
-    };
-    const matches = (h: Element): boolean => {
-      const el = h as HTMLElement;
-      const label = ((el as HTMLInputElement).placeholder || "") + " " + ((el as HTMLInputElement).value || "") + " " + (el.getAttribute("data-setting") || "");
-      return label.toLowerCase().indexOf(want.toLowerCase()) !== -1 || (el.innerText || "").indexOf(want) !== -1;
-    };
     // Panel only: a document-wide search can box unrelated admin inputs
     // with similar text. A missing panel field fails loudly instead.
     const panel = document.querySelector("#elementor-panel");
     if (panel) {
       const els = panel.querySelectorAll("input, button");
       for (let i = 0; i < els.length; i++) {
-        if (!matches(els[i])) continue;
-        const r = visible(els[i]);
-        if (r) return r;
+        const el = els[i] as HTMLElement;
+        const label = ((el as HTMLInputElement).placeholder || "") + " " + ((el as HTMLInputElement).value || "") + " " + (el.getAttribute("data-setting") || "");
+        const hit = label.toLowerCase().indexOf(want.toLowerCase()) !== -1 || (el.innerText || "").indexOf(want) !== -1;
+        if (!hit) continue;
+        const style = window.getComputedStyle(el);
+        if (style.display === "none" || style.visibility === "hidden") continue;
+        const r = el.getBoundingClientRect();
+        if (r.width < 10 || r.height < 10) continue;
+        return { left: r.left, top: r.top, width: r.width, height: r.height };
       }
     }
     return null;
@@ -643,14 +635,10 @@ export async function annotateEl5Step(page: Page, stepKey: string): Promise<El5A
     const readLabel = () => {
       const doc = document as unknown as { __el5btn?: Element };
       const marked = (doc.__el5btn || document.querySelector("[data-el5btn='1']")) as HTMLElement | null;
-      const read = (el: HTMLElement | null): string =>
-        el ? ((el.innerText || "").replace(/\s+/g, " ").trim().slice(0, 40)) : "";
-      if (marked) {
-        const t = read(marked);
-        if (t) return t;
-      }
-      const ed = document.querySelector(".elementor-element-editable");
-      return read(ed as HTMLElement | null);
+      const markedText = marked ? (((marked as HTMLElement).innerText || "").replace(/\s+/g, " ").trim().slice(0, 40)) : "";
+      if (markedText) return markedText;
+      const ed = document.querySelector(".elementor-element-editable") as HTMLElement | null;
+      return ed ? (((ed as HTMLElement).innerText || "").replace(/\s+/g, " ").trim().slice(0, 40)) : "";
     };
     const frame = await editorFrame(page);
     let found = frame ? await frame.evaluate(readLabel).catch(() => "") : "";
