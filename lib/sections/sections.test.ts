@@ -220,7 +220,7 @@ describe("section registry", () => {
       };
       const plan = generateDeterministicPlan("test", ctx);
       const steps = plan.sections.flatMap((s) => s.steps);
-      expect(steps.map((s) => s.id)).toEqual(["el6-add-section", "el6-verify-section", "el6-remove-section"]);
+      expect(steps.map((s) => s.id)).toEqual(["el6-add-container", "el6-open-widget-area", "el6-pick-flexbox", "el6-pick-structure", "el6-open-widget-picker", "el6-show-widgets"]);
       const withEvidence = steps.map((st, i) => ({
         step: st,
         success: true,
@@ -486,7 +486,7 @@ describe("section registry", () => {
       };
       const plan = generateDeterministicPlan("test", ctx);
       const steps = plan.sections.flatMap((s) => s.steps);
-      expect(steps).toHaveLength(25);
+      expect(steps).toHaveLength(28);
       expect(steps[0].id).toBe("el2-open-structure");
       expect(steps[steps.length - 1].id).toBe("el9-revisions-tab");
       const book = await synthesizeGuidebook(plan, [], ctx);

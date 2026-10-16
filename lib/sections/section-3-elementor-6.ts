@@ -1,4 +1,4 @@
-import type { Locator, Page } from "playwright";
+import type { Frame, Locator, Page } from "playwright";
 import type { PlanStep, SiteDiscoveryContext } from "../ai/planner";
 import type { ExecutedStep } from "../ai/synthesizer";
 import type { SectionModule } from "./types";
@@ -19,7 +19,7 @@ export function isEl6Step(step: PlanStep): boolean {
   if (step.id.startsWith("el6-")) return true;
   const h = identityHaystack(step);
   if (/wp-login|visit site|view site|live public website|edit\.php|upload\.php|nav-menus|editor overview|el1-|el2-|el3-|el4-|el5-|el7-|el8-|el9-|el10-|el11-/i.test(h)) return false;
-  return /add.*section|remove.*section|delete.*section|new section/i.test(`${step.title} ${step.sectionTitle}`);
+  return /add.*(section|container)|flexbox|direction column|select your structure|drag widget|widget picker|remove.*section|delete.*section|new section/i.test(`${step.title} ${step.sectionTitle}`);
 }
 
 function el6Step(id: string, stepNumber: number, title: string, instruction: string, action: PlanStep["action"],
@@ -35,12 +35,18 @@ function el6Step(id: string, stepNumber: number, title: string, instruction: str
 export const buildEl6Steps = (startIndex: number): { steps: PlanStep[]; nextIndex: number } => {
   let i = startIndex;
   const steps = [
-    el6Step("add-section", i++, "Add a New Section", "Click the + button [Add Section] at the bottom of the canvas and pick a column layout.",
-      "click", ["#elementor-preview-iframe"], ["Add Section"], "New empty section appears, ready for widgets."),
-    el6Step("verify-section", i++, "Verify the New Section", "Confirm the blank section [New Section] sits where expected before filling it.",
-      "screenshot", ["#elementor-preview-iframe"], ["New Section"], "Empty sections cost nothing until published."),
-    el6Step("remove-section", i++, "Remove the Section", "Right-click the section handle and Delete [Delete Section]. Reload discards it since nothing was saved.",
-      "click", ["#elementor-preview-iframe"], ["Delete Section"], "Deleted sections return via History if needed."),
+    el6Step("add-container", i++, "Add a Container", "Click the + tab [Add Container] at the top of the canvas to start a new container.",
+      "click", ["#elementor-preview-iframe"], ["Add Container"], "An empty box appears below it."),
+    el6Step("open-widget-area", i++, "Open the Widget Area", "Click the + [Widget Area] inside the empty box to choose what fills it.",
+      "click", ["#elementor-preview-iframe"], ["Widget Area"], "The layout question appears next."),
+    el6Step("pick-flexbox", i++, "Pick Flexbox", "Click FLEXBOX [Flexbox Layout] when asked which layout to use.",
+      "click", ["#elementor-preview-iframe"], ["Flexbox Layout"], "Flexbox stacks content freely."),
+    el6Step("pick-structure", i++, "Pick a Structure", "Click the first tile [Direction Column] under Select your structure.",
+      "click", ["#elementor-preview-iframe"], ["Direction Column"], "One empty column appears."),
+    el6Step("open-widget-picker", i++, "Open the Widget Picker", "Click the + [Widget Picker] in the new container bar to browse widgets.",
+      "click", ["#elementor-preview-iframe"], ["Widget Picker"], "The Elements panel opens."),
+    el6Step("show-widgets", i++, "Browse the Widgets", "Find Heading [Widget Tiles] in the Elements panel and drag it onto the canvas. Nothing saves until Publish.",
+      "click", ["#elementor-preview-iframe"], ["Widget Tiles"], "Reload throws the unsaved adds away."),
   ];
   return { steps, nextIndex: i };
 }
@@ -63,31 +69,156 @@ export async function waitForEl6Stable(page: Page): Promise<void> {
   }
 }
 
+/** One tab, human flow: each step replays the chain only as far as it needs
+ *  (later steps reuse earlier state on the warm page). Every click is verified
+ *  by the next stage appearing; a missing stage fails loudly downstream. */
+const EL6_ORDER = ["add-container", "open-widget-area", "pick-flexbox", "pick-structure", "open-widget-picker", "show-widgets"];
+
+/** Click the first visible leaf matching exact text or aria/title words. Flat
+ *  evaluate (no nested helpers: they get __name-wrapped and throw). */
+async function clickLeafText(
+  scope: Page | Frame,
+  opts: { texts: string[]; ariaWords?: string[]; lastContainer?: boolean },
+): Promise<string> {
+  const hit = await scope.evaluate((o: { texts: string[]; ariaWords: string[]; lastContainer: boolean }) => {
+    const roots: ParentNode[] = [document];
+    if (o.lastContainer) {
+      const cons = document.querySelectorAll("section,[data-element_type='container'],.e-con");
+      if (cons.length > 0) roots.unshift(cons[cons.length - 1]);
+    }
+    let fallback = "";
+    for (let ri = 0; ri < roots.length; ri++) {
+      const els = roots[ri].querySelectorAll("button,a,div,span,li,i");
+      for (let i = 0; i < els.length; i++) {
+        const h = els[i] as HTMLElement;
+        const style = window.getComputedStyle(h);
+        if (style.display === "none" || style.visibility === "hidden") continue;
+        const r = h.getBoundingClientRect();
+        if (r.width < 4 || r.height < 4) continue;
+        const t = (h.innerText || "").trim();
+        const a = (((h.getAttribute("aria-label") || "") + " " + (h.getAttribute("title") || "")).trim()).toLowerCase();
+        let exact = false;
+        for (let w = 0; w < o.texts.length; w++) {
+          if (t === o.texts[w]) { exact = true; break; }
+        }
+        if (exact) {
+          (h as HTMLElement).click();
+          return `exact:${t.slice(0, 30)}`;
+        }
+        if (!fallback) {
+          for (let w = 0; w < o.ariaWords.length; w++) {
+            if (a.indexOf(o.ariaWords[w]) !== -1) { fallback = `aria:${t.slice(0, 30)}`; break; }
+          }
+        }
+      }
+      if (fallback && o.lastContainer && ri === 0) break;
+    }
+    if (fallback) {
+      for (let ri = 0; ri < roots.length; ri++) {
+        const els = roots[ri].querySelectorAll("button,a,div,span,li,i");
+        for (let i = 0; i < els.length; i++) {
+          const h = els[i] as HTMLElement;
+          const a = (((h.getAttribute("aria-label") || "") + " " + (h.getAttribute("title") || "")).trim()).toLowerCase();
+          for (let w = 0; w < o.ariaWords.length; w++) {
+            if (a.indexOf(o.ariaWords[w]) !== -1) {
+              const r = h.getBoundingClientRect();
+              if (r.width < 4 || r.height < 4) continue;
+              (h as HTMLElement).click();
+              return fallback;
+            }
+          }
+        }
+        if (o.lastContainer && ri === 0) break;
+      }
+    }
+    return "";
+  }, { texts: opts.texts, ariaWords: opts.ariaWords || [], lastContainer: !!opts.lastContainer }).catch(() => "");
+  return hit || "";
+}
+
+/** True when an exact-text leaf is visible in scope. Flat evaluate. */
+async function leafVisible(scope: Page | Frame, texts: string[]): Promise<boolean> {
+  return scope.evaluate((wants: string[]) => {
+    const els = document.querySelectorAll("button,a,div,span,li,p,h1,h2,h3");
+    for (let i = 0; i < els.length; i++) {
+      const h = els[i] as HTMLElement;
+      if (h.children.length !== 0) continue;
+      const t = ((h as HTMLElement).innerText || "").trim();
+      for (let w = 0; w < wants.length; w++) {
+        if (t !== wants[w]) continue;
+        const style = window.getComputedStyle(h);
+        if (style.display === "none" || style.visibility === "hidden") continue;
+        const r = h.getBoundingClientRect();
+        if (r.width > 4 && r.height > 4) return true;
+      }
+    }
+    return false;
+  }, texts).catch(() => false);
+}
+
 export async function prepareEl6Step(page: Page, stepKey: string): Promise<void> {
   await waitForEl6Stable(page);
   try {
     const frame = await editorFrame(page);
     if (!frame) return;
-    if (stepKey === "add-section") {
-      await frame.locator(".elementor-add-section-button").first().click({ timeout: 5000 }).catch(() => undefined);
-      await page.waitForTimeout(600);
-      await frame.locator("[data-structure='100']").first().click({ timeout: 4000 }).catch(() => undefined);
-      await page.waitForTimeout(500);
+    const idx = EL6_ORDER.indexOf(stepKey);
+    if (idx === -1) return;
+    // Chain stages: click this step needs, each verified by the next marker.
+    const stages: Array<{
+      click: { texts: string[]; ariaWords?: string[]; lastContainer?: boolean } | null;
+      verify?: string[];
+      verifyGone?: string[];
+      verifyPanel?: string[];
+    }> = [
+      { click: { texts: ["Add Container"], ariaWords: ["add container"] }, verify: ["Drag widget here"] },
+      { click: { texts: ["+"], ariaWords: ["add"], lastContainer: true }, verify: ["Which layout would you like to use?"] },
+      { click: { texts: ["FLEXBOX"], ariaWords: ["flexbox"] }, verify: ["Select your structure"] },
+      { click: { texts: ["Direction Column"], ariaWords: ["direction", "column"] }, verifyGone: ["Select your structure"] },
+      { click: { texts: ["+"], ariaWords: ["add"], lastContainer: true }, verifyPanel: ["Atomic Elements", "Widgets", "Elements"] },
+      { click: null, verifyPanel: ["Atomic Elements", "Widgets", "Elements"] },
+    ];
+    for (let s = 0; s <= idx; s++) {
+      const st = stages[s];
+      let done = false;
+      if (s === 3) {
+        // Structure picked when the picker closed AND a fresh + bar exists.
+        const gone = !(await leafVisible(frame, st.verifyGone || []));
+        const plus = await leafVisible(frame, ["+"]);
+        done = gone && plus;
+      } else if (s === 4 || s === 5) {
+        for (let w = 0; w < (st.verifyPanel || []).length && !done; w++) {
+          if (await leafVisible(page, [(st.verifyPanel || [])[w]])) done = true;
+        }
+      } else if (st.verify) {
+        done = await leafVisible(frame, st.verify);
+      }
+      if (done) {
+        process.stdout.write(`[section-3-elementor-6:prepare:${stepKey}] stage ${s} already done, skipping\n`);
+        continue;
+      }
+      if (!st.click) continue;
+      const how = await clickLeafText(frame, st.click);
+      await page.waitForTimeout(700).catch(() => undefined);
+      process.stdout.write(`[section-3-elementor-6:prepare:${stepKey}] stage ${s} clicked via=${how || "nothing"}\n`);
     }
-    if (stepKey === "remove-section") {
-      const handle = frame.locator(".elementor-section .elementor-element-overlay, .elementor-element-edit-mode").first();
-      await handle.click({ timeout: 5000 }).catch(() => undefined);
-      await page.waitForTimeout(300);
+    // Show-widgets step: hover a Heading tile so the figure has a live target.
+    if (stepKey === "show-widgets") {
+      const tile = page.locator("#elementor-panel").getByText("Heading", { exact: true }).first();
+      if (await tile.isVisible().catch(() => false)) {
+        await tile.hover({ timeout: 4000 }).catch(() => undefined);
+        await page.waitForTimeout(300).catch(() => undefined);
+      }
     }
   } catch {
     // Non-fatal.
   }
 }
 
-/** Reload to discard the added/removed section (nothing was saved). */
+/** Escape closes pickers; only the last step reloads to discard the adds. */
 export async function restoreEl6Step(page: Page, stepKey: string): Promise<void> {
   try {
-    if (stepKey === "remove-section" || stepKey === "add-section") {
+    await page.keyboard.press("Escape").catch(() => undefined);
+    if (stepKey === "show-widgets") {
       await page.reload({ waitUntil: "domcontentloaded", timeout: 20000 }).catch(() => undefined);
       await waitForEl6Stable(page);
     }
@@ -101,34 +232,108 @@ export interface El6AnnotationResult {
   labels: string[];
 }
 
-export async function annotateEl6Step(page: Page, stepKey: string): Promise<El6AnnotationResult> {
-  const labels: Record<string, string> = {
-    "add-section": "Add Section",
-    "verify-section": "New Section",
-    "remove-section": "Delete Section",
-  };
-  const label = labels[stepKey];
-  if (!label) throw new Error(`section-3-elementor-6: unknown step "${stepKey}"`);
-  const box = await page.evaluate(() => {
-    const picks = [
-      ".elementor-add-section-button",
-      ".elementor-section:last-child",
-      "#elementor-preview-iframe",
-    ];
-    for (let s = 0; s < picks.length; s++) {
-      const els = document.querySelectorAll(picks[s]);
+/** Measure the box of the first visible leaf matching exact text (or
+ *  aria/title words as fallback), optionally scoped to a root or the last
+ *  container. Flat evaluate (no nested helpers: __name-wrapped throws). */
+async function boxForLeafText(
+  scope: Page | Frame,
+  opts: { texts: string[]; ariaWords?: string[]; lastContainer?: boolean; rootSel?: string },
+): Promise<{ left: number; top: number; width: number; height: number } | null> {
+  return scope.evaluate((o: { texts: string[]; ariaWords: string[]; lastContainer: boolean; rootSel: string }) => {
+    const roots: ParentNode[] = [document];
+    if (o.rootSel) {
+      const root = document.querySelector(o.rootSel);
+      if (!root) return null;
+      roots.unshift(root);
+    } else if (o.lastContainer) {
+      const cons = document.querySelectorAll("section,[data-element_type='container'],.e-con");
+      if (cons.length > 0) roots.unshift(cons[cons.length - 1]);
+    }
+    let fallback: { left: number; top: number; width: number; height: number } | null = null;
+    for (let ri = 0; ri < roots.length; ri++) {
+      const els = roots[ri].querySelectorAll("button,a,div,span,li,i,p");
       for (let i = 0; i < els.length; i++) {
         const h = els[i] as HTMLElement;
         const style = window.getComputedStyle(h);
         if (style.display === "none" || style.visibility === "hidden") continue;
         const r = h.getBoundingClientRect();
-        if (r.width < 20 || r.height < 20) continue;
-        return { left: r.left, top: r.top, width: r.width, height: r.height };
+        if (r.width < 4 || r.height < 4) continue;
+        const t = (h.innerText || "").trim();
+        const a = (((h.getAttribute("aria-label") || "") + " " + (h.getAttribute("title") || "")).trim()).toLowerCase();
+        let exact = false;
+        for (let w = 0; w < o.texts.length; w++) {
+          if (t === o.texts[w]) { exact = true; break; }
+        }
+        if (exact) return { left: r.left, top: r.top, width: r.width, height: r.height };
+        if (!fallback) {
+          for (let w = 0; w < o.ariaWords.length; w++) {
+            if (a.indexOf(o.ariaWords[w]) !== -1) {
+              fallback = { left: r.left, top: r.top, width: r.width, height: r.height };
+              break;
+            }
+          }
+        }
       }
+      if (fallback && (o.lastContainer || o.rootSel) && ri === 0) return fallback;
     }
-    return null;
-  }).catch(() => null) as { left: number; top: number; width: number; height: number } | null;
+    return fallback;
+  }, { texts: opts.texts, ariaWords: opts.ariaWords || [], lastContainer: !!opts.lastContainer, rootSel: opts.rootSel || "" }).catch(() => null) as Promise<{ left: number; top: number; width: number; height: number } | null>;
+}
+
+/** boxForLeafText inside the preview iframe, mapped to page coordinates. */
+async function boxForLeafTextIn(
+  frame: Frame | null,
+  opts: { texts: string[]; ariaWords?: string[]; lastContainer?: boolean },
+  page: Page,
+): Promise<{ left: number; top: number; width: number; height: number } | null> {
+  if (!frame) return null;
+  const r = await boxForLeafText(frame, opts);
+  if (!r) return null;
+  const off = await page.evaluate(() => {
+    const f = document.querySelector("#elementor-preview-iframe") as HTMLElement | null;
+    if (!f) return null;
+    const b = f.getBoundingClientRect();
+    return { left: b.left, top: b.top };
+  }).catch(() => null);
+  if (!off) return null;
+  return { left: r.left + off.left, top: r.top + off.top, width: r.width, height: r.height };
+}
+
+export async function annotateEl6Step(page: Page, stepKey: string): Promise<El6AnnotationResult> {
+  const labels: Record<string, string> = {
+    "add-container": "Add Container",
+    "open-widget-area": "Widget Area",
+    "pick-flexbox": "Flexbox Layout",
+    "pick-structure": "Direction Column",
+    "open-widget-picker": "Widget Picker",
+    "show-widgets": "Widget Tiles",
+  };
+  const label = labels[stepKey];
+  if (!label) throw new Error(`section-3-elementor-6: unknown step "${stepKey}"`);
+  // Box what the step acts on: the same text targets prepare clicks.
+  const frame = await editorFrame(page);
+  let box: { left: number; top: number; width: number; height: number } | null = null;
+  if (stepKey === "add-container") {
+    box = await boxForLeafTextIn(frame, { texts: ["Add Container"], ariaWords: ["add container"] }, page);
+  } else if (stepKey === "open-widget-area" || stepKey === "open-widget-picker") {
+    box = await boxForLeafTextIn(frame, { texts: ["+"], ariaWords: ["add"], lastContainer: true }, page);
+  } else if (stepKey === "pick-flexbox") {
+    box = await boxForLeafTextIn(frame, { texts: ["FLEXBOX"], ariaWords: ["flexbox"] }, page);
+  } else if (stepKey === "pick-structure") {
+    box = await boxForLeafTextIn(frame, { texts: ["Direction Column"], ariaWords: ["direction"] }, page);
+  } else {
+    box = await boxForLeafText(page, { texts: ["Heading"], ariaWords: [], rootSel: "#elementor-panel" });
+  }
   if (!box) return { count: 0, labels: [] };
+  // A box fully outside the viewport would photograph as "no annotation":
+  // fail loudly instead so the step records a reason.
+  const vp = page.viewportSize();
+  const vw0 = vp?.width ?? 1280;
+  const vh0 = vp?.height ?? 800;
+  if (box.left >= vw0 || box.top >= vh0 || box.left + box.width <= 0 || box.top + box.height <= 0) {
+    process.stdout.write(`[section-3-elementor-6:annotate:${stepKey}] box off-screen, failing loudly\n`);
+    return { count: 0, labels: [] };
+  }
   const full = { left: box.left, top: box.top, width: box.width, height: box.height, right: box.left + box.width, bottom: box.top + box.height };
   await page.evaluate(({ b }) => {
     const existing = document.querySelectorAll(".guidebook-annotation-box, .guidebook-annotation-badge");
@@ -175,6 +380,15 @@ export async function annotateEl6Step(page: Page, stepKey: string): Promise<El6A
           + '<line x1="14" y1="2" x2="14" y2="78" stroke="#ffffff" stroke-width="8" stroke-linecap="round"/>'
           + '<line x1="14" y1="2" x2="14" y2="78" stroke="' + ac + '" stroke-width="4" stroke-linecap="round"/>'
           + '<path d="M14,96 L5,78 L23,78 Z" fill="' + ac + '" stroke="#ffffff" stroke-width="2"/>' + close;
+      } else {
+        // No side has room: pin a down-pointer overlapping the top edge
+        // instead of drawing nothing.
+        const ax = Math.max(4, Math.min(cx - 14, vw - 32));
+        const ay = Math.max(4, Math.min(Math.round(b.top) + 2, vh - 104));
+        arrow = open + "left:" + ax + "px;top:" + ay + 'px;width:28px;height:100px;">'
+          + '<line x1="14" y1="2" x2="14" y2="78" stroke="#ffffff" stroke-width="8" stroke-linecap="round"/>'
+          + '<line x1="14" y1="2" x2="14" y2="78" stroke="' + ac + '" stroke-width="4" stroke-linecap="round"/>'
+          + '<path d="M14,96 L5,78 L23,78 Z" fill="' + ac + '" stroke="#ffffff" stroke-width="2"/>' + close;
       }
       if (arrow) document.body.insertAdjacentHTML("beforeend", arrow);
     }
@@ -210,7 +424,7 @@ export function renderSectionsManage(args: El6RenderArgs): string {
   const byId = new Map(steps.map((s) => [s.step.id, s]));
   let md = `## 11. Add and Remove Sections\n\n`;
   md += `Grow the page with new sections, drop the ones you don't need.\n\n`;
-  const keys = ["add-section", "verify-section", "remove-section"];
+  const keys = ["add-container", "open-widget-area", "pick-flexbox", "pick-structure", "open-widget-picker", "show-widgets"];
   for (let i = 0; i < keys.length; i++) {
     const step = byId.get(`el6-${keys[i]}`);
     const label = step?.step.labels?.join(" + ") || keys[i];
