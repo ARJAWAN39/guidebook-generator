@@ -43,6 +43,27 @@ function isPublicAddress(address: string): boolean {
   return parsed.range() === "unicast";
 }
 
+/** DNS with retries: a single transient lookup failure must not kill a scan. */
+async function lookupWithRetry(hostname: string): Promise<Array<{ address: string }>> {
+  let lastCode = "";
+  for (let attempt = 0; attempt < 4; attempt++) {
+    try {
+      return await dns.lookup(hostname, { all: true, verbatim: true });
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException)?.code || "";
+      lastCode = code;
+      // Transient DNS only (missing records, timeouts, try-again). Anything
+      // else propagates untouched.
+      if (code !== "ENOTFOUND" && code !== "EAI_AGAIN" && code !== "ETIMEOUT" && code !== "ESERVFAIL") throw error;
+      process.stdout.write(`[security] DNS lookup for ${hostname} failed (${code || "unknown"}), retry ${attempt + 1}/4\n`);
+      await new Promise((r) => setTimeout(r, 2000 * (attempt + 1)));
+    }
+  }
+  throw new Error(
+    `The site address ${hostname} is not resolving right now (last error: ${lastCode || "unknown"}) — check the domain and try the scan again later.`,
+  );
+}
+
 export async function resolvePublicHttpUrl(input: string | URL): Promise<ResolvedPublicUrl> {
   const url = input instanceof URL ? new URL(input) : new URL(input);
   if (url.protocol !== "http:" && url.protocol !== "https:") {
@@ -55,7 +76,7 @@ export async function resolvePublicHttpUrl(input: string | URL): Promise<Resolve
   const hostname = url.hostname.replace(/^\[|\]$/g, "");
   const addresses = net.isIP(hostname)
     ? [{ address: hostname }]
-    : await dns.lookup(hostname, { all: true, verbatim: true });
+    : await lookupWithRetry(hostname);
 
   if (addresses.length === 0 || addresses.some(({ address }) => !isPublicAddress(address))) {
     throw new UnsafeTargetError("The destination resolves to a private, reserved, or non-routable address");
