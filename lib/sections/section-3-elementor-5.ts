@@ -162,9 +162,11 @@ export async function prepareEl5Step(page: Page, stepKey: string): Promise<void>
           if (text) withText++;
           // Size alone keeps candidacy: labels stream in late on slow
           // canvases, and filtering them early hunts an empty page.
-          // Theme-builder templates only are skipped (separate document);
-          // plain header/footer tags stay eligible. Inline, same reason.
-          const _hdr = h.closest('[data-elementor-type="header"],[data-elementor-type="footer"],.elementor-location-header,.elementor-location-footer') as HTMLElement | null;
+          // Theme-builder templates AND plain header bars are skipped: header
+          // buttons live in a separate Elementor document (Header-Ejaj) and
+          // clicks from the page select nothing. Heroes live in sections,
+          // so in-page CTAs stay eligible. Inline, same reason.
+          const _hdr = h.closest('header,[data-elementor-type="header"],[data-elementor-type="footer"],.elementor-location-header,.elementor-location-footer') as HTMLElement | null;
           const chrome = _hdr ? (((_hdr.getAttribute && _hdr.getAttribute("data-elementor-type")) || _hdr.tagName || "header").toLowerCase()) : "";
           if (chrome) {
             if (skipped.length < 6) skipped.push(`${text} (${chrome})`);
@@ -281,7 +283,7 @@ export async function prepareEl5Step(page: Page, stepKey: string): Promise<void>
           for (let i = 0; i < els.length; i++) {
             const h = els[i] as HTMLElement;
             if (h.closest("#elementor-panel,#wpadminbar,.elementor-panel,.elementor-top-bar,#elementor-navigator,.media-modal,.dialog-widget")) continue;
-            if (h.closest('[data-elementor-type="header"],[data-elementor-type="footer"],.elementor-location-header,.elementor-location-footer')) continue;
+            if (h.closest('header,[data-elementor-type="header"],[data-elementor-type="footer"],.elementor-location-header,.elementor-location-footer')) continue;
             const r = h.getBoundingClientRect();
             if (r.width < 40 || r.height < 10) continue;
             const t = h.querySelector(".elementor-button-text") as HTMLElement | null;
