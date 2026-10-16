@@ -216,7 +216,7 @@ export function renderSectionsManage(args: El6RenderArgs): string {
     const label = step?.step.labels?.join(" + ") || keys[i];
     md += `### 11.${i + 1} ${label}\n`;
     md += `${step?.step.instruction || ""}\n\n`;
-    md += renderScreenshot(step, step?.step.title || label, `9.${i + 1}`) || missingNote;
+    md += renderScreenshot(step, step?.step.title || label, `11.${i + 1}`) || missingNote;
   }
   return md;
 }
@@ -224,6 +224,16 @@ export function renderSectionsManage(args: El6RenderArgs): string {
 export const el6Section: SectionModule = {
   id: "section-3-elementor-6",
   title: "Add and Remove Sections",
+  guideTitle: "11. Add and Remove Sections",
+  tocLine: `- [11. Add and Remove Sections](#11-add-and-remove-sections)`,
+  takes: [{ key: "steps", slot: "el6", match: (s) => isEl6Step(s.step), many: true }],
+  renderGuide: (ctx, taken) =>
+    renderSectionsManage({
+      domain: ctx.domain,
+      steps: taken.steps,
+      renderScreenshot: ctx.renderScreenshot,
+      missingNote: ctx.missingNote,
+    }),
   buildSteps(_ctx: SiteDiscoveryContext, startIndex: number) {
     const { steps } = buildEl6Steps(startIndex);
     return { steps, nextIndex: startIndex + steps.length };

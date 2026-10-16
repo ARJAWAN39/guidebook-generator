@@ -40,14 +40,14 @@ function sectionRange(markdown: string, from: string, to: string): string {
 }
 
 describe("el5-only guide (one entry list)", () => {
-  it("renders el5 missing notes with no el5 evidence", () => {
+  it("renders el6 missing notes with no el6 evidence", () => {
     const plan = generateDeterministicPlan("Elementor guide", context);
     const planSteps = plan.sections.flatMap((s) => s.steps);
     const executed = executedFor(planSteps);
 
     const guidebook = synthesizeWithTemplate(plan, executed, context);
 
-    expect(guidebook.markdown).toContain("## 10. Update Buttons and Links");
+    expect(guidebook.markdown).toContain("## 11. Add and Remove Sections");
     expect(guidebook.markdown).toContain("Screenshot missing");
     expect(guidebook.markdown).not.toContain("![Figure");
     expect(guidebook.markdown).not.toContain("## Appendix");
@@ -69,7 +69,7 @@ describe("el5-only guide (one entry list)", () => {
 
     const guidebook = synthesizeWithTemplate(plan, failed, context);
 
-    expect(guidebook.markdown).toContain("## 10. Update Buttons and Links");
+    expect(guidebook.markdown).toContain("## 11. Add and Remove Sections");
     expect(guidebook.markdown).toContain("Screenshot missing");
     expect(guidebook.markdown).not.toContain("screenshot_excluded");
   });
@@ -88,7 +88,7 @@ describe("el5-only guide (one entry list)", () => {
 
     const guidebook = synthesizeWithTemplate(plan, executed, context);
 
-    expect(guidebook.markdown).toContain("## 10. Update Buttons and Links");
+    expect(guidebook.markdown).toContain("## 11. Add and Remove Sections");
     expect(guidebook.markdown).toContain("Screenshot missing");
     expect(guidebook.markdown).not.toContain("![Figure");
     expect(guidebook.markdown).not.toContain(`step-1-full.png`);
@@ -127,12 +127,12 @@ describe("el5-only guide (one entry list)", () => {
     expect(guidebook.markdown).not.toContain("## Appendix");
     expect(guidebook.markdown).not.toContain("extra-0.png");
     expect(guidebook.markdown).not.toContain("Media Library Grid");
-    expect(guidebook.markdown).toContain("## 10. Update Buttons and Links");
+    expect(guidebook.markdown).toContain("## 11. Add and Remove Sections");
   });
 });
 
 describe("Unclaimed evidence stays out", () => {
-  it("el11 evidence with no takes renders el5 notes", () => {
+  it("el11 evidence with no takes renders el6 notes", () => {
     const prev = process.env.GUIDEBOOK_SECTION_SCOPE;
     process.env.GUIDEBOOK_SECTION_SCOPE = "elementor-responsive";
     try {
@@ -158,7 +158,7 @@ describe("Unclaimed evidence stays out", () => {
       }));
       const guidebook = synthesizeWithTemplate(plan, executed, elCtx);
 
-      expect(guidebook.markdown).toContain("## 10. Update Buttons and Links");
+      expect(guidebook.markdown).toContain("## 11. Add and Remove Sections");
       expect(guidebook.markdown).toContain("Screenshot missing");
       expect(guidebook.markdown).not.toContain("### 7.1");
       expect(guidebook.markdown).not.toContain("![Figure");
