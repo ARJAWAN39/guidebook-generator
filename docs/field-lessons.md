@@ -95,6 +95,11 @@ restart to pick up code; web bakes code into its image, so it needs a rebuild.
   fully serial (editor first, then stateless). No second browser, no per-step
   pages. Slower wall clock, far fewer renderer processes and a calm headed
   view. Recapture keeps its own browser (separate job).
+- Browser code must be FLAT: never put a named helper function inside a
+  `page.evaluate`/`frame.evaluate` body — tsx wraps it in `__name(...)`,
+  which does not exist in the browser, so every call throws
+  `__name is not defined`. Inline the logic; the error-print on hunts catches
+  any regression loudly. Proven by direct repro, not by guessing.
 - Headed-only Chrome noise (password-save bubble) is suppressed at launch;
   a spinner-past-60s editor gets one reload rescue, then fails loud.
   Uncaught page exceptions land in findings as page_error.
