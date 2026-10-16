@@ -52,6 +52,15 @@ const PRESET_SITES = [
     prompt: "Generate a comprehensive customer manual for managing PPC Recruitment: covering logging in, editing pages with Elementor, media library uploads, and content management.",
     badge: "🧲 Recruitment Site",
   },
+  {
+    name: "TMS PLUS",
+    description: "WordPress & Elementor Client Site",
+    url: "https://tmsplus.six.my/wp-admin",
+    username: "admin@tms",
+    password: "1owPXu%M#XqPMv9Yb^^bBsgb",
+    prompt: "Generate a comprehensive customer manual for managing TMS PLUS: covering logging in, editing pages with Elementor, media library uploads, and content management.",
+    badge: "🏢 Client Site",
+  },
 ];
 
 const PROMPT_PRESETS = [
