@@ -133,9 +133,11 @@ export async function prepareEl5Step(page: Page, stepKey: string): Promise<void>
         }
       }
       const huntFrame = async (): Promise<boolean> => {
-        const res: { via: string; label: string; doc: string } | { skipped: string[] } | { counts: string } | null = await frame.evaluate(() => {
+        const res: { via: string; label: string; doc: string } | { skipped: string[] } | { counts: string } | { evalError: string } | null = await frame.evaluate(() => {
+        try {
         const CTA_WORDS = ["view", "product", "quote", "contact", "shop", "buy", "get", "learn", "more", "read", "sign", "start", "book", "call", "demo", "trial", "order", "price", "service"];
-        const els = document.querySelectorAll("a.elementor-button, .elementor-button a, .elementor-button, a.wp-element-button, .wp-block-button__link");
+        // Your exact CTA shape first, broad net only as backup.
+        const els = document.querySelectorAll("a.elementor-button-link, a.elementor-button, .elementor-button a, .elementor-button, button.elementor-button, a.wp-element-button, .wp-block-button__link");
         const table: { text: string; href: string; score: number }[] = [];
         const skipped: string[] = [];
         const inHeaderFooter = (h: HTMLElement): string => {
@@ -144,6 +146,13 @@ export async function prepareEl5Step(page: Page, stepKey: string): Promise<void>
           const t = h.closest('[data-elementor-type="header"],[data-elementor-type="footer"],.elementor-location-header,.elementor-location-footer') as HTMLElement | null;
           if (!t) return "";
           return ((t.getAttribute && t.getAttribute("data-elementor-type")) || t.tagName || "header").toLowerCase();
+        };
+        // Label comes from the inner text span (both your sites agree on
+        // .elementor-button-text); whole-anchor text only as backup.
+        const labelOf = (h: HTMLElement): string => {
+          const t = h.querySelector(".elementor-button-text") as HTMLElement | null;
+          const raw = t && t.textContent ? t.textContent : (h.innerText || "");
+          return (raw.replace(/\s+/g, " ").trim()).slice(0, 40);
         };
         let best: Element | null = null;
         let bestScore = -1;
@@ -158,7 +167,7 @@ export async function prepareEl5Step(page: Page, stepKey: string): Promise<void>
           total++;
           if (r.width < 40 || r.height < 10) continue;
           sized++;
-          const text = ((h.innerText || "").replace(/\s+/g, " ").trim()).slice(0, 40);
+          const text = labelOf(h);
           if (text) withText++;
           // Size alone keeps candidacy: labels stream in late on slow
           // canvases, and filtering them early hunts an empty page.
@@ -170,6 +179,7 @@ export async function prepareEl5Step(page: Page, stepKey: string): Promise<void>
           const href = (h as HTMLAnchorElement).href || h.getAttribute("href") || "";
           const words = text.split(" ").length;
           let score = 0;
+          if (h.matches("a.elementor-button-link")) score += 2;
           if (href && href.indexOf("#") !== 0) score += 2;
           if (words >= 1 && words <= 4) score += 1;
           const low = text.toLowerCase();
@@ -190,11 +200,19 @@ export async function prepareEl5Step(page: Page, stepKey: string): Promise<void>
           (best as HTMLElement).scrollIntoView({ block: "center", inline: "nearest" });
           try { ((best as HTMLElement).dataset as Record<string, string>).el5btn = "1"; } catch { /* ignore */ }
           (document as unknown as { __el5btn?: Element }).__el5btn = best;
-          return { via: `cta-score-${bestScore}`, label: bestLabel, doc: "frame", wid: bestWid, counts: `total=${total} sized=${sized} text=${withText}` };
+          return { via: `cta-link-${bestScore}`, label: bestLabel, doc: "frame", wid: bestWid, counts: `total=${total} sized=${sized} text=${withText}` };
         }
         if (skipped.length > 0) return { skipped };
         return { counts: `total=${total} sized=${sized} text=${withText}` };
+        } catch (e) {
+          return { evalError: e instanceof Error ? e.message : String(e) };
+        }
       }).catch(() => null);
+        if (res && "evalError" in res) {
+          diag = `eval-error: ${(res as { evalError: string }).evalError}`.slice(0, 200);
+          process.stdout.write(`[section-3-elementor-5:prepare:${stepKey}] hunt failed: ${diag}\n`);
+          return false;
+        }
         if (res && "skipped" in res) { headerSkipped = (res as { skipped: string[] }).skipped; return true; }
         if (res && "counts" in res && !("via" in res)) {
           diag = (res as { counts: string }).counts;
@@ -208,7 +226,7 @@ export async function prepareEl5Step(page: Page, stepKey: string): Promise<void>
       // canvas paints, so wait until content exists (or ~10s cap).
       for (let t = 0; t < 20; t++) {
         const content = await frame.evaluate(() => {
-          const els = document.querySelectorAll("a.elementor-button, .elementor-button a, .elementor-button, a.wp-element-button, .wp-block-button__link, img, h1, h2, h3, p");
+          const els = document.querySelectorAll("a.elementor-button-link, a.elementor-button, .elementor-button a, .elementor-button, a.wp-element-button, .wp-block-button__link, img, h1, h2, h3, p");
           for (let i = 0; i < els.length; i++) {
             const r = (els[i] as HTMLElement).getBoundingClientRect();
             if (r.width > 40 && r.height > 10) return true;
@@ -261,7 +279,7 @@ export async function prepareEl5Step(page: Page, stepKey: string): Promise<void>
         // top bar, navigator, or modal (clicking those would save or stray).
         const pres = await page.evaluate(() => {
           const CTA_WORDS = ["view", "product", "quote", "contact", "shop", "buy", "get", "learn", "more", "read", "sign", "start", "book", "call", "demo", "trial", "order", "price", "service"];
-          const els = document.querySelectorAll("#elementor-preview a.elementor-button, #elementor-preview .elementor-button, .elementor-editor-preview a.elementor-button, .elementor-editor-preview .elementor-button, #elementor-canvas a.elementor-button, #elementor-canvas .elementor-button");
+          const els = document.querySelectorAll("#elementor-preview a.elementor-button-link, #elementor-preview a.elementor-button, #elementor-preview .elementor-button, .elementor-editor-preview a.elementor-button-link, .elementor-editor-preview a.elementor-button, .elementor-editor-preview .elementor-button, #elementor-canvas a.elementor-button-link, #elementor-canvas a.elementor-button, #elementor-canvas .elementor-button");
           let best: Element | null = null;
           let bestScore = -1;
           let bestLabel = "";
@@ -272,9 +290,12 @@ export async function prepareEl5Step(page: Page, stepKey: string): Promise<void>
             if (h.closest('[data-elementor-type="header"],[data-elementor-type="footer"],.elementor-location-header,.elementor-location-footer')) continue;
             const r = h.getBoundingClientRect();
             if (r.width < 40 || r.height < 10) continue;
-            const text = ((h.innerText || "").replace(/\s+/g, " ").trim()).slice(0, 40);
+            const t = h.querySelector(".elementor-button-text") as HTMLElement | null;
+            const raw = t && t.textContent ? t.textContent : (h.innerText || "");
+            const text = (raw.replace(/\s+/g, " ").trim()).slice(0, 40);
             const href = (h as HTMLAnchorElement).href || h.getAttribute("href") || "";
             let score = 0;
+            if (h.matches("a.elementor-button-link")) score += 2;
             if (href && href.indexOf("#") !== 0) score += 2;
             if (text) {
               const words = text.split(" ").length;
