@@ -163,52 +163,70 @@ export async function prepareEl6Step(page: Page, stepKey: string): Promise<void>
     if (!frame) return;
     const idx = EL6_ORDER.indexOf(stepKey);
     if (idx === -1) return;
-    // Chain stages: click this step needs, each verified by the next marker.
-    const stages: Array<{
-      click: { texts: string[]; ariaWords?: string[]; lastContainer?: boolean } | null;
-      verify?: string[];
-      verifyGone?: string[];
-      verifyPanel?: string[];
-    }> = [
-      { click: { texts: ["Add Container"], ariaWords: ["add container"] }, verify: ["Drag widget here"] },
-      { click: { texts: ["+"], ariaWords: ["add"], lastContainer: true }, verify: ["Which layout would you like to use?"] },
-      { click: { texts: ["FLEXBOX"], ariaWords: ["flexbox"] }, verify: ["Select your structure"] },
-      { click: { texts: ["Direction Column"], ariaWords: ["direction", "column"] }, verifyGone: ["Select your structure"] },
-      { click: { texts: ["+"], ariaWords: ["add"], lastContainer: true }, verifyPanel: ["Atomic Elements", "Widgets", "Elements"] },
-      { click: null, verifyPanel: ["Atomic Elements", "Widgets", "Elements"] },
-    ];
-    for (let s = 0; s <= idx; s++) {
-      const st = stages[s];
-      let done = false;
-      if (s === 3) {
-        // Structure picked when the picker closed AND a fresh + bar exists.
-        const gone = !(await leafVisible(frame, st.verifyGone || []));
-        const plus = await leafVisible(frame, ["+"]);
-        done = gone && plus;
-      } else if (s === 4 || s === 5) {
-        for (let w = 0; w < (st.verifyPanel || []).length && !done; w++) {
-          if (await leafVisible(page, [(st.verifyPanel || [])[w]])) done = true;
-        }
-      } else if (st.verify) {
-        done = await leafVisible(frame, st.verify);
-      }
-      if (done) {
-        process.stdout.write(`[section-3-elementor-6:prepare:${stepKey}] stage ${s} already done, skipping\n`);
-        continue;
-      }
-      if (!st.click) continue;
-      const how = await clickLeafText(frame, st.click);
-      await page.waitForTimeout(700).catch(() => undefined);
-      process.stdout.write(`[section-3-elementor-6:prepare:${stepKey}] stage ${s} clicked via=${how || "nothing"}\n`);
-    }
-    // Show-widgets step: hover a Heading tile so the figure has a live target.
+
+    // Step 6 lives in the Elementor side panel (main page document).
     if (stepKey === "show-widgets") {
-      const tile = page.locator("#elementor-panel").getByText("Heading", { exact: true }).first();
+      const tile = page.locator("#elementor-panel button.elementor-element[data-library-element-type='heading']").first();
       if (await tile.isVisible().catch(() => false)) {
         await tile.hover({ timeout: 4000 }).catch(() => undefined);
         await page.waitForTimeout(300).catch(() => undefined);
       }
+      return;
     }
+
+    switch (stepKey) {
+      case "add-container": {
+        const el = frame.locator('li.elementor-editor-element-setting.elementor-editor-element-add[title="Add Container"], li.elementor-editor-element-setting[aria-label="Add Container"]').first();
+        if (await el.isVisible().catch(() => false)) {
+          await el.evaluate(e => (e as HTMLElement).scrollIntoView()).catch(() => undefined);
+          await el.click({ timeout: 5000 }).catch(() => undefined);
+        }
+        break;
+      }
+      case "open-widget-area": {
+        const el = frame.locator('button.elementor-add-section-area-button.elementor-add-section-button[aria-label="Add New Container"]').first();
+        if (await el.isVisible().catch(() => false)) {
+          await el.evaluate(e => (e as HTMLElement).scrollIntoView()).catch(() => undefined);
+          await el.click({ timeout: 5000 }).catch(() => undefined);
+        }
+        break;
+      }
+      case "pick-flexbox": {
+        const btns = frame.locator("button.flex-preset-button");
+        const n = await btns.count();
+        let clicked = false;
+        for (let i = 0; i < n && !clicked; i++) {
+          const sub = btns.nth(i).locator(".e-con-select-type__icons__icon__subtitle");
+          if ((await sub.isVisible().catch(() => false)) && ((await sub.textContent()) || "").trim() === "Flexbox") {
+            await btns.nth(i).click({ timeout: 5000 }).catch(() => undefined);
+            clicked = true;
+          }
+        }
+        break;
+      }
+      case "pick-structure": {
+        const btns = frame.locator("button.e-con-preset");
+        const n = await btns.count();
+        let clicked = false;
+        for (let i = 0; i < n && !clicked; i++) {
+          const t = btns.nth(i).locator("title");
+          if ((await t.isVisible().catch(() => false)) && ((await t.textContent()) || "").trim() === "Direction Column") {
+            await btns.nth(i).click({ timeout: 5000 }).catch(() => undefined);
+            clicked = true;
+          }
+        }
+        break;
+      }
+      case "open-widget-picker": {
+        const el = frame.locator("div.elementor-first-add > div.elementor-icon.eicon-plus").first();
+        if (await el.isVisible().catch(() => false)) {
+          await el.evaluate(e => (e as HTMLElement).scrollIntoView()).catch(() => undefined);
+          await el.click({ timeout: 5000 }).catch(() => undefined);
+        }
+        break;
+      }
+    }
+    await page.waitForTimeout(700).catch(() => undefined);
   } catch {
     // Non-fatal.
   }
@@ -313,16 +331,27 @@ export async function annotateEl6Step(page: Page, stepKey: string): Promise<El6A
   // Box what the step acts on: the same text targets prepare clicks.
   const frame = await editorFrame(page);
   let box: { left: number; top: number; width: number; height: number } | null = null;
-  if (stepKey === "add-container") {
-    box = await boxForLeafTextIn(frame, { texts: ["Add Container"], ariaWords: ["add container"] }, page);
-  } else if (stepKey === "open-widget-area" || stepKey === "open-widget-picker") {
-    box = await boxForLeafTextIn(frame, { texts: ["+"], ariaWords: ["add"], lastContainer: true }, page);
-  } else if (stepKey === "pick-flexbox") {
-    box = await boxForLeafTextIn(frame, { texts: ["FLEXBOX"], ariaWords: ["flexbox"] }, page);
-  } else if (stepKey === "pick-structure") {
-    box = await boxForLeafTextIn(frame, { texts: ["Direction Column"], ariaWords: ["direction"] }, page);
-  } else {
-    box = await boxForLeafText(page, { texts: ["Heading"], ariaWords: [], rootSel: "#elementor-panel" });
+
+  if (stepKey === "show-widgets") {
+    const tile = page.locator("#elementor-panel button.elementor-element[data-library-element-type='heading']").first();
+    if (await tile.isVisible().catch(() => false)) {
+      const b = await tile.boundingBox();
+      if (b) box = { left: b.x, top: b.y, width: b.width, height: b.height };
+    }
+  } else if (frame) {
+    let sel: string | null = null;
+    if (stepKey === "add-container") sel = 'li.elementor-editor-element-setting.elementor-editor-element-add[title="Add Container"], li.elementor-editor-element-setting[aria-label="Add Container"]';
+    else if (stepKey === "open-widget-area") sel = 'button.elementor-add-section-area-button.elementor-add-section-button[aria-label="Add New Container"]';
+    else if (stepKey === "pick-flexbox") sel = "button.flex-preset-button:has-text('Flexbox')";
+    else if (stepKey === "pick-structure") sel = "button.e-con-preset:has-text('Direction Column')";
+    else if (stepKey === "open-widget-picker") sel = "div.elementor-first-add > div.elementor-icon.eicon-plus";
+    if (sel) {
+      const loc = frame.locator(sel).first();
+      if (await loc.isVisible().catch(() => false)) {
+        const b = await loc.boundingBox();
+        if (b) box = { left: b.x, top: b.y, width: b.width, height: b.height };
+      }
+    }
   }
   if (!box) return { count: 0, labels: [] };
   // A box fully outside the viewport would photograph as "no annotation":
