@@ -121,8 +121,21 @@ restart to pick up code; web bakes code into its image, so it needs a rebuild.
   out — use `boundingBox()` + `page.mouse.click` for them too.
 - Guide figures show the element to click in its natural state, so the el6
   prepare applies the EARLIER clicks and only hovers its own target.
-  Stage markers on the warm page: in-viewport area button = fresh container;
-  visible `.e-con-select-type` = layout question; visible `button.e-con-preset`
-  = structure picker; two visible first-add icons = the column was created
-  (the fresh container is inserted above the saved empty one, so `.first()`
-  in DOM order is the new column).
+- Do not try to READ how far the chain is (stage markers): a page's own
+  hidden marker buttons with real rects fooled that (field check 2026-10-17,
+  earthenchem: steps 2-4 captured nothing). Playwright's `isVisible` also
+  counts `opacity:0` as visible. Instead every step ensures its own target
+  exists - a flat evaluate that walks up to 6 ancestors checking
+  display/visibility/opacity - and builds the missing earlier state only
+  when needed, with `data-el6-seen` marks to tell new nodes from saved ones.
+- Fresh container (from the `+` handle) vs saved empty container: the fresh
+  one shows the quick-add row, a saved one shows a single
+  `div.elementor-first-add` "+" placeholder. A "first visible +" check would
+  box the saved placeholder, so the column check requires a NEW icon created
+  after the structure tile click.
+- The prepare stamps its exact target node (`data-el6-target="<step>"`) and
+  the annotate boxes that stamp first (fallback: the same selection rules),
+  so the red box can never land on a different element than the hover.
+- If it still cannot find a target, the prepare writes a loud
+  `[section-3-elementor-6:prepare:<step>] <reason>` line and the annotate
+  records zero - never fake evidence.
