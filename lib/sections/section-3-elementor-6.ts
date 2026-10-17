@@ -7,7 +7,7 @@ import type { SectionModule } from "./types";
  * Section 3 Elementor 6 — Add and Remove Sections
  * (section-3-elementor-6.ts). Six figures follow one human flow: reveal the
  * canvas "+" (Add Container) toolbar handle, add a fresh container, open its
- * layout question, pick Flexbox, pick the Direction Column structure, open
+ * layout question, pick Flexbox, pick a structure tile, open
  * the widget picker, then show the Elements panel. Each figure shows the
  * element the reader must click: the prepare applies the earlier chain
  * clicks and hovers only its own target. The last restore reloads to
@@ -46,11 +46,11 @@ export const buildEl6Steps = (startIndex: number): { steps: PlanStep[]; nextInde
       "click", ["#elementor-preview-iframe"], ["Widget Area"], "The layout question appears next."),
     el6Step("pick-flexbox", i++, "Pick Flexbox", "Click FLEXBOX [Flexbox Layout] when asked which layout to use.",
       "click", ["#elementor-preview-iframe"], ["Flexbox Layout"], "Flexbox stacks content freely."),
-    el6Step("pick-structure", i++, "Pick a Structure", "Click the first tile [Direction Column] under Select your structure.",
-      "click", ["#elementor-preview-iframe"], ["Direction Column"], "One empty column appears."),
+    el6Step("pick-structure", i++, "Pick a Structure", "Click the tile you want [Structure Tile] under Select your structure; any layout works.",
+      "click", ["#elementor-preview-iframe"], ["Structure Tile"], "Your chosen structure appears as empty columns."),
     el6Step("open-widget-picker", i++, "Open the Widget Picker", "Click the + [Widget Picker] in the new container bar to browse widgets.",
       "click", ["#elementor-preview-iframe"], ["Widget Picker"], "The Elements panel opens."),
-    el6Step("show-widgets", i++, "Browse the Widgets", "Find Heading [Widget Tiles] in the Elements panel and drag it onto the canvas. Nothing saves until Publish.",
+    el6Step("show-widgets", i++, "Browse the Widgets", "Find the widget you want [Widget Tiles] in the Elements panel and drag it onto the canvas; Heading is only the example shown here. Nothing saves until Publish.",
       "click", ["#elementor-preview-iframe"], ["Widget Tiles"], "Reload throws the unsaved adds away."),
   ];
   return { steps, nextIndex: i };
@@ -454,7 +454,8 @@ export async function annotateEl6Step(page: Page, stepKey: string): Promise<El6A
     "add-container": "Add Container",
     "open-widget-area": "Widget Area",
     "pick-flexbox": "Flexbox Layout",
-    "pick-structure": "Direction Column",
+    // Demo clicks the first tile (Direction Column); guide text says any works.
+    "pick-structure": "Structure Tile",
     "open-widget-picker": "Widget Picker",
     "show-widgets": "Widget Tiles",
   };
