@@ -103,3 +103,26 @@ restart to pick up code; web bakes code into its image, so it needs a rebuild.
 - Headed-only Chrome noise (password-save bubble) is suppressed at launch;
   a spinner-past-60s editor gets one reload rescue, then fails loud.
   Uncaught page exceptions land in findings as page_error.
+
+## Elementor canvas chain (2026-10-17)
+
+- Element toolbars (`+` Add Container / drag / `x`) are `display:none` until
+  their host element hovers. Hover the host with a raw `page.mouse.move` to
+  `boundingBox()` coords, then match the handle with `:visible` —
+  `locator.hover()` times out on those animated overlay handles.
+- Clicking `+` (Add Container) inserts a fresh container at the top with a
+  quick-add row whose buttons ARE
+  `button.elementor-add-section-area-button` (aria "Add New Container").
+  The same strip buttons also live at the very bottom of the document, so
+  always pick the in-viewport copy (`boundingBox`, not `.first()` blind).
+- The layout question (`.e-con-select-type`) and its 18 structure tiles
+  (`button.e-con-preset`) are pre-rendered hidden at boot; only rect checks
+  tell open from closed. The tiles animate in, so `locator.click()` times
+  out — use `boundingBox()` + `page.mouse.click` for them too.
+- Guide figures show the element to click in its natural state, so the el6
+  prepare applies the EARLIER clicks and only hovers its own target.
+  Stage markers on the warm page: in-viewport area button = fresh container;
+  visible `.e-con-select-type` = layout question; visible `button.e-con-preset`
+  = structure picker; two visible first-add icons = the column was created
+  (the fresh container is inserted above the saved empty one, so `.first()`
+  in DOM order is the new column).

@@ -4,9 +4,14 @@ import type { ExecutedStep } from "../ai/synthesizer";
 import type { SectionModule } from "./types";
 
 /**
- * Section 3 Elementor 6 — Add and remove sections
- * (section-3-elementor-6.ts). Insert a section via the canvas + button,
- * verify it, then delete it. Restore reloads to discard everything.
+ * Section 3 Elementor 6 — Add and Remove Sections
+ * (section-3-elementor-6.ts). Six figures follow one human flow: reveal the
+ * canvas "+" (Add Container) toolbar handle, add a fresh container, open its
+ * layout question, pick Flexbox, pick the Direction Column structure, open
+ * the widget picker, then show the Elements panel. Each figure shows the
+ * element the reader must click: the prepare applies the earlier chain
+ * clicks and hovers only its own target. The last restore reloads to
+ * discard the unsaved adds.
  */
 
 export const EL6_SECTION_TITLE = "11. Add and Remove Sections";
@@ -59,11 +64,19 @@ async function editorFrame(page: Page) {
 
 export async function waitForEl6Stable(page: Page): Promise<void> {
   try {
+    // The live editor never wraps elements in ".elementor-element-wrapper"
+    // (field check 2026-10-17): wait for edit mode plus real canvas
+    // elements instead, else every prepare burns the full timeout.
     await page.waitForFunction(
-      () => document.querySelectorAll(".elementor-element-wrapper").length > 5,
+      () => {
+        const f = document.querySelector("#elementor-preview-iframe") as HTMLIFrameElement | null;
+        const d = f ? f.contentDocument : null;
+        if (!d) return false;
+        return !!d.querySelector(".elementor-edit-mode") && d.querySelectorAll(".elementor-element").length > 5;
+      },
       { timeout: 20000 },
     ).catch(() => undefined);
-    await page.waitForTimeout(1000);
+    await page.waitForTimeout(400);
   } catch {
     // Non-fatal.
   }
@@ -156,6 +169,141 @@ async function leafVisible(scope: Page | Frame, texts: string[]): Promise<boolea
   }, texts).catch(() => false);
 }
 
+/** Bring the canvas back to the page top, where the whole el6 chain lives
+ *  (the add strip sits at the extreme bottom of this same document). */
+async function el6CanvasTop(page: Page, frame: Frame): Promise<void> {
+  await frame.evaluate(() => {
+    window.scrollTo(0, 0);
+  }).catch(() => undefined);
+  await page.waitForTimeout(250).catch(() => undefined);
+}
+
+/** Page-coordinate box of the first match (DOM order) that sits inside the
+ *  canvas viewport; off-viewport matches (the bottom add strip) are skipped
+ *  so the chain always talks to the element the figure shows. */
+async function el6InViewBox(
+  page: Page,
+  frame: Frame,
+  sel: string,
+): Promise<{ x: number; y: number; width: number; height: number } | null> {
+  const vp = page.viewportSize();
+  const vh = vp?.height ?? 900;
+  const loc = frame.locator(sel);
+  const n = await loc.count().catch(() => 0);
+  for (let i = 0; i < n; i++) {
+    const b = await loc.nth(i).boundingBox().catch(() => null);
+    if (!b || b.width < 2 || b.height < 2) continue;
+    if (b.y < 0 || b.y + b.height > vh) continue;
+    return { x: b.x, y: b.y, width: b.width, height: b.height };
+  }
+  return null;
+}
+
+/** Hover a box with the real mouse — locator.hover() times out on the
+ *  editor's animated overlay handles. */
+async function el6HoverAt(page: Page, b: { x: number; y: number; width: number; height: number }): Promise<void> {
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 4 }).catch(() => undefined);
+  await page.waitForTimeout(400).catch(() => undefined);
+}
+
+/** Move + press at a box, then give the editor a beat to react. */
+async function el6ClickAt(page: Page, b: { x: number; y: number; width: number; height: number }): Promise<void> {
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 4 }).catch(() => undefined);
+  await page.waitForTimeout(250).catch(() => undefined);
+  await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+  await page.waitForTimeout(800).catch(() => undefined);
+}
+
+const EL6_ADD_HANDLE_SEL = 'li.elementor-editor-element-setting.elementor-editor-element-add[title="Add Container"]:visible, li.elementor-editor-element-setting.elementor-editor-element-add[aria-label="Add Container"]:visible';
+
+/** Park the mouse on the first editable container so its toolbar slides out
+ *  (the "+" handle is display:none until the host element hovers), then find
+ *  the revealed "+" (Add Container) handle. Clicking it when asked adds the
+ *  fresh container the rest of the chain works inside. */
+async function el6AddHandle(
+  page: Page,
+  frame: Frame,
+  click: boolean,
+): Promise<{ x: number; y: number; width: number; height: number } | null> {
+  const host =
+    (await el6InViewBox(page, frame, ".elementor-element.e-con.e-empty")) ??
+    (await el6InViewBox(page, frame, ".elementor-element.e-con"));
+  if (host) {
+    await page.mouse.move(host.x + host.width / 2, host.y + Math.min(60, host.height / 2), { steps: 5 }).catch(() => undefined);
+    await page.waitForTimeout(500).catch(() => undefined);
+  }
+  let box: { x: number; y: number; width: number; height: number } | null = null;
+  for (let i = 0; i < 10 && !box; i++) {
+    box = await el6InViewBox(page, frame, EL6_ADD_HANDLE_SEL);
+    if (!box) await page.waitForTimeout(250).catch(() => undefined);
+  }
+  if (box) {
+    if (click) await el6ClickAt(page, box);
+    else await el6HoverAt(page, box);
+  }
+  return box;
+}
+
+/** How far the six-photo chain is applied on the (warm) page: 0 fresh,
+ *  1 fresh container added, 2 layout dialog open, 3 structure picker open,
+ *  4 column created. Flat evaluate (no nested helpers: __name throws). */
+async function el6Stage(frame: Frame): Promise<number> {
+  return frame.evaluate(() => {
+    const vh = window.innerHeight;
+    const adds = document.querySelectorAll("div.elementor-first-add > div.elementor-icon.eicon-plus");
+    let seen = 0;
+    for (let i = 0; i < adds.length; i++) {
+      const r = adds[i].getBoundingClientRect();
+      if (r.width > 2 && r.height > 2 && r.top >= -2 && r.bottom <= vh + 2) seen++;
+    }
+    if (seen >= 2) return 4;
+    const presets = document.querySelectorAll("button.e-con-preset");
+    for (let i = 0; i < presets.length; i++) {
+      const r = presets[i].getBoundingClientRect();
+      if (r.width > 2 && r.height > 2 && r.top >= -2 && r.bottom <= vh + 2) return 3;
+    }
+    const picker = document.querySelector(".e-con-select-type");
+    if (picker) {
+      const r = picker.getBoundingClientRect();
+      if (r.width > 2 && r.height > 2 && r.top >= -2 && r.bottom <= vh + 2) return 2;
+    }
+    const areas = document.querySelectorAll("button.elementor-add-section-area-button.elementor-add-section-button");
+    for (let i = 0; i < areas.length; i++) {
+      const r = areas[i].getBoundingClientRect();
+      if (r.width < 2) continue;
+      if (window.scrollY + r.top < 1500) return 1;
+    }
+    return 0;
+  }).catch(() => 0);
+}
+
+/** Apply the earlier clicks of the chain until the page reaches `want`.
+ *  On a warm page that is one click; from a fresh page it replays them all,
+ *  so a single-step recapture still builds the right state. */
+async function el6Advance(page: Page, frame: Frame, want: number): Promise<void> {
+  let stage = await el6Stage(frame);
+  for (let guard = 0; guard < 6 && stage < want; guard++) {
+    if (stage === 0) {
+      await el6AddHandle(page, frame, true);
+    } else if (stage === 1) {
+      const b = await el6InViewBox(page, frame, 'button.elementor-add-section-area-button.elementor-add-section-button[aria-label="Add New Container"]');
+      if (b) await el6ClickAt(page, b);
+    } else if (stage === 2) {
+      const b = await el6InViewBox(page, frame, "button.flex-preset-button");
+      if (b) await el6ClickAt(page, b);
+    } else {
+      const b = await el6InViewBox(page, frame, "button.e-con-preset:has-text('Direction Column')");
+      if (b) await el6ClickAt(page, b);
+    }
+    const next = await el6Stage(frame);
+    if (next <= stage) break;
+    stage = next;
+  }
+}
+
+/** Each figure shows the element the reader must click, highlighted in its
+ *  natural state: the prepare applies earlier chain clicks, then hovers the
+ *  current target and leaves the pointer there for the capture. */
 export async function prepareEl6Step(page: Page, stepKey: string): Promise<void> {
   await waitForEl6Stable(page);
   try {
@@ -163,70 +311,54 @@ export async function prepareEl6Step(page: Page, stepKey: string): Promise<void>
     if (!frame) return;
     const idx = EL6_ORDER.indexOf(stepKey);
     if (idx === -1) return;
-
-    // Step 6 lives in the Elementor side panel (main page document).
-    if (stepKey === "show-widgets") {
-      const tile = page.locator("#elementor-panel button.elementor-element[data-library-element-type='heading']").first();
-      if (await tile.isVisible().catch(() => false)) {
-        await tile.hover({ timeout: 4000 }).catch(() => undefined);
-        await page.waitForTimeout(300).catch(() => undefined);
-      }
-      return;
-    }
+    if (stepKey !== "show-widgets") await el6CanvasTop(page, frame);
 
     switch (stepKey) {
       case "add-container": {
-        const el = frame.locator('li.elementor-editor-element-setting.elementor-editor-element-add[title="Add Container"], li.elementor-editor-element-setting[aria-label="Add Container"]').first();
-        if (await el.isVisible().catch(() => false)) {
-          await el.evaluate(e => (e as HTMLElement).scrollIntoView()).catch(() => undefined);
-          await el.hover({ timeout: 5000 }).catch(() => undefined);
-        }
+        // Nothing to apply yet: just reveal the toolbar and hover the "+"
+        // (Add Container) handle. The click happens in the next step.
+        await el6AddHandle(page, frame, false);
         break;
       }
       case "open-widget-area": {
-        const el = frame.locator('button.elementor-add-section-area-button.elementor-add-section-button[aria-label="Add New Container"]').first();
-        if (await el.isVisible().catch(() => false)) {
-          await el.evaluate(e => (e as HTMLElement).scrollIntoView()).catch(() => undefined);
-          await el.click({ timeout: 5000 }).catch(() => undefined);
-        }
+        await el6Advance(page, frame, 1);
+        const b = await el6InViewBox(page, frame, 'button.elementor-add-section-area-button.elementor-add-section-button[aria-label="Add New Container"]');
+        if (b) await el6HoverAt(page, b);
         break;
       }
       case "pick-flexbox": {
-        const btns = frame.locator("button.flex-preset-button");
-        const n = await btns.count();
-        let clicked = false;
-        for (let i = 0; i < n && !clicked; i++) {
-          const sub = btns.nth(i).locator(".e-con-select-type__icons__icon__subtitle");
-          if ((await sub.isVisible().catch(() => false)) && ((await sub.textContent()) || "").trim() === "Flexbox") {
-            await btns.nth(i).click({ timeout: 5000 }).catch(() => undefined);
-            clicked = true;
-          }
-        }
+        await el6Advance(page, frame, 2);
+        const b = await el6InViewBox(page, frame, "button.flex-preset-button");
+        if (b) await el6HoverAt(page, b);
         break;
       }
       case "pick-structure": {
-        const btns = frame.locator("button.e-con-preset");
-        const n = await btns.count();
-        let clicked = false;
-        for (let i = 0; i < n && !clicked; i++) {
-          const t = btns.nth(i).locator("title");
-          if ((await t.isVisible().catch(() => false)) && ((await t.textContent()) || "").trim() === "Direction Column") {
-            await btns.nth(i).click({ timeout: 5000 }).catch(() => undefined);
-            clicked = true;
-          }
-        }
+        await el6Advance(page, frame, 3);
+        const b = await el6InViewBox(page, frame, "button.e-con-preset:has-text('Direction Column')");
+        if (b) await el6HoverAt(page, b);
         break;
       }
       case "open-widget-picker": {
-        const el = frame.locator("div.elementor-first-add > div.elementor-icon.eicon-plus").first();
-        if (await el.isVisible().catch(() => false)) {
-          await el.evaluate(e => (e as HTMLElement).scrollIntoView()).catch(() => undefined);
-          await el.click({ timeout: 5000 }).catch(() => undefined);
+        await el6Advance(page, frame, 4);
+        const b = await el6InViewBox(page, frame, "div.elementor-first-add > div.elementor-icon.eicon-plus");
+        if (b) await el6HoverAt(page, b);
+        break;
+      }
+      case "show-widgets": {
+        // Apply the previous click (the column "+" opens the widget picker),
+        // then hover the Heading tile in the side panel (main page document).
+        await el6Advance(page, frame, 4);
+        const add = await el6InViewBox(page, frame, "div.elementor-first-add > div.elementor-icon.eicon-plus");
+        if (add) await el6ClickAt(page, add);
+        const tile = page.locator("#elementor-panel button.elementor-element[data-library-element-type='heading']").first();
+        if (await tile.isVisible().catch(() => false)) {
+          await tile.hover({ timeout: 4000 }).catch(() => undefined);
+          await page.waitForTimeout(300).catch(() => undefined);
         }
         break;
       }
     }
-    await page.waitForTimeout(700).catch(() => undefined);
+    await page.waitForTimeout(500).catch(() => undefined);
   } catch {
     // Non-fatal.
   }
@@ -340,7 +472,7 @@ export async function annotateEl6Step(page: Page, stepKey: string): Promise<El6A
     }
   } else if (frame) {
     let sel: string | null = null;
-    if (stepKey === "add-container") sel = 'li.elementor-editor-element-setting.elementor-editor-element-add[title="Add Container"], li.elementor-editor-element-setting[aria-label="Add Container"]';
+    if (stepKey === "add-container") sel = 'li.elementor-editor-element-setting.elementor-editor-element-add[title="Add Container"]:visible, li.elementor-editor-element-setting[aria-label="Add Container"]:visible';
     else if (stepKey === "open-widget-area") sel = 'button.elementor-add-section-area-button.elementor-add-section-button[aria-label="Add New Container"]';
     else if (stepKey === "pick-flexbox") sel = "button.flex-preset-button:has-text('Flexbox')";
     else if (stepKey === "pick-structure") sel = "button.e-con-preset:has-text('Direction Column')";
