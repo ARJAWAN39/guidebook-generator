@@ -179,7 +179,7 @@ export async function prepareEl6Step(page: Page, stepKey: string): Promise<void>
         const el = frame.locator('li.elementor-editor-element-setting.elementor-editor-element-add[title="Add Container"], li.elementor-editor-element-setting[aria-label="Add Container"]').first();
         if (await el.isVisible().catch(() => false)) {
           await el.evaluate(e => (e as HTMLElement).scrollIntoView()).catch(() => undefined);
-          await el.click({ timeout: 5000 }).catch(() => undefined);
+          await el.hover({ timeout: 5000 }).catch(() => undefined);
         }
         break;
       }
