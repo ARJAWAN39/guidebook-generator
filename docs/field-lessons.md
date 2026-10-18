@@ -205,3 +205,49 @@ restart to pick up code; web bakes code into its image, so it needs a rebuild.
   space (x=1050, y=24) and wait before capture. The Actions arrow is kept
   short and left of center so it clears the empty-state text/illustration;
   the History/Revisions arrows sit to the right of their targets.
+
+## Blog Posts chapter (2026-10-18)
+
+- The WordPress Posts submenu is a **hover menu**: the All Posts row is
+  `#menu-posts .wp-submenu a[href='edit.php']`, while Add Post is the
+  `.page-title-action` on `edit.php`, labelled "Add Post". The old dashboard
+  "Posts" promo card is not used.
+- One temporary auto-draft is enough for the whole chapter. It is created by
+  clicking Add Post only after the pre-click Add Post figure, normalized from
+  `post-new.php` to `post.php?post=<id>&action=edit` so every bar reads
+  "Auto Draft", and never saved, published, typed into, or listed. The scan
+  leaves it for WordPress's own auto-draft cleanup. Scan `c4b6b0b4` used auto-
+  draft 583; `cde117b6` reused 584 across all six editor figures.
+- The block editor's beforeunload dialog must be accepted. Playwright's
+  default dismiss cancels the navigation and strands the next step on the
+  editor. Install a page dialog handler that accepts only `beforeunload`.
+- `button[aria-label="Settings"]` is the exact Post-sidebar control. Never
+  match by `aria-label*="Settings"`: Astra also exposes "Astra Settings".
+  The button is a toggle; the chapter closes it for the Post Settings figure
+  (an up-arrow from the canvas), then opens it for Categories.
+- Categories and Tags are collapsed `button.components-panel__body-toggle`
+  rows. Collapse Categories for its pre-click shot; open Categories and
+  collapse Tags for the Tags shot. Scroll the target to the sidebar's center
+  with `scrollIntoView({block:"center"})`, not a blind `scrollTop`.
+- Hide only unrelated chrome in DOM: Astra's `.ast-pro-upgrade-cta-wrapper`
+  plus its empty row, the LiteSpeed side meta box, the Elementor AI row
+  (`.e-featured-image-ai`), and the meta-box footer. The bottom "Meta Boxes"
+  bar can remount late; it is harmless natural chrome and is not part of the
+  target. The screenshots stay 1440x1000 with one red box and one arrow.
+- Mask the admin account menu, the **All Posts author link only** (the link
+  can be an email; masking the whole `.column-author` cell leaves a huge gray
+  block), and the editor Author row. The post's author value is not content.
+- Editor plan steps keep `urlPath: "edit.php"` so the runner starts from the
+  list, but the screenshot is in `post.php`. Add
+  `prepareBeforeAnalysis: true` and run the section owner's prepare before
+  `analyzeScreen`; otherwise evidence metadata says every editor step is the
+  All Posts list even though the pixels show the editor. Scan `cde117b6`
+  verified the fix: screen URLs became `post.php?action=edit&post=584` and
+  headings/fields came from the editor.
+- Scan `c4b6b0b4` captured 8/8 figures in ~7 min, 0 skipped actions; scan
+  `cde117b6` repeated 8/8 with the pre-analysis prepare. Both completed with
+  one temporary draft and no POST/save/publish. The quality reviewer flags
+  missing publishing/preview and cache guidance on a blog-only guide, so the
+  renderer now closes with a plain "Before you publish" paragraph: preview,
+  Save draft, Publish, check the live post, and purge LiteSpeed Cache (or the
+  site's caching plugin) if changes do not appear.
