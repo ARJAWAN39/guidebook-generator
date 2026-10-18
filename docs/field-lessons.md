@@ -274,3 +274,29 @@ restart to pick up code; web bakes code into its image, so it needs a rebuild.
   collapsing the chapter. The same reviewer also asks for warnings about
   Plugins/Themes/Users/Settings while reviewing this Blog Posts-only scan;
   those belong to their own chapters in the assembled guide.
+
+## Resynthesis matching and figure URLs (2026-10-18)
+
+- `resynthesize` prepends the two frontend entry steps via
+  `ensureFrontendSteps`. One of those steps has the whole site as its
+  `urlPath`, so the old matcher's `screen.url.includes(ps.urlPath)` bound every
+  admin screenshot to the frontend step before the blog steps were considered.
+  The blog slot then rendered headings with no figures. Match an exact screen
+  title first, and only fall back to a non-empty URL; `plan-match.ts` now does
+  this and has tests for All Posts vs Add Post sharing `edit.php`. Scan
+  `1dc0c985` resynthesized 8/8 figures after the fix.
+- Do not prepend `request.url`'s origin to figure URLs in the web routes. Next
+  behind the staging proxy reports `http://localhost:3000`; absolute links
+  pointed the browser at the reviewer's own machine. Use the public-relative
+  `screenshotApiUrl` instead. The GET snapshot route now returns relative
+  `screenshotUrl` values too, so the screenshot grid and guide figures both
+  resolve against the app origin.
+- `refreshGuidebookImageUrls` must extract the **final**
+  `scans/<id>/screens/<file>` segment. A greedy match starting at
+  `/api/scans/<id>/screens/` treated the API prefix as part of the storage key
+  and added another prefix on every refresh (`.../screens/scans/.../screens/scans/...`).
+  The key regex is now anchored to the end and a test covers the nested URL.
+- Resynthesis is text/screenshot re-rendering, not a new quality review: the
+  stored `qualityReport` becomes null. The worker's fresh scan remains the
+  source of the visual-review counts; use resynthesis only for renderer/text
+  fixes (this pass used it for the cover summary and figure wiring).
