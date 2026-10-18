@@ -1749,12 +1749,17 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
     // 7. AI Guidebook Synthesis Stage
     await updateScan(scanId, { stage: "synthesizing", progress });
     let guidebook: GuidebookOutput;
+    // Render from every captured step, not from representativeSteps. The
+    // representative list is a deduplicated view for understanding/quality;
+    // chapter renderers select exact step ids, and repeated screens (five
+    // Media Library steps on upload.php) collapse into one representative,
+    // which leaves the chapter with missing figures.
     try {
-      guidebook = await timed("synthesis", () => synthesizeGuidebook(plan, representativeSteps, siteContext, understanding));
+      guidebook = await timed("synthesis", () => synthesizeGuidebook(plan, executedSteps, siteContext, understanding));
     } catch (e) {
       console.warn("synthesizeGuidebook error, using blueprint fallback:", e);
       const archetypeKey = detectWebsiteArchetype(siteContext.detectedComponents, siteContext.postTypes, siteContext.adminMenus);
-      guidebook = synthesizeWithBlueprint(plan, representativeSteps, siteContext, ARCHETYPE_BLUEPRINTS[archetypeKey], understanding);
+      guidebook = synthesizeWithBlueprint(plan, executedSteps, siteContext, ARCHETYPE_BLUEPRINTS[archetypeKey], understanding);
     }
 
     await updateScan(scanId, { stage: "quality_review", progress });
@@ -1812,7 +1817,9 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
       unsupportedAreas: [],
       partialReasons: qualityReport.passed ? [] : qualityReport.blockerReasons,
       expectedWorkflows: executedSteps.length,
-      capturedWorkflows: representativeSteps.filter((s) => s.success).length,
+      // Every captured step counts, even when a chapter reuses one screen for
+      // several pre-click figures. representativeSteps would under-report.
+      capturedWorkflows: executedSteps.filter((s) => s.success).length,
     };
 
     // Profiler summary: full stage table to stdout plus one info finding

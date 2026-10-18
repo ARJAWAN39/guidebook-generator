@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { generateDeterministicPlan } from "../ai/planner";
 import { synthesizeGuidebook } from "../ai/synthesizer";
+import { dedupeExecutedSteps } from "../ai/system-understanding";
 import { GUIDE_SECTIONS, claimGuideSteps, planGuideSteps } from "./guide";
 
 const CTX = {
@@ -76,5 +77,28 @@ describe("GUIDE_SECTIONS single source of truth", () => {
     expect(book.markdown).not.toContain("## 13. Save, Update, and Publish");
     expect(book.markdown).not.toContain("Screenshot missing");
     expect(book.markdown).not.toContain("## Appendix");
+  });
+
+  it("keeps all seven figures although five upload.php steps dedupe to one representative", async () => {
+    const plan = withGuideScope(() => generateDeterministicPlan("test", CTX));
+    const steps = plan.sections.flatMap((s) => s.steps);
+    // Real scans share one browser page title across the Media Library steps,
+    // so the understanding dedupe collapses all five upload.php steps.
+    const executed = steps.map((st) => ({
+      step: st,
+      success: true as const,
+      screenshotUrl: `https://img/${st.id}.png`,
+      pageTitle: "Media Library ‹ Grease Expert — WordPress",
+      currentUrl: st.urlPath,
+      evidence: { buttons: [], headings: [], tableRows: [], tabs: [] as string[] },
+    }));
+    const { steps: representatives } = dedupeExecutedSteps(executed);
+    expect(representatives.length).toBe(2);
+    // Guide synthesis must receive the full executed set, not the deduped
+    // representatives, or the chapter renders missing-figure notes.
+    const book = await synthesizeGuidebook(plan, executed, CTX);
+    const figures = book.markdown.match(/!\[Figure 16\./g) ?? [];
+    expect(figures).toHaveLength(7);
+    expect(book.markdown).not.toContain("Screenshot missing");
   });
 });
