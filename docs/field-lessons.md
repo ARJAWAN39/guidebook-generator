@@ -251,3 +251,26 @@ restart to pick up code; web bakes code into its image, so it needs a rebuild.
   renderer now closes with a plain "Before you publish" paragraph: preview,
   Save draft, Publish, check the live post, and purge LiteSpeed Cache (or the
   site's caching plugin) if changes do not appear.
+
+## Guide summary and web image (2026-10-18)
+
+- The synthesizer and planner both hardcoded a stale cover/plan summary
+  (`welcome, control room, entry, editor, panel, navigator, responsive`) even
+  when `GUIDE_SECTIONS` held only Blog Posts. That text is rendered on the
+  guidebook cover and the AI Action Plan tab. Both now derive the summary from
+  the titles of the sections that have `renderGuide`, so a one-chapter scan
+  says "Blog Posts" instead of an unrelated chapter list.
+- The web image build stalled for >20 minutes at `Running TypeScript`. The
+  repo had no `.dockerignore`, so `COPY . .` overwrote the image's `node_modules`
+  with the local tree and also copied the local `.next` and Chromium `.cache`.
+  Adding `.dockerignore` (node_modules, .next, .cache, .git, tsbuildinfo, local
+  guidebooks) cut the build context from ~283 MB to ~41 MB and the same build
+  finished in 263 s. Rebuild web after renderer/API changes; worker-only lib
+  changes still need only a restart because the repo is mounted.
+- The quality reviewer flags the six editor-panel figures as "repeated
+  screenshots" and asks for one consolidated representative image. That
+  conflicts with the handover format: every step must show its own pre-click
+  target. Keep the separate figures; explain the reviewer mismatch rather than
+  collapsing the chapter. The same reviewer also asks for warnings about
+  Plugins/Themes/Users/Settings while reviewing this Blog Posts-only scan;
+  those belong to their own chapters in the assembled guide.
