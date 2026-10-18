@@ -28,6 +28,16 @@ describe("guidebook-urls", () => {
     expect(out).toContain("step-9.png?X-Amz-Signature=expired");
   });
 
+  it("does not treat the /api/scans prefix as part of the storage key", () => {
+    const key = `scans/${SCAN}/screens/step-1.png`;
+    const nested = `http://localhost:3000/api/scans/${SCAN}/screens/${key}`;
+    expect(extractScreenshotKey(nested, SCAN)).toBe(key);
+    const fresh = `/api/scans/${SCAN}/screens/${key}`;
+    expect(refreshGuidebookImageUrls(`![Figure 1 — Login](${nested})`, new Map([[key, fresh]]))).toBe(
+      `![Figure 1 — Login](${fresh})`,
+    );
+  });
+
   it("returns markdown unchanged when there is nothing to refresh", () => {
     const markdown = `# Title\n\nNo images here.\n`;
     expect(refreshGuidebookImageUrls(markdown, new Map())).toBe(markdown);

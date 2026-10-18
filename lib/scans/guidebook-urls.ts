@@ -33,10 +33,11 @@ export function extractScreenshotKey(url: string, scanId: string): string | unde
   } catch {
     return undefined;
   }
-  const marker = `scans/${scanId}/screens/`;
-  const idx = path.indexOf(marker);
-  if (idx === -1) return undefined;
-  const key = path.slice(idx).split("?")[0].replace(/\/+$/, "");
+  // A same-origin figure URL has the form
+  // /api/scans/<id>/screens/scans/<id>/screens/<file>; take the final
+  // scans/<id>/screens/<file> segment, never the /api prefix.
+  const key = path.match(/(scans\/[^/]+\/screens\/[^/?)+\s]+)$/)?.[1];
+  if (!key) return undefined;
   if (!/\.png$/i.test(key) && !/\.jpe?g$/i.test(key) && !/\.webp$/i.test(key)) return undefined;
   return key;
 }
@@ -52,8 +53,7 @@ export function refreshGuidebookImageUrls(markdown: string, keyToUrl: Map<string
     let key: string | undefined;
     try {
       const path = decodeURIComponent(new URL(url).pathname);
-      const m = path.match(/scans\/[^/]+\/screens\/[^?)\s]+/);
-      key = m?.[0].replace(/\/+$/, "");
+      key = path.match(/(scans\/[^/]+\/screens\/[^/?)+\s]+)$/)?.[1];
     } catch {
       return match;
     }

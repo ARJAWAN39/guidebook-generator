@@ -35,16 +35,16 @@ export async function POST(request: Request, { params }: { params: Promise<{ sca
       return NextResponse.json({ error: "Scan not found" }, { status: 404 });
     }
 
-    // Resolve same-origin figure URLs for all screens
-    const origin = new URL(request.url).origin;
+    // Relative same-origin figure URLs. request.url reports the internal
+    // localhost origin behind the staging proxy, which would break the browser.
     const screensWithUrls = await Promise.all(
       snapshot.screens.map(async (screen) => {
         const screenshotKey = typeof screen.metadata.screenshotKey === "string" ? screen.metadata.screenshotKey : undefined;
         const fullPageKey = typeof screen.metadata.fullPageKey === "string" ? screen.metadata.fullPageKey : undefined;
         return {
           ...screen,
-          screenshotUrl: screenshotKey ? `${origin}${screenshotApiUrl(scanId, screenshotKey)}` : undefined,
-          fullPageScreenshotUrl: fullPageKey ? `${origin}${screenshotApiUrl(scanId, fullPageKey)}` : undefined,
+          screenshotUrl: screenshotKey ? screenshotApiUrl(scanId, screenshotKey) : undefined,
+          fullPageScreenshotUrl: fullPageKey ? screenshotApiUrl(scanId, fullPageKey) : undefined,
         };
       }),
     );

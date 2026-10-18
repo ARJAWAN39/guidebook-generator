@@ -34,10 +34,10 @@ export async function GET(request: Request, { params }: { params: Promise<{ scan
     if (!snapshot) return NextResponse.json({ error: "Scan not found" }, { status: 404 });
 
     const keyToUrl = new Map<string, string>();
-    // Absolute same-origin figure URLs: the UI renders them directly, and
-    // copied/downloaded markdown keeps working (with viewer auth).
-    const origin = new URL(request.url).origin;
-    const apiUrl = (key: string): string => `${origin}${screenshotApiUrl(scanId, key)}`;
+    // Relative same-origin figure URLs. Next behind the staging proxy sees an
+    // internal localhost origin, so baking request.url into image links breaks
+    // the browser; relative links always resolve against the public app.
+    const apiUrl = (key: string): string => screenshotApiUrl(scanId, key);
     snapshot.screens = await Promise.all(
       snapshot.screens.map(async (screen) => {
         const screenshotKey = typeof screen.metadata.screenshotKey === "string" ? screen.metadata.screenshotKey : undefined;
