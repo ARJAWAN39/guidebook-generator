@@ -5,6 +5,7 @@ import { synthesizeGuidebook, synthesizeWithBlueprint, type ExecutedStep, type G
 import { detectWebsiteArchetype, ARCHETYPE_BLUEPRINTS } from "@/lib/ai/archetypes";
 import type { AutomationPlan, SiteDiscoveryContext } from "@/lib/ai/planner";
 import { ensureFrontendSteps } from "@/lib/ai/planner";
+import { matchPlanStep } from "@/lib/scans/plan-match";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -76,12 +77,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ sca
 
     // Reconstruct ExecutedSteps
     const executedSteps: ExecutedStep[] = screensWithUrls.map((screen, index) => {
-      const matchedPlanStep = planSteps.find(
-        (ps) =>
-          ps.title.toLowerCase() === screen.title.toLowerCase() ||
-          ps.urlPath.toLowerCase().includes(screen.url.toLowerCase()) ||
-          screen.url.toLowerCase().includes(ps.urlPath.toLowerCase()),
-      ) || {
+      const matchedPlanStep = matchPlanStep(planSteps, screen) || {
         id: screen.id,
         stepNumber: index + 1,
         sectionTitle: screen.title,

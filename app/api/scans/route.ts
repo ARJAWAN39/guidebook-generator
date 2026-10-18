@@ -13,6 +13,7 @@ import {
 import { deleteArtifact, putCredentials } from "@/lib/scans/object-store";
 import { screenshotApiUrl } from "@/lib/scans/guidebook-urls";
 import { enqueueScan } from "@/lib/scans/queue";
+import { matchPlanStep } from "@/lib/scans/plan-match";
 import { assertPublicHttpUrl, normalizeSiteUrl } from "@/lib/scans/security";
 import { createScanSchema, DEFAULT_SCAN_LIMITS } from "@/lib/scans/types";
 import { synthesizeGuidebook, synthesizeWithBlueprint, type ExecutedStep, type GuidebookOutput } from "@/lib/ai/synthesizer";
@@ -107,12 +108,7 @@ export async function POST(request: Request) {
 
             const planSteps = cachedSnapshot.plan?.sections.flatMap((section) => section.steps) || [];
             const executedSteps: ExecutedStep[] = screensWithUrls.map((screen, index) => {
-              const matchedPlanStep = planSteps.find(
-                (ps) =>
-                  ps.title.toLowerCase() === screen.title.toLowerCase() ||
-                  ps.urlPath.toLowerCase().includes(screen.url.toLowerCase()) ||
-                  screen.url.toLowerCase().includes(ps.urlPath.toLowerCase()),
-              ) || {
+              const matchedPlanStep = matchPlanStep(planSteps, screen) || {
                 id: screen.id,
                 stepNumber: index + 1,
                 sectionTitle: screen.title,
