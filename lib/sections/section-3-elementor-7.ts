@@ -1,12 +1,21 @@
-import type { Locator, Page } from "playwright";
+import type { Frame, Locator, Page } from "playwright";
 import type { PlanStep, SiteDiscoveryContext } from "../ai/planner";
 import type { ExecutedStep } from "../ai/synthesizer";
 import type { SectionModule } from "./types";
 
 /**
  * Section 3 Elementor 7 — Duplicate a section
- * (section-3-elementor-7.ts). Right-click a section, duplicate it, verify
- * the twin. Restore reloads to discard (nothing saved).
+ * (section-3-elementor-7.ts). Three figures follow one human flow: pick a
+ * section, right-click it and choose Duplicate, then confirm the twin sits
+ * directly under the original. Each figure shows the element the reader
+ * must click: prepare replays the earlier clicks and boxes exactly its own
+ * target, then the last restore reloads to discard the unsaved copy.
+ *
+ * Field check 2026-10-18: Elementor's context menu renders in the OUTER
+ * editor page (not the preview iframe) at the click point, and it targets
+ * the element under the cursor. Right-clicking child content opens the
+ * child's menu and duplicates the child, so the prepare hit-tests for a
+ * point whose closest editor element is the section itself.
  */
 
 export const EL7_SECTION_TITLE = "12. Duplicate a Section";
@@ -35,9 +44,9 @@ function el7Step(id: string, stepNumber: number, title: string, instruction: str
 export const buildEl7Steps = (startIndex: number): { steps: PlanStep[]; nextIndex: number } => {
   let i = startIndex;
   const steps = [
-    el7Step("select-section", i++, "Select the Section", "Click any section on the canvas [Page Section] to select it for duplication.",
-      "click", ["#elementor-preview-iframe"], ["Page Section"], "Selected sections show blue handles."),
-    el7Step("duplicate-section", i++, "Duplicate It", "Right-click the section and choose Duplicate [Duplicate Action]. An identical twin appears below.",
+    el7Step("select-section", i++, "Select the Section", "Click any section on the canvas [Page Section] to select the block you want to copy.",
+      "click", ["#elementor-preview-iframe"], ["Page Section"], "Any content section works — pick the one you want to reuse."),
+    el7Step("duplicate-section", i++, "Duplicate It", "Right-click the section and choose Duplicate [Duplicate Action]. An identical twin appears directly below it.",
       "click", ["#elementor-preview-iframe"], ["Duplicate Action"], "Fastest way to repeat a styled block."),
     el7Step("verify-copy", i++, "Verify the Twin", "Confirm the duplicated section [Section Copy] sits directly under the original.",
       "screenshot", ["#elementor-preview-iframe"], ["Section Copy"], "Edit the copy freely — the original is untouched."),
@@ -53,42 +62,330 @@ async function editorFrame(page: Page) {
 
 export async function waitForEl7Stable(page: Page): Promise<void> {
   try {
+    // Wait for edit mode plus real canvas elements (the editor never wraps
+    // elements in ".elementor-element-wrapper"; see el6 field note).
     await page.waitForFunction(
-      () => document.querySelectorAll(".elementor-element-wrapper").length > 5,
+      () => {
+        const f = document.querySelector("#elementor-preview-iframe") as HTMLIFrameElement | null;
+        const d = f ? f.contentDocument : null;
+        if (!d) return false;
+        return !!d.querySelector(".elementor-edit-mode") && d.querySelectorAll(".elementor-element").length > 5;
+      },
       { timeout: 20000 },
     ).catch(() => undefined);
-    await page.waitForTimeout(1000);
+    await page.waitForTimeout(400);
   } catch {
     // Non-fatal.
   }
+}
+
+/** Page-coordinate viewport bounds (what the screenshot can show). */
+function el7Viewport(page: Page): { width: number; height: number } {
+  const vp = page.viewportSize();
+  return { width: vp?.width ?? 1280, height: vp?.height ?? 900 };
+}
+
+/** Offset of the preview iframe inside the editor page. */
+async function el7FrameOffset(page: Page): Promise<{ left: number; top: number } | null> {
+  return page.evaluate(() => {
+    const f = document.querySelector("#elementor-preview-iframe") as HTMLElement | null;
+    if (!f) return null;
+    const r = f.getBoundingClientRect();
+    return { left: r.left, top: r.top };
+  }).catch(() => null);
+}
+
+interface El7Box {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** Top-level sections/containers in the canvas, DOM order. Strictly visible
+ *  (no display/visibility/opacity-hidden ancestor) and big enough to be the
+ *  block a reader would call a section. */
+async function el7TopLevelSections(frame: Frame): Promise<Array<El7Box & { id: string }>> {
+  return frame.evaluate(() => {
+    const out: Array<{ id: string; x: number; y: number; width: number; height: number }> = [];
+    const els = document.querySelectorAll(".elementor-element.e-parent, .elementor-section");
+    for (let i = 0; i < els.length; i++) {
+      const el = els[i] as HTMLElement;
+      let nested = false;
+      let up: HTMLElement | null = el.parentElement;
+      while (up) {
+        if (up.classList && (up.classList.contains("e-con") || up.classList.contains("elementor-section"))) {
+          nested = true;
+          break;
+        }
+        up = up.parentElement;
+      }
+      if (nested) continue;
+      // An empty container left over from an earlier edit is not the block a
+      // reader would pick to duplicate; prefer a real content section.
+      if (el.classList.contains("e-empty")) continue;
+      if (el.closest(".elementor-location-header, .elementor-location-footer, header, footer")) continue;
+      let hidden = false;
+      let cur: HTMLElement | null = el;
+      for (let k = 0; k < 6 && cur; k++) {
+        const cs = window.getComputedStyle(cur);
+        if (cs.display === "none" || cs.visibility === "hidden" || parseFloat(cs.opacity === "" ? "1" : cs.opacity) < 0.05) {
+          hidden = true;
+          break;
+        }
+        cur = cur.parentElement;
+      }
+      if (hidden) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width < 300 || r.height < 160) continue;
+      out.push({ id: el.getAttribute("data-id") || "", x: r.x, y: r.y, width: r.width, height: r.height });
+    }
+    return out;
+  }).catch(() => [] as Array<El7Box & { id: string }>);
+}
+
+/** Scroll the canvas so the section's top sits `top` px below the canvas top. */
+async function el7ScrollSection(frame: Frame, id: string, top: number): Promise<void> {
+  await frame.evaluate((o: { id: string; top: number }) => {
+    const el = document.querySelector('[data-id="' + o.id + '"]') as HTMLElement | null;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    window.scrollTo(0, Math.max(0, window.scrollY + r.top - o.top));
+  }, { id, top }).catch(() => undefined);
+}
+
+async function el7SectionBox(frame: Frame, id: string): Promise<El7Box | null> {
+  return frame.evaluate((sid: string) => {
+    const el = document.querySelector('[data-id="' + sid + '"]') as HTMLElement | null;
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    if (r.width < 4 || r.height < 4) return null;
+    return { x: r.x, y: r.y, width: r.width, height: r.height };
+  }, id).catch(() => null);
+}
+
+/** Remove any stale target stamps, then stamp the section annotate must box. */
+async function el7TagSection(frame: Frame, id: string, tag: string): Promise<void> {
+  await frame.evaluate((o: { id: string; tag: string }) => {
+    const stale = document.querySelectorAll("[data-el7-target]");
+    for (let i = 0; i < stale.length; i++) stale[i].removeAttribute("data-el7-target");
+    const el = document.querySelector('[data-id="' + o.id + '"]');
+    if (el) el.setAttribute("data-el7-target", o.tag);
+  }, { id, tag }).catch(() => undefined);
+}
+
+/** A page-space point inside the section whose closest editor element is the
+ *  section itself. Right-clicking a child's pixel opens the child's menu and
+ *  duplicates the child instead of the section (field check 2026-10-18). */
+async function el7HitPoint(frame: Frame, id: string): Promise<{ x: number; y: number } | null> {
+  return frame.evaluate((sid: string) => {
+    const el = document.querySelector('[data-id="' + sid + '"]') as HTMLElement | null;
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    const rel: Array<[number, number]> = [
+      [0.5, 80], [0.55, 24], [0.7, 40], [0.3, 60], [0.85, 80], [0.15, 80],
+      [0.5, 140], [0.5, 0.5], [0.95, 0.5], [0.05, 0.9],
+    ];
+    for (let i = 0; i < rel.length; i++) {
+      const px = r.x + r.width * rel[i][0];
+      const py = r.y + (rel[i][1] <= 1 ? r.height * rel[i][1] : rel[i][1]);
+      if (px < 2 || py < 2 || px > window.innerWidth - 2 || py > window.innerHeight - 2) continue;
+      const at = document.elementFromPoint(px, py) as HTMLElement | null;
+      let cur: HTMLElement | null = at;
+      let owner: HTMLElement | null = null;
+      for (let k = 0; k < 8 && cur; k++) {
+        if (cur.classList && cur.classList.contains("elementor-element")) {
+          owner = cur;
+          break;
+        }
+        cur = cur.parentElement;
+      }
+      if (owner && owner.getAttribute("data-id") === sid) return { x: px, y: py };
+    }
+    return null;
+  }, id).catch(() => null);
+}
+
+/** Visible context menu state in the outer editor page, if open. */
+async function el7MenuState(page: Page): Promise<{ menu: El7Box; item: El7Box } | null> {
+  return page.evaluate(() => {
+    // Elementor keeps the dialog node around after closing it, so scan every
+    // menu node and accept only the visible one.
+    const menus = document.querySelectorAll(".elementor-context-menu");
+    for (let i = 0; i < menus.length; i++) {
+      const m = menus[i] as HTMLElement;
+      const cs = window.getComputedStyle(m);
+      if (cs.display === "none" || cs.visibility === "hidden" || parseFloat(cs.opacity === "" ? "1" : cs.opacity) < 0.05) continue;
+      const r = m.getBoundingClientRect();
+      if (r.width < 20 || r.height < 20) continue;
+      const d = m.querySelector(".elementor-context-menu-list__item-duplicate") as HTMLElement | null;
+      if (!d) continue;
+      const dr = d.getBoundingClientRect();
+      if (dr.width < 20 || dr.height < 10) continue;
+      return {
+        menu: { x: r.x, y: r.y, width: r.width, height: r.height },
+        item: { x: dr.x, y: dr.y, width: dr.width, height: dr.height },
+      };
+    }
+    return null;
+  }).catch(() => null);
+}
+
+/** Right-click at a page point and wait for the Duplicate menu to be visible. */
+async function el7OpenDuplicateMenu(page: Page, point: { x: number; y: number }): Promise<{ menu: El7Box; item: El7Box } | null> {
+  await page.mouse.move(point.x, point.y, { steps: 5 }).catch(() => undefined);
+  await page.waitForTimeout(250);
+  await page.mouse.click(point.x, point.y, { button: "right" });
+  for (let i = 0; i < 10; i++) {
+    const state = await el7MenuState(page);
+    if (state) return state;
+    await page.waitForTimeout(200);
+  }
+  return null;
+}
+
+/** Single left click at a page point (the chapter's select action). */
+async function el7SelectAt(page: Page, point: { x: number; y: number }): Promise<void> {
+  await page.mouse.move(point.x, point.y, { steps: 4 }).catch(() => undefined);
+  await page.waitForTimeout(200);
+  await page.mouse.click(point.x, point.y);
+  await page.waitForTimeout(400);
+}
+
+/** Real mouse click on the menu row (the outer overlay ignores raw
+ *  locator clicks on some builds; hover then press/release is reliable). */
+async function el7ClickDuplicate(page: Page, item: El7Box): Promise<void> {
+  const x = item.x + item.width / 2;
+  const y = item.y + item.height / 2;
+  await page.mouse.move(x, y, { steps: 4 }).catch(() => undefined);
+  await page.waitForTimeout(200);
+  await page.mouse.down();
+  await page.waitForTimeout(90);
+  await page.mouse.up();
+  await page.waitForTimeout(500);
+}
+
+interface El7SectionInfo {
+  id: string;
+  point: { x: number; y: number };
+  box: El7Box;
+}
+
+/** Ensure a usable section exists: the first top-level block big enough to
+ *  read as a section, scrolled to the canvas top. Returns its id, box and a
+ *  page point that right-clicks the section itself. */
+async function el7EnsureSection(page: Page, frame: Frame, stepKey: string): Promise<El7SectionInfo | null> {
+  await page.keyboard.press("Escape").catch(() => undefined);
+  const candidates = await el7TopLevelSections(frame);
+  if (candidates.length === 0) {
+    process.stdout.write(`[section-3-elementor-7:prepare:${stepKey}] no visible section found on the canvas\n`);
+    return null;
+  }
+  const off = await el7FrameOffset(page);
+  if (!off) {
+    process.stdout.write(`[section-3-elementor-7:prepare:${stepKey}] editor preview frame offset unavailable\n`);
+    return null;
+  }
+  const frameHeight = el7Viewport(page).height - off.top;
+  let chosen = candidates[0];
+  for (let i = 0; i < candidates.length; i++) {
+    if (candidates[i].height <= frameHeight - 20) {
+      chosen = candidates[i];
+      break;
+    }
+  }
+  await el7ScrollSection(frame, chosen.id, 32);
+  await page.waitForTimeout(600);
+  const box = await el7SectionBox(frame, chosen.id);
+  if (!box) {
+    process.stdout.write(`[section-3-elementor-7:prepare:${stepKey}] section vanished after scrolling\n`);
+    return null;
+  }
+  const point = await el7HitPoint(frame, chosen.id);
+  if (!point) {
+    process.stdout.write(`[section-3-elementor-7:prepare:${stepKey}] no point on the section targets the section itself\n`);
+    return null;
+  }
+  return { id: chosen.id, point: { x: point.x + off.left, y: point.y + off.top }, box: { x: box.x, y: box.y, width: box.width, height: box.height } };
 }
 
 export async function prepareEl7Step(page: Page, stepKey: string): Promise<void> {
   await waitForEl7Stable(page);
   try {
     const frame = await editorFrame(page);
-    if (!frame) return;
-    if (stepKey === "duplicate-section" || stepKey === "verify-copy") {
-      const sec = frame.locator(".elementor-section, section.elementor-section").first();
-      await sec.click({ timeout: 5000 }).catch(() => undefined);
-      await page.waitForTimeout(300);
+    if (!frame) {
+      process.stdout.write(`[section-3-elementor-7:prepare:${stepKey}] editor preview frame not found\n`);
+      return;
     }
+    const info = await el7EnsureSection(page, frame, stepKey);
+    if (!info) return;
+
+    if (stepKey === "select-section") {
+      // Pre-click state: leave the section unselected and box it.
+      await el7TagSection(frame, info.id, stepKey);
+      return;
+    }
+
+    // The chapter selected the section in step 1; replay that, then
+    // right-click the same spot so the menu targets the section itself.
+    await el7SelectAt(page, info.point);
+    const menu = await el7OpenDuplicateMenu(page, info.point);
+    if (!menu) {
+      process.stdout.write(`[section-3-elementor-7:prepare:${stepKey}] Duplicate menu did not open\n`);
+      return;
+    }
+    await page.evaluate((pt: { x: number; y: number }) => {
+      const stale = document.querySelectorAll("[data-el7-target]");
+      for (let i = 0; i < stale.length; i++) stale[i].removeAttribute("data-el7-target");
+      // Stamp the row that is actually under the menu point (Elementor keeps
+      // a stale hidden dialog node around).
+      const at = document.elementFromPoint(pt.x, pt.y) as HTMLElement | null;
+      let el: HTMLElement | null = at;
+      while (el && !(el.classList && el.classList.contains("elementor-context-menu-list__item-duplicate"))) {
+        el = el.parentElement;
+      }
+      if (el) el.setAttribute("data-el7-target", "duplicate-section");
+    }, { x: menu.item.x + menu.item.width / 2, y: menu.item.y + menu.item.height / 2 }).catch(() => undefined);
+
     if (stepKey === "duplicate-section") {
-      const sec = frame.locator(".elementor-section, section.elementor-section").first();
-      await sec.click({ button: "right", timeout: 5000 }).catch(() => undefined);
-      await page.waitForTimeout(500);
-      await page.locator("text=Duplicate").first().click({ timeout: 4000 }).catch(() => undefined);
-      await page.waitForTimeout(600);
+      // Pre-click state: menu open with Duplicate ready, hovered but unclicked.
+      await page.mouse.move(menu.item.x + menu.item.width / 2, menu.item.y + menu.item.height / 2, { steps: 4 }).catch(() => undefined);
+      await page.waitForTimeout(300).catch(() => undefined);
+      return;
     }
+
+    // verify-copy: perform the duplicate, then show the twin under the original.
+    const before = (await el7TopLevelSections(frame)).map((s) => s.id);
+    await el7ClickDuplicate(page, menu.item);
+    let twinId = "";
+    for (let attempt = 0; attempt < 12 && !twinId; attempt++) {
+      const now = await el7TopLevelSections(frame);
+      for (let i = 0; i < now.length; i++) {
+        if (before.indexOf(now[i].id) === -1) {
+          twinId = now[i].id;
+          break;
+        }
+      }
+      if (!twinId) await page.waitForTimeout(250).catch(() => undefined);
+    }
+    if (!twinId) {
+      process.stdout.write(`[section-3-elementor-7:prepare:${stepKey}] duplicate did not appear under the section\n`);
+      return;
+    }
+    // Leave the original's bottom edge plus the whole twin in view.
+    await el7ScrollSection(frame, twinId, 110);
+    await page.waitForTimeout(600).catch(() => undefined);
+    await el7TagSection(frame, twinId, stepKey);
   } catch {
-    // Non-fatal.
+    // Non-fatal; annotate fails loudly with a reason.
   }
 }
 
-/** Reload to discard the duplicated section (nothing saved). */
+/** Escape closes the menu; the last step reloads to discard the copy. */
 export async function restoreEl7Step(page: Page, stepKey: string): Promise<void> {
   try {
-    if (stepKey === "duplicate-section" || stepKey === "verify-copy") {
+    await page.keyboard.press("Escape").catch(() => undefined);
+    if (stepKey === "verify-copy") {
       await page.reload({ waitUntil: "domcontentloaded", timeout: 20000 }).catch(() => undefined);
       await waitForEl7Stable(page);
     }
@@ -110,29 +407,117 @@ export async function annotateEl7Step(page: Page, stepKey: string): Promise<El7A
   };
   const label = labels[stepKey];
   if (!label) throw new Error(`section-3-elementor-7: unknown step "${stepKey}"`);
-  const box = await page.evaluate((key) => {
-    const picks: string[] = key === "duplicate-section"
-      ? ["text=Duplicate", ".elementor-context-menu"]
-      : [".elementor-section:last-child", "#elementor-preview-iframe"];
-    for (let s = 0; s < picks.length; s++) {
-      let els: NodeListOf<Element>;
-      try {
-        els = document.querySelectorAll(picks[s]);
-      } catch {
-        continue;
+  const frame = await editorFrame(page);
+  let box: { left: number; top: number; width: number; height: number } | null = null;
+
+  if (stepKey === "duplicate-section") {
+    // The context menu lives in the outer editor page at the click point.
+    const hit = await page.evaluate(() => {
+      const tagged = document.querySelector('[data-el7-target="duplicate-section"]') as HTMLElement | null;
+      const candidates: HTMLElement[] = [];
+      if (tagged) candidates.push(tagged);
+      const items = document.querySelectorAll(".elementor-context-menu-list__item-duplicate");
+      for (let i = 0; i < items.length; i++) {
+        if (items[i] !== tagged) candidates.push(items[i] as HTMLElement);
       }
-      for (let i = 0; i < els.length; i++) {
-        const h = els[i] as HTMLElement;
-        const style = window.getComputedStyle(h);
-        if (style.display === "none" || style.visibility === "hidden") continue;
-        const r = h.getBoundingClientRect();
-        if (r.width < 20 || r.height < 20) continue;
-        return { left: r.left, top: r.top, width: r.width, height: r.height };
+      for (let i = 0; i < candidates.length; i++) {
+        const el = candidates[i];
+        let hidden = false;
+        let cur: HTMLElement | null = el;
+        for (let k = 0; k < 6 && cur; k++) {
+          const cs = window.getComputedStyle(cur);
+          if (cs.display === "none" || cs.visibility === "hidden" || parseFloat(cs.opacity === "" ? "1" : cs.opacity) < 0.05) {
+            hidden = true;
+            break;
+          }
+          cur = cur.parentElement;
+        }
+        if (hidden) continue;
+        const r = el.getBoundingClientRect();
+        if (r.width < 4 || r.height < 4) continue;
+        return { x: r.x, y: r.y, width: r.width, height: r.height };
+      }
+      return null;
+    }).catch(() => null) as El7Box | null;
+    if (hit) box = { left: hit.x, top: hit.y, width: hit.width, height: hit.height };
+  } else if (frame) {
+    const off = await el7FrameOffset(page);
+    const tag = stepKey;
+    let hit = await frame.evaluate((t: string) => {
+      const el = document.querySelector('[data-el7-target="' + t + '"]') as HTMLElement | null;
+      if (!el) return null;
+      let hidden = false;
+      let cur: HTMLElement | null = el;
+      for (let k = 0; k < 6 && cur; k++) {
+        const cs = window.getComputedStyle(cur);
+        if (cs.display === "none" || cs.visibility === "hidden" || parseFloat(cs.opacity === "" ? "1" : cs.opacity) < 0.05) {
+          hidden = true;
+          break;
+        }
+        cur = cur.parentElement;
+      }
+      if (hidden) return null;
+      const r = el.getBoundingClientRect();
+      if (r.width < 4 || r.height < 4) return null;
+      return { x: r.x, y: r.y, width: r.width, height: r.height };
+    }, tag).catch(() => null) as El7Box | null;
+    if (!hit) {
+      // Stamp lost (re-render): box the topmost fully-visible section, which
+      // is the one the prepare scrolled into place (selected / the twin).
+      hit = await frame.evaluate(() => {
+        const els = document.querySelectorAll(".elementor-element.e-parent, .elementor-section");
+        for (let i = 0; i < els.length; i++) {
+          const el = els[i] as HTMLElement;
+          let nested = false;
+          let up: HTMLElement | null = el.parentElement;
+          while (up) {
+            if (up.classList && (up.classList.contains("e-con") || up.classList.contains("elementor-section"))) {
+              nested = true;
+              break;
+            }
+            up = up.parentElement;
+          }
+          if (nested) continue;
+          if (el.classList.contains("e-empty")) continue;
+          if (el.closest(".elementor-location-header, .elementor-location-footer, header, footer")) continue;
+          let hidden = false;
+          let cur: HTMLElement | null = el;
+          for (let k = 0; k < 6 && cur; k++) {
+            const cs = window.getComputedStyle(cur);
+            if (cs.display === "none" || cs.visibility === "hidden" || parseFloat(cs.opacity === "" ? "1" : cs.opacity) < 0.05) {
+              hidden = true;
+              break;
+            }
+            cur = cur.parentElement;
+          }
+          if (hidden) continue;
+          const r = el.getBoundingClientRect();
+          if (r.width < 300 || r.height < 160) continue;
+          if (r.y < 0 || r.y + r.height > window.innerHeight) continue;
+          return { x: r.x, y: r.y, width: r.width, height: r.height };
+        }
+        return null;
+      }).catch(() => null) as El7Box | null;
+    }
+    if (hit && off) {
+      const vp = el7Viewport(page);
+      const pageBox = { left: hit.x + off.left, top: hit.y + off.top, width: hit.width, height: hit.height };
+      // Keep partially-clipped sections visible; only drop fully off-screen.
+      if (pageBox.top < vp.height && pageBox.top + pageBox.height > 0) {
+        box = { left: pageBox.left, top: pageBox.top, width: pageBox.width, height: pageBox.height };
       }
     }
-    return null;
-  }, stepKey).catch(() => null) as { left: number; top: number; width: number; height: number } | null;
+  }
   if (!box) return { count: 0, labels: [] };
+  // A box fully outside the viewport would photograph as "no annotation":
+  // fail loudly instead so the step records a reason.
+  const vp = page.viewportSize();
+  const vw0 = vp?.width ?? 1280;
+  const vh0 = vp?.height ?? 800;
+  if (box.left >= vw0 || box.top >= vh0 || box.left + box.width <= 0 || box.top + box.height <= 0) {
+    process.stdout.write(`[section-3-elementor-7:annotate:${stepKey}] box off-screen, failing loudly\n`);
+    return { count: 0, labels: [] };
+  }
   const full = { left: box.left, top: box.top, width: box.width, height: box.height, right: box.left + box.width, bottom: box.top + box.height };
   await page.evaluate(({ b }) => {
     const existing = document.querySelectorAll(".guidebook-annotation-box, .guidebook-annotation-badge");
@@ -179,6 +564,15 @@ export async function annotateEl7Step(page: Page, stepKey: string): Promise<El7A
           + '<line x1="14" y1="2" x2="14" y2="78" stroke="#ffffff" stroke-width="8" stroke-linecap="round"/>'
           + '<line x1="14" y1="2" x2="14" y2="78" stroke="' + ac + '" stroke-width="4" stroke-linecap="round"/>'
           + '<path d="M14,96 L5,78 L23,78 Z" fill="' + ac + '" stroke="#ffffff" stroke-width="2"/>' + close;
+      } else {
+        // No side has room: pin a down-pointer overlapping the top edge
+        // instead of drawing nothing.
+        const ax = Math.max(4, Math.min(cx - 14, vw - 32));
+        const ay = Math.max(4, Math.min(Math.round(b.top) + 2, vh - 104));
+        arrow = open + "left:" + ax + "px;top:" + ay + 'px;width:28px;height:100px;">'
+          + '<line x1="14" y1="2" x2="14" y2="78" stroke="#ffffff" stroke-width="8" stroke-linecap="round"/>'
+          + '<line x1="14" y1="2" x2="14" y2="78" stroke="' + ac + '" stroke-width="4" stroke-linecap="round"/>'
+          + '<path d="M14,96 L5,78 L23,78 Z" fill="' + ac + '" stroke="#ffffff" stroke-width="2"/>' + close;
       }
       if (arrow) document.body.insertAdjacentHTML("beforeend", arrow);
     }
@@ -220,7 +614,7 @@ export function renderDuplicateSection(args: El7RenderArgs): string {
     const label = step?.step.labels?.join(" + ") || keys[i];
     md += `### 12.${i + 1} ${label}\n`;
     md += `${step?.step.instruction || ""}\n\n`;
-    md += renderScreenshot(step, step?.step.title || label, `10.${i + 1}`) || missingNote;
+    md += renderScreenshot(step, step?.step.title || label, `12.${i + 1}`) || missingNote;
   }
   return md;
 }
@@ -228,6 +622,16 @@ export function renderDuplicateSection(args: El7RenderArgs): string {
 export const el7Section: SectionModule = {
   id: "section-3-elementor-7",
   title: "Duplicate a Section",
+  guideTitle: "12. Duplicate a Section",
+  tocLine: `- [12. Duplicate a Section](#12-duplicate-a-section)`,
+  takes: [{ key: "steps", slot: "el7", match: (s) => isEl7Step(s.step), many: true }],
+  renderGuide: (ctx, taken) =>
+    renderDuplicateSection({
+      domain: ctx.domain,
+      steps: taken.steps,
+      renderScreenshot: ctx.renderScreenshot,
+      missingNote: ctx.missingNote,
+    }),
   buildSteps(_ctx: SiteDiscoveryContext, startIndex: number) {
     const { steps } = buildEl7Steps(startIndex);
     return { steps, nextIndex: startIndex + steps.length };

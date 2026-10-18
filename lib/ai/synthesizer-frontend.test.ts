@@ -40,7 +40,7 @@ function sectionRange(markdown: string, from: string, to: string): string {
 }
 
 describe("el5-only guide (one entry list)", () => {
-  it("renders el6 missing notes with no el6 evidence", () => {
+  it("renders chapter notes with no matching evidence", () => {
     const plan = generateDeterministicPlan("Elementor guide", context);
     const planSteps = plan.sections.flatMap((s) => s.steps);
     const executed = executedFor(planSteps);
@@ -48,10 +48,11 @@ describe("el5-only guide (one entry list)", () => {
     const guidebook = synthesizeWithTemplate(plan, executed, context);
 
     expect(guidebook.markdown).toContain("## 11. Add and Remove Sections");
+    expect(guidebook.markdown).toContain("## 12. Duplicate a Section");
     expect(guidebook.markdown).toContain("Screenshot missing");
     expect(guidebook.markdown).not.toContain("![Figure");
     expect(guidebook.markdown).not.toContain("## Appendix");
-    expect(guidebook.sections).toHaveLength(1);
+    expect(guidebook.sections).toHaveLength(2);
   });
 
   it("drops everything silently with no takes to claim it", () => {

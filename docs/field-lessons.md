@@ -139,3 +139,27 @@ restart to pick up code; web bakes code into its image, so it needs a rebuild.
 - If it still cannot find a target, the prepare writes a loud
   `[section-3-elementor-6:prepare:<step>] <reason>` line and the annotate
   records zero - never fake evidence.
+
+## Elementor context menu & duplicate (2026-10-18)
+
+- Elementor's right-click menu renders in the OUTER editor page, not in the
+  preview iframe, with its top-left at the click point in page
+  coordinates. The Duplicate row is
+  `.elementor-context-menu-list__item-duplicate`. The dialog node stays in
+  the DOM at 0x0 after closing, so match only a visible menu node.
+- The menu targets the element under the cursor. Right-clicking child
+  content opens the child's menu and duplicates THAT child (an inner content
+  container lands beside itself inside the section). Hit-test candidate
+  points and require the closest `.elementor-element` to be the section
+  itself; the section's own top padding is the reliable band.
+- Duplicating a top-level container inserts a sibling directly below it with
+  a brand-new data-id. Snapshot top-level ids before the click and wait for
+  the new id (an id diff, not DOM order).
+- The last figure shows the twin: scroll it so its top sits ~110px below the
+  canvas top, leaving the original's bottom edge above the box while the
+  whole copy stays in frame.
+- A plain click on a container's top background strip selects nothing in this
+  build, but the context menu still targets the section, so the duplicate
+  flow never depends on a selection.
+- Skip saved empty containers (`e-empty`) and blocks under ~160px tall when
+  picking "the section to duplicate"; they read as placeholders, not content.

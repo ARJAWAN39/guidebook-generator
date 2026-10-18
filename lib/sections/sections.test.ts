@@ -107,7 +107,7 @@ describe("section registry", () => {
     expect(frontendEntrySection.buildSteps({ siteUrl: "https://s", adminUrl: "https://s/wp-admin/", adminMenus: [], detectedComponents: ["elementor"], postTypes: [] }, 1).steps).toHaveLength(3);
   });
 
-  it("welcome scope emits an empty capture plan; guide renders el6 only", async () => {
+  it("welcome scope emits an empty capture plan; guide renders el6+el7 only", async () => {
     const prev = process.env.GUIDEBOOK_SECTION_SCOPE;
     process.env.GUIDEBOOK_SECTION_SCOPE = "welcome";
     try {
@@ -125,14 +125,14 @@ describe("section registry", () => {
       expect(book.markdown).toContain("## 11. Add and Remove Sections");
       expect(book.markdown).toContain("Screenshot missing");
       expect(book.markdown).not.toContain("![Figure");
-      expect(book.sections).toHaveLength(1);
+      expect(book.sections).toHaveLength(2);
     } finally {
       if (prev === undefined) delete process.env.GUIDEBOOK_SECTION_SCOPE;
       else process.env.GUIDEBOOK_SECTION_SCOPE = prev;
     }
   });
 
-  it("section2 scope plans login+dashboard only; guide renders el6 only", async () => {
+  it("section2 scope plans login+dashboard only; guide renders el6+el7 only", async () => {
     const prev = process.env.GUIDEBOOK_SECTION_SCOPE;
     process.env.GUIDEBOOK_SECTION_SCOPE = "section2";
     try {
@@ -150,14 +150,14 @@ describe("section registry", () => {
       expect(book.markdown).toContain("## 11. Add and Remove Sections");
       expect(book.markdown).toContain("Screenshot missing");
       expect(book.markdown).not.toContain("![Figure");
-      expect(book.sections).toHaveLength(1);
+      expect(book.sections).toHaveLength(2);
     } finally {
       if (prev === undefined) delete process.env.GUIDEBOOK_SECTION_SCOPE;
       else process.env.GUIDEBOOK_SECTION_SCOPE = prev;
     }
   });
 
-  it("section3 scope drops non-el3 steps; guide renders el6 only", async () => {
+  it("section3 scope drops non-el3 steps; guide renders el6+el7 only", async () => {
     const prev = process.env.GUIDEBOOK_SECTION_SCOPE;
     process.env.GUIDEBOOK_SECTION_SCOPE = "section3";
     try {
@@ -181,7 +181,7 @@ describe("section registry", () => {
       expect(book.markdown).toContain("## 11. Add and Remove Sections");
       expect(book.markdown).toContain("Screenshot missing");
       expect(book.markdown).not.toContain("![Figure");
-      expect(book.sections).toHaveLength(1);
+      expect(book.sections).toHaveLength(2);
       // Public steps navigate to the homepage origin, never /wp-admin.
       const arrival = plan.sections.flatMap((s) => s.steps).find((s) => s.id === "section-arrival-elementor");
       expect(arrival?.urlPath).toBe("https://scope3.test");
@@ -206,7 +206,7 @@ describe("section registry", () => {
     }
   });
 
-  it("guide scope plans el6 steps and renders el6 only", async () => {
+  it("guide scope plans el6+el7 steps and renders both chapters", async () => {
     const prev = process.env.GUIDEBOOK_SECTION_SCOPE;
     process.env.GUIDEBOOK_SECTION_SCOPE = "guide";
     try {
@@ -220,7 +220,7 @@ describe("section registry", () => {
       };
       const plan = generateDeterministicPlan("test", ctx);
       const steps = plan.sections.flatMap((s) => s.steps);
-      expect(steps.map((s) => s.id)).toEqual(["el6-add-container", "el6-open-widget-area", "el6-pick-flexbox", "el6-pick-structure", "el6-open-widget-picker", "el6-show-widgets"]);
+      expect(steps.map((s) => s.id)).toEqual(["el6-add-container", "el6-open-widget-area", "el6-pick-flexbox", "el6-pick-structure", "el6-open-widget-picker", "el6-show-widgets", "el7-select-section", "el7-duplicate-section", "el7-verify-copy"]);
       const withEvidence = steps.map((st, i) => ({
         step: st,
         success: true,
@@ -233,9 +233,12 @@ describe("section registry", () => {
       expect(book.markdown).toContain("## 11. Add and Remove Sections");
       expect(book.markdown).toContain("Figure 11.1 —");
       expect(book.markdown).toContain("Figure 11.3 —");
+      expect(book.markdown).toContain("## 12. Duplicate a Section");
+      expect(book.markdown).toContain("Figure 12.1 —");
+      expect(book.markdown).toContain("Figure 12.3 —");
       expect(book.markdown).not.toContain("Screenshot missing");
       expect(book.markdown).not.toContain("## Appendix");
-      expect(book.sections).toHaveLength(1);
+      expect(book.sections).toHaveLength(2);
     } finally {
       if (prev === undefined) delete process.env.GUIDEBOOK_SECTION_SCOPE;
       else process.env.GUIDEBOOK_SECTION_SCOPE = prev;
@@ -273,7 +276,7 @@ describe("section registry", () => {
     expect(duplicateGroups).toEqual([]);
   });
 
-  it("elementor1 scope drops el1 steps; guide renders el6 only", async () => {
+  it("elementor1 scope drops el1 steps; guide renders el6+el7 only", async () => {
     const prev = process.env.GUIDEBOOK_SECTION_SCOPE;
     process.env.GUIDEBOOK_SECTION_SCOPE = "elementor1";
     try {
@@ -295,7 +298,7 @@ describe("section registry", () => {
       expect(book.markdown).toContain("## 11. Add and Remove Sections");
       expect(book.markdown).toContain("Screenshot missing");
       expect(book.markdown).not.toContain("![Figure");
-      expect(book.sections).toHaveLength(1);
+      expect(book.sections).toHaveLength(2);
     } finally {
       if (prev === undefined) delete process.env.GUIDEBOOK_SECTION_SCOPE;
       else process.env.GUIDEBOOK_SECTION_SCOPE = prev;
@@ -329,7 +332,7 @@ describe("section registry", () => {
       expect(book.markdown).toContain("## 11. Add and Remove Sections");
       expect(book.markdown).toContain("Screenshot missing");
       expect(book.markdown).not.toContain("![Figure");
-      expect(book.sections).toHaveLength(1);
+      expect(book.sections).toHaveLength(2);
     } finally {
       if (prev === undefined) delete process.env.GUIDEBOOK_SECTION_SCOPE;
       else process.env.GUIDEBOOK_SECTION_SCOPE = prev;
@@ -363,7 +366,7 @@ describe("section registry", () => {
       expect(book.markdown).toContain("## 11. Add and Remove Sections");
       expect(book.markdown).toContain("Screenshot missing");
       expect(book.markdown).not.toContain("![Figure");
-      expect(book.sections).toHaveLength(1);
+      expect(book.sections).toHaveLength(2);
     } finally {
       if (prev === undefined) delete process.env.GUIDEBOOK_SECTION_SCOPE;
       else process.env.GUIDEBOOK_SECTION_SCOPE = prev;
@@ -433,14 +436,14 @@ describe("section registry", () => {
       expect(book.markdown).toContain("## 11. Add and Remove Sections");
       expect(book.markdown).toContain("Screenshot missing");
       expect(book.markdown).not.toContain("![Figure");
-      expect(book.sections).toHaveLength(1);
+      expect(book.sections).toHaveLength(2);
     } finally {
       if (prev === undefined) delete process.env.GUIDEBOOK_SECTION_SCOPE;
       else process.env.GUIDEBOOK_SECTION_SCOPE = prev;
     }
   });
 
-  it("elementor-tasks scope drops el2 steps; guide renders el6 only", async () => {
+  it("elementor-tasks scope drops el2 steps; guide renders el6+el7 only", async () => {
     const prev = process.env.GUIDEBOOK_SECTION_SCOPE;
     const prevExtra = process.env.ELEMENTOR_TASKS_EXTRA;
     process.env.GUIDEBOOK_SECTION_SCOPE = "elementor-tasks";
@@ -462,7 +465,7 @@ describe("section registry", () => {
       expect(book.markdown).toContain("## 11. Add and Remove Sections");
       expect(book.markdown).toContain("Screenshot missing");
       expect(book.markdown).not.toContain("![Figure");
-      expect(book.sections).toHaveLength(1);
+      expect(book.sections).toHaveLength(2);
     } finally {
       if (prev === undefined) delete process.env.GUIDEBOOK_SECTION_SCOPE;
       else process.env.GUIDEBOOK_SECTION_SCOPE = prev;
@@ -471,7 +474,7 @@ describe("section registry", () => {
     }
   });
 
-  it("elementor-tasks extra scope drops el3+ steps; guide renders el6 only", async () => {
+  it("elementor-tasks extra scope drops el3+ steps; guide renders el6+el7 only", async () => {
     const prev = process.env.GUIDEBOOK_SECTION_SCOPE;
     const prevExtra = process.env.ELEMENTOR_TASKS_EXTRA;
     process.env.GUIDEBOOK_SECTION_SCOPE = "elementor-tasks";
@@ -493,7 +496,7 @@ describe("section registry", () => {
       expect(book.markdown).toContain("## 11. Add and Remove Sections");
       expect(book.markdown).toContain("Screenshot missing");
       expect(book.markdown).not.toContain("![Figure");
-      expect(book.sections).toHaveLength(1);
+      expect(book.sections).toHaveLength(2);
       expect(book.markdown).not.toContain("## 14. Revision History and Undo");
       // Registry is load-time gated: fresh modules under EXTRA=1 resolve all.
       vi.resetModules();
@@ -511,7 +514,7 @@ describe("section registry", () => {
     }
   });
 
-  it("responsive evidence is dropped; guide renders el6 only", async () => {
+  it("responsive evidence is dropped; guide renders el6+el7 only", async () => {
     const prev = process.env.GUIDEBOOK_SECTION_SCOPE;
     process.env.GUIDEBOOK_SECTION_SCOPE = "elementor-responsive";
     try {
@@ -538,14 +541,14 @@ describe("section registry", () => {
       expect(book.markdown).toContain("## 11. Add and Remove Sections");
       expect(book.markdown).toContain("Screenshot missing");
       expect(book.markdown).not.toContain("![Figure");
-      expect(book.sections).toHaveLength(1);
+      expect(book.sections).toHaveLength(2);
     } finally {
       if (prev === undefined) delete process.env.GUIDEBOOK_SECTION_SCOPE;
       else process.env.GUIDEBOOK_SECTION_SCOPE = prev;
     }
   });
 
-  it("unclaimed custom steps are dropped; guide renders el6 only", async () => {
+  it("unclaimed custom steps are dropped; guide renders el6+el7 only", async () => {
     const prev = process.env.GUIDEBOOK_SECTION_SCOPE;
     delete process.env.GUIDEBOOK_SECTION_SCOPE;
     try {
@@ -604,7 +607,7 @@ describe("section registry", () => {
       expect(md).not.toContain("Figure 3.1 — WordPress Admin Bar");
       expect(md).toContain("Screenshot missing");
       expect(md).not.toContain("![Figure");
-      expect(book.sections).toHaveLength(1);
+      expect(book.sections).toHaveLength(2);
     } finally {
       if (prev === undefined) delete process.env.GUIDEBOOK_SECTION_SCOPE;
       else process.env.GUIDEBOOK_SECTION_SCOPE = prev;
