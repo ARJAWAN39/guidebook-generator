@@ -103,11 +103,11 @@ describe("section registry", () => {
     expect(sectionIdForPlanStep(buildDashboardStep(1))).toBe("section-2");
     expect(
       SECTION_REGISTRY.map((m) => m.id).sort(),
-    ).toEqual(["frontend-entry", "section-2", "section-3", "section-3-elementor-1", "section-3-elementor-2"]);
+    ).toEqual(["frontend-entry", "section-2", "section-3", "section-3-elementor-1", "section-3-elementor-2", "section-4-blog"]);
     expect(frontendEntrySection.buildSteps({ siteUrl: "https://s", adminUrl: "https://s/wp-admin/", adminMenus: [], detectedComponents: ["elementor"], postTypes: [] }, 1).steps).toHaveLength(3);
   });
 
-  it("welcome scope emits an empty capture plan; guide renders el9 only", async () => {
+  it("welcome scope emits an empty capture plan; guide renders blog only", async () => {
     const prev = process.env.GUIDEBOOK_SECTION_SCOPE;
     process.env.GUIDEBOOK_SECTION_SCOPE = "welcome";
     try {
@@ -122,7 +122,7 @@ describe("section registry", () => {
       const plan = generateDeterministicPlan("test", ctx);
       expect(plan.sections).toEqual([]);
       const book = await synthesizeGuidebook(plan, [], ctx);
-      expect(book.markdown).toContain("## 14. Revision History and Undo");
+      expect(book.markdown).toContain("## 15. Blog Posts");
       expect(book.markdown).toContain("Screenshot missing");
       expect(book.markdown).not.toContain("![Figure");
       expect(book.sections).toHaveLength(1);
@@ -132,7 +132,7 @@ describe("section registry", () => {
     }
   });
 
-  it("section2 scope plans login+dashboard only; guide renders el9 only", async () => {
+  it("section2 scope plans login+dashboard only; guide renders blog only", async () => {
     const prev = process.env.GUIDEBOOK_SECTION_SCOPE;
     process.env.GUIDEBOOK_SECTION_SCOPE = "section2";
     try {
@@ -147,7 +147,7 @@ describe("section registry", () => {
       const titles = plan.sections.flatMap((s) => s.steps).map((s) => s.title);
       expect(titles).toEqual(["WordPress Admin Login Portal", "Main WordPress Dashboard Overview"]);
       const book = await synthesizeGuidebook(plan, [], ctx);
-      expect(book.markdown).toContain("## 14. Revision History and Undo");
+      expect(book.markdown).toContain("## 15. Blog Posts");
       expect(book.markdown).toContain("Screenshot missing");
       expect(book.markdown).not.toContain("![Figure");
       expect(book.sections).toHaveLength(1);
@@ -157,7 +157,7 @@ describe("section registry", () => {
     }
   });
 
-  it("section3 scope drops non-el3 steps; guide renders el9 only", async () => {
+  it("section3 scope drops non-el3 steps; guide renders blog only", async () => {
     const prev = process.env.GUIDEBOOK_SECTION_SCOPE;
     process.env.GUIDEBOOK_SECTION_SCOPE = "section3";
     try {
@@ -178,7 +178,7 @@ describe("section registry", () => {
         "All Pages — Edit with Elementor Row Shortcut",
       ]);
       const book = await synthesizeGuidebook(plan, [], ctx);
-      expect(book.markdown).toContain("## 14. Revision History and Undo");
+      expect(book.markdown).toContain("## 15. Blog Posts");
       expect(book.markdown).toContain("Screenshot missing");
       expect(book.markdown).not.toContain("![Figure");
       expect(book.sections).toHaveLength(1);
@@ -197,7 +197,7 @@ describe("section registry", () => {
       }));
       const book2 = await synthesizeGuidebook(plan, withEvidence, ctx);
       // Evidence for dropped steps changes nothing: chapter 14 notes.
-      expect(book2.markdown).toContain("## 14. Revision History and Undo");
+      expect(book2.markdown).toContain("## 15. Blog Posts");
       expect(book2.markdown).toContain("Screenshot missing");
       expect(book2.markdown).not.toContain("![Figure");
     } finally {
@@ -206,7 +206,7 @@ describe("section registry", () => {
     }
   });
 
-  it("guide scope plans el9 steps and renders chapter 14", async () => {
+  it("guide scope plans blog steps and renders chapter 15", async () => {
     const prev = process.env.GUIDEBOOK_SECTION_SCOPE;
     process.env.GUIDEBOOK_SECTION_SCOPE = "guide";
     try {
@@ -220,7 +220,16 @@ describe("section registry", () => {
       };
       const plan = generateDeterministicPlan("test", ctx);
       const steps = plan.sections.flatMap((s) => s.steps);
-      expect(steps.map((s) => s.id)).toEqual(["el9-open-history", "el9-actions-tab", "el9-revisions-tab"]);
+      expect(steps.map((s) => s.id)).toEqual([
+        "blog-all-posts",
+        "blog-add-post",
+        "blog-post-settings",
+        "blog-categories",
+        "blog-tags",
+        "blog-featured-image",
+        "blog-scheduling",
+        "blog-excerpt",
+      ]);
       const withEvidence = steps.map((st, i) => ({
         step: st,
         success: true,
@@ -230,10 +239,15 @@ describe("section registry", () => {
         evidence: { buttons: ["B"], headings: ["H"], tableRows: [] as string[], tabs: [] as string[] },
       }));
       const book = await synthesizeGuidebook(plan, withEvidence, ctx);
-      expect(book.markdown).toContain("## 14. Revision History and Undo");
-      expect(book.markdown).toContain("Figure 14.1 — History Button");
-      expect(book.markdown).toContain("Figure 14.2 — Actions Tab");
-      expect(book.markdown).toContain("Figure 14.3 — Revisions Tab");
+      expect(book.markdown).toContain("## 15. Blog Posts");
+      expect(book.markdown).toContain("Figure 15.1 — All Posts");
+      expect(book.markdown).toContain("Figure 15.2 — Add Post");
+      expect(book.markdown).toContain("Figure 15.3 — Post Settings");
+      expect(book.markdown).toContain("Figure 15.4 — Categories");
+      expect(book.markdown).toContain("Figure 15.5 — Tags");
+      expect(book.markdown).toContain("Figure 15.6 — Featured Image");
+      expect(book.markdown).toContain("Figure 15.7 — Scheduling");
+      expect(book.markdown).toContain("Figure 15.8 — Post Excerpt");
       expect(book.markdown).not.toContain("## 13. Save, Update, and Publish");
       expect(book.markdown).not.toContain("Screenshot missing");
       expect(book.markdown).not.toContain("## Appendix");
@@ -275,7 +289,7 @@ describe("section registry", () => {
     expect(duplicateGroups).toEqual([]);
   });
 
-  it("elementor1 scope drops el1 steps; guide renders el9 only", async () => {
+  it("elementor1 scope drops el1 steps; guide renders blog only", async () => {
     const prev = process.env.GUIDEBOOK_SECTION_SCOPE;
     process.env.GUIDEBOOK_SECTION_SCOPE = "elementor1";
     try {
@@ -294,7 +308,7 @@ describe("section registry", () => {
       expect(steps[0].title).toBe("Top Bar — Add Element");
       const book = await synthesizeGuidebook(plan, [], ctx);
       // Guide shows only chapter 14; el1 evidence changes nothing.
-      expect(book.markdown).toContain("## 14. Revision History and Undo");
+      expect(book.markdown).toContain("## 15. Blog Posts");
       expect(book.markdown).toContain("Screenshot missing");
       expect(book.markdown).not.toContain("![Figure");
       expect(book.sections).toHaveLength(1);
@@ -304,7 +318,7 @@ describe("section registry", () => {
     }
   });
 
-  it("elementor-tasks scope plans navigator steps; guide renders el9 only", async () => {
+  it("elementor-tasks scope plans navigator steps; guide renders blog only", async () => {
     const prev = process.env.GUIDEBOOK_SECTION_SCOPE;
     process.env.GUIDEBOOK_SECTION_SCOPE = "elementor-tasks";
     try {
@@ -328,7 +342,7 @@ describe("section registry", () => {
         evidence: { buttons: ["B"], headings: ["H"], tableRows: [] as string[], tabs: [] as string[] },
       }));
       const book = await synthesizeGuidebook(plan, withEvidence, ctx);
-      expect(book.markdown).toContain("## 14. Revision History and Undo");
+      expect(book.markdown).toContain("## 15. Blog Posts");
       expect(book.markdown).toContain("Screenshot missing");
       expect(book.markdown).not.toContain("![Figure");
       expect(book.sections).toHaveLength(1);
@@ -338,7 +352,7 @@ describe("section registry", () => {
     }
   });
 
-  it("elementor-responsive scope plans the switcher step; guide renders el9 only", async () => {
+  it("elementor-responsive scope plans the switcher step; guide renders blog only", async () => {
     const prev = process.env.GUIDEBOOK_SECTION_SCOPE;
     process.env.GUIDEBOOK_SECTION_SCOPE = "elementor-responsive";
     try {
@@ -362,7 +376,7 @@ describe("section registry", () => {
         evidence: { buttons: ["B"], headings: ["H"], tableRows: [] as string[], tabs: [] as string[] },
       }));
       const book = await synthesizeGuidebook(plan, withEvidence, ctx);
-      expect(book.markdown).toContain("## 14. Revision History and Undo");
+      expect(book.markdown).toContain("## 15. Blog Posts");
       expect(book.markdown).toContain("Screenshot missing");
       expect(book.markdown).not.toContain("![Figure");
       expect(book.sections).toHaveLength(1);
@@ -407,7 +421,7 @@ describe("section registry", () => {
     }
   });
 
-  it("entry scope plans 3 entry steps; guide renders el9 only", async () => {
+  it("entry scope plans 3 entry steps; guide renders blog only", async () => {
     const prev = process.env.GUIDEBOOK_SECTION_SCOPE;
     process.env.GUIDEBOOK_SECTION_SCOPE = "entry";
     try {
@@ -432,7 +446,7 @@ describe("section registry", () => {
         evidence: { buttons: ["B"], headings: ["H"], tableRows: [] as string[], tabs: [] as string[] },
       }));
       const book = await synthesizeGuidebook(plan, withEvidence, ctx);
-      expect(book.markdown).toContain("## 14. Revision History and Undo");
+      expect(book.markdown).toContain("## 15. Blog Posts");
       expect(book.markdown).toContain("Screenshot missing");
       expect(book.markdown).not.toContain("![Figure");
       expect(book.sections).toHaveLength(1);
@@ -442,7 +456,7 @@ describe("section registry", () => {
     }
   });
 
-  it("elementor-tasks scope drops el2 steps; guide renders el9 only", async () => {
+  it("elementor-tasks scope drops el2 steps; guide renders blog only", async () => {
     const prev = process.env.GUIDEBOOK_SECTION_SCOPE;
     const prevExtra = process.env.ELEMENTOR_TASKS_EXTRA;
     process.env.GUIDEBOOK_SECTION_SCOPE = "elementor-tasks";
@@ -461,7 +475,7 @@ describe("section registry", () => {
       expect(steps[0].id).toBe("el2-open-structure");
       expect(steps[steps.length - 1].id).toBe("el2-close-structure");
       const book = await synthesizeGuidebook(plan, [], ctx);
-      expect(book.markdown).toContain("## 14. Revision History and Undo");
+      expect(book.markdown).toContain("## 15. Blog Posts");
       expect(book.markdown).toContain("Screenshot missing");
       expect(book.markdown).not.toContain("![Figure");
       expect(book.sections).toHaveLength(1);
@@ -473,7 +487,7 @@ describe("section registry", () => {
     }
   });
 
-  it("elementor-tasks extra scope drops el3+ steps; guide renders el9 only", async () => {
+  it("elementor-tasks extra scope drops el3+ steps; guide renders blog only", async () => {
     const prev = process.env.GUIDEBOOK_SECTION_SCOPE;
     const prevExtra = process.env.ELEMENTOR_TASKS_EXTRA;
     process.env.GUIDEBOOK_SECTION_SCOPE = "elementor-tasks";
@@ -492,7 +506,7 @@ describe("section registry", () => {
       expect(steps[0].id).toBe("el2-open-structure");
       expect(steps[steps.length - 1].id).toBe("el9-revisions-tab");
       const book = await synthesizeGuidebook(plan, [], ctx);
-      expect(book.markdown).toContain("## 14. Revision History and Undo");
+      expect(book.markdown).toContain("## 15. Blog Posts");
       expect(book.markdown).toContain("Screenshot missing");
       expect(book.markdown).not.toContain("![Figure");
       expect(book.sections).toHaveLength(1);
@@ -513,7 +527,7 @@ describe("section registry", () => {
     }
   });
 
-  it("responsive evidence is dropped; guide renders el9 only", async () => {
+  it("responsive evidence is dropped; guide renders blog only", async () => {
     const prev = process.env.GUIDEBOOK_SECTION_SCOPE;
     process.env.GUIDEBOOK_SECTION_SCOPE = "elementor-responsive";
     try {
@@ -537,7 +551,7 @@ describe("section registry", () => {
       // No appendix: unclaimed evidence is dropped silently.
       expect(book.markdown).not.toContain("## Appendix");
       expect(book.markdown).not.toContain("Figure 7.1 —");
-      expect(book.markdown).toContain("## 14. Revision History and Undo");
+      expect(book.markdown).toContain("## 15. Blog Posts");
       expect(book.markdown).toContain("Screenshot missing");
       expect(book.markdown).not.toContain("![Figure");
       expect(book.sections).toHaveLength(1);
@@ -547,7 +561,7 @@ describe("section registry", () => {
     }
   });
 
-  it("unclaimed custom steps are dropped; guide renders el9 only", async () => {
+  it("unclaimed custom steps are dropped; guide renders blog only", async () => {
     const prev = process.env.GUIDEBOOK_SECTION_SCOPE;
     delete process.env.GUIDEBOOK_SECTION_SCOPE;
     try {
@@ -601,7 +615,7 @@ describe("section registry", () => {
       );
       const md = book.markdown;
       // Nothing claimed by the welcome+el3 list: custom steps dropped.
-      expect(md).toContain("## 14. Revision History and Undo");
+      expect(md).toContain("## 15. Blog Posts");
       expect(md).not.toContain("Figure 1 — WordPress Administrator Login Gateway");
       expect(md).not.toContain("Figure 3.1 — WordPress Admin Bar");
       expect(md).toContain("Screenshot missing");

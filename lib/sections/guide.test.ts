@@ -24,7 +24,7 @@ function withGuideScope<T>(fn: () => T): T {
 
 describe("GUIDE_SECTIONS single source of truth", () => {
   it("lists the called section files in reading order", () => {
-    expect(GUIDE_SECTIONS.map((e) => e.id)).toEqual(["section-3-elementor-9"]);
+    expect(GUIDE_SECTIONS.map((e) => e.id)).toEqual(["section-4-blog"]);
   });
 
   it("plans exactly the steps its own takes claim (plan and guide cannot drift)", () => {
@@ -49,7 +49,7 @@ describe("GUIDE_SECTIONS single source of truth", () => {
     }
   });
 
-  it("renders el9 end to end with zero missing notes", async () => {
+  it("renders the blog chapter end to end with zero missing notes", async () => {
     const plan = withGuideScope(() => generateDeterministicPlan("test", CTX));
     const steps = plan.sections.flatMap((s) => s.steps);
     const executed = steps.map((st) => ({
@@ -62,10 +62,15 @@ describe("GUIDE_SECTIONS single source of truth", () => {
     }));
     const book = await synthesizeGuidebook(plan, executed, CTX);
     expect(book.sections).toHaveLength(1);
-    expect(book.markdown).toContain("## 14. Revision History and Undo");
-    expect(book.markdown).toContain("Figure 14.1 — History Button");
-    expect(book.markdown).toContain("Figure 14.2 — Actions Tab");
-    expect(book.markdown).toContain("Figure 14.3 — Revisions Tab");
+    expect(book.markdown).toContain("## 15. Blog Posts");
+    expect(book.markdown).toContain("Figure 15.1 — All Posts");
+    expect(book.markdown).toContain("Figure 15.2 — Add Post");
+    expect(book.markdown).toContain("Figure 15.3 — Post Settings");
+    expect(book.markdown).toContain("Figure 15.4 — Categories");
+    expect(book.markdown).toContain("Figure 15.5 — Tags");
+    expect(book.markdown).toContain("Figure 15.6 — Featured Image");
+    expect(book.markdown).toContain("Figure 15.7 — Scheduling");
+    expect(book.markdown).toContain("Figure 15.8 — Post Excerpt");
     expect(book.markdown).not.toContain("## 13. Save, Update, and Publish");
     expect(book.markdown).not.toContain("Screenshot missing");
     expect(book.markdown).not.toContain("## Appendix");

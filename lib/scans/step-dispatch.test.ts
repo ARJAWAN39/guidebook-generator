@@ -40,8 +40,11 @@ describe("step-dispatch", () => {
     expect(el1.isEl1Owned).toBe(true);
   });
 
-  it("routes el2–el11 steps to task owners with stripped keys", () => {
-    expect(TASK_OWNERS.length).toBe(10);
+  it("routes blog and el2–el11 steps to task owners with stripped keys", () => {
+    expect(TASK_OWNERS.length).toBe(11);
+    const blog = classifyStep(fakeStep({ id: "blog-categories", title: "Categories", urlPath: "edit.php" }));
+    expect(blog.task?.owner.prefix).toBe("blog-");
+    expect(blog.task?.key).toBe("categories");
     const el9 = classifyStep(fakeStep({ id: "el9-revisions-tab", title: "History" }));
     expect(el9.task?.owner.prefix).toBe("el9-");
     expect(el9.task?.key).toBe("revisions-tab");
