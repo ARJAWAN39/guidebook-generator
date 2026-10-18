@@ -712,6 +712,15 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
         }
         capSplit.interact = Date.now() - tInteract;
 
+        // Section-owned editor prep that must happen before screen analysis:
+        // the plan URL is the list screen, while the screenshot lives in the
+        // draft editor. Running it here makes pageState/analysis describe the
+        // same pixels the guide will show, instead of the list screen.
+        if (planStep.prepareBeforeAnalysis) {
+          const preTask = classifyStep(planStep).task;
+          if (preTask) await preTask.owner.prepare(targetPage, preTask.key);
+        }
+
         const tAnalyze = Date.now();
         let analysis: ScreenAnalysis;
         let pageState: PageInteractiveState;

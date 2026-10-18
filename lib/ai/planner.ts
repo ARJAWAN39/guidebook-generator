@@ -41,6 +41,12 @@ export interface PlanStep {
    * happens to notice.
    */
   preferPlanHighlights?: boolean;
+  /**
+   * Run the section owner's prepare hook before screen analysis. Needed when
+   * the plan URL is a list screen but the screenshot lives in an editor that
+   * the prepare hook opens, so analysis/pageState describe the same pixels.
+   */
+  prepareBeforeAnalysis?: boolean;
 }
 
 export interface AutomationPlan {

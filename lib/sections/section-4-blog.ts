@@ -76,6 +76,7 @@ function blogStep(
     figureCaption: `Figure ${stepNumber} — ${title}`,
     calloutNote,
     preferPlanHighlights: true,
+    prepareBeforeAnalysis: id !== "all-posts" && id !== "add-post",
   };
 }
 
@@ -318,6 +319,8 @@ async function blogCurrentPostId(page: Page): Promise<number> {
 async function ensureBlogDraft(page: Page): Promise<number | null> {
   const existing = draftByPage.get(page);
   if (existing) {
+    const current = await blogCurrentPostId(page);
+    if (current === existing && /\/wp-admin\/post\.php(?:[?#]|$)/.test(page.url())) return existing;
     const editUrl = new URL(`post.php?post=${existing}&action=edit`, adminBase(page)).toString();
     await page.goto(editUrl, { waitUntil: "domcontentloaded", timeout: 30000 }).catch(() => undefined);
     await blogWaitForEditor(page);
