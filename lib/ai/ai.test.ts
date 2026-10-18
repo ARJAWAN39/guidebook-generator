@@ -54,8 +54,9 @@ describe("AI Action Planner & Synthesizer", () => {
     expect(guidebook.markdown).toContain("CONFIDENTIAL");
     expect(guidebook.markdown).toContain("Table of Contents");
     expect(guidebook.markdown).toContain("Shinjiru Technology Sdn. Bhd.");
-    // El6-only guide: sections entry renders, no welcome section.
-    expect(guidebook.markdown).toContain("## 11. Add and Remove Sections");
+    // el7-only guide: chapter 12 renders, no other chapters.
+    expect(guidebook.markdown).toContain("## 12. Duplicate a Section");
+    expect(guidebook.markdown).not.toContain("## 11. Add and Remove Sections");
     expect(guidebook.markdown).not.toContain("### 3.1 Entry Method A");
     expect(guidebook.markdown).not.toContain("Figure 3.1 —");
     expect(guidebook.markdown).not.toContain("## 2. System Access");

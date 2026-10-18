@@ -1,7 +1,6 @@
 import type { PlanStep, SiteDiscoveryContext } from "../ai/planner";
 import type { ExecutedStep } from "../ai/synthesizer";
 import type { SectionModule } from "./types";
-import { el6Section } from "./section-3-elementor-6";
 import { el7Section } from "./section-3-elementor-7";
 
 /**
@@ -11,7 +10,6 @@ import { el7Section } from "./section-3-elementor-7";
  * (see SectionModule guide fields); this file only runs the engine.
  */
 export const GUIDE_SECTIONS: SectionModule[] = [
-  el6Section,
   el7Section,
 ];
 

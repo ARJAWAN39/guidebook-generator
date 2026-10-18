@@ -44,11 +44,11 @@ function el7Step(id: string, stepNumber: number, title: string, instruction: str
 export const buildEl7Steps = (startIndex: number): { steps: PlanStep[]; nextIndex: number } => {
   let i = startIndex;
   const steps = [
-    el7Step("select-section", i++, "Select the Section", "Click any section on the canvas [Page Section] to select the block you want to copy.",
+    el7Step("select-section", i++, "Section to Duplicate", "Click any section on the canvas [Page Section] to select the block you want to copy.",
       "click", ["#elementor-preview-iframe"], ["Page Section"], "Any content section works — pick the one you want to reuse."),
-    el7Step("duplicate-section", i++, "Duplicate It", "Right-click the section and choose Duplicate [Duplicate Action]. An identical twin appears directly below it.",
+    el7Step("duplicate-section", i++, "Duplicate Option", "Right-click the section and choose Duplicate [Duplicate Action]. An identical twin appears directly below it.",
       "click", ["#elementor-preview-iframe"], ["Duplicate Action"], "Fastest way to repeat a styled block."),
-    el7Step("verify-copy", i++, "Verify the Twin", "Confirm the duplicated section [Section Copy] sits directly under the original.",
+    el7Step("verify-copy", i++, "Duplicated Section", "Confirm the duplicated section [Section Copy] sits directly under the original.",
       "screenshot", ["#elementor-preview-iframe"], ["Section Copy"], "Edit the copy freely — the original is untouched."),
   ];
   return { steps, nextIndex: i };
@@ -609,9 +609,10 @@ export function renderDuplicateSection(args: El7RenderArgs): string {
   let md = `## 12. Duplicate a Section\n\n`;
   md += `Repeat a styled block in seconds — no rebuilding.\n\n`;
   const keys = ["select-section", "duplicate-section", "verify-copy"];
+  const fallbackLabels = ["Page Section", "Duplicate Action", "Section Copy"];
   for (let i = 0; i < keys.length; i++) {
     const step = byId.get(`el7-${keys[i]}`);
-    const label = step?.step.labels?.join(" + ") || keys[i];
+    const label = step?.step.labels?.join(" + ") || fallbackLabels[i];
     md += `### 12.${i + 1} ${label}\n`;
     md += `${step?.step.instruction || ""}\n\n`;
     md += renderScreenshot(step, step?.step.title || label, `12.${i + 1}`) || missingNote;
