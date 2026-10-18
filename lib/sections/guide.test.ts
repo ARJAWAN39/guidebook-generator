@@ -24,7 +24,7 @@ function withGuideScope<T>(fn: () => T): T {
 
 describe("GUIDE_SECTIONS single source of truth", () => {
   it("lists the called section files in reading order", () => {
-    expect(GUIDE_SECTIONS.map((e) => e.id)).toEqual(["section-4-blog"]);
+    expect(GUIDE_SECTIONS.map((e) => e.id)).toEqual(["section-5-media"]);
   });
 
   it("plans exactly the steps its own takes claim (plan and guide cannot drift)", () => {
@@ -49,7 +49,7 @@ describe("GUIDE_SECTIONS single source of truth", () => {
     }
   });
 
-  it("renders the blog chapter end to end with zero missing notes", async () => {
+  it("renders the media chapter end to end with zero missing notes", async () => {
     const plan = withGuideScope(() => generateDeterministicPlan("test", CTX));
     const steps = plan.sections.flatMap((s) => s.steps);
     const executed = steps.map((st) => ({
@@ -62,17 +62,16 @@ describe("GUIDE_SECTIONS single source of truth", () => {
     }));
     const book = await synthesizeGuidebook(plan, executed, CTX);
     expect(book.sections).toHaveLength(1);
-    expect(book.markdown).toContain("## 15. Blog Posts");
-    expect(book.markdown).toContain("Figure 15.1 — All Posts");
-    expect(book.markdown).toContain("Figure 15.2 — Add Post");
-    expect(book.markdown).toContain("Figure 15.3 — Post Settings");
-    expect(book.markdown).toContain("Figure 15.4 — Categories");
-    expect(book.markdown).toContain("Figure 15.5 — Tags");
-    expect(book.markdown).toContain("Figure 15.6 — Featured Image");
-    expect(book.markdown).toContain("Figure 15.7 — Scheduling");
-    expect(book.markdown).toContain("Figure 15.8 — Post Excerpt");
-    expect(book.markdown).toContain("**Before you publish.**");
-    expect(book.summary).toContain("Blog Posts");
+    expect(book.markdown).toContain("## 16. Media");
+    expect(book.markdown).toContain("Figure 16.1 — Media Library");
+    expect(book.markdown).toContain("Figure 16.2 — Add Media File");
+    expect(book.markdown).toContain("Figure 16.3 — Select Files");
+    expect(book.markdown).toContain("Figure 16.4 — Grid and List View");
+    expect(book.markdown).toContain("Figure 16.5 — Search Media");
+    expect(book.markdown).toContain("Figure 16.6 — Attachment Details");
+    expect(book.markdown).toContain("Figure 16.7 — Edit Image");
+    expect(book.markdown).toContain("**Before you upload.**");
+    expect(book.summary).toContain("Media");
     expect(book.summary).not.toContain("control room");
     expect(book.markdown).not.toContain("## 13. Save, Update, and Publish");
     expect(book.markdown).not.toContain("Screenshot missing");

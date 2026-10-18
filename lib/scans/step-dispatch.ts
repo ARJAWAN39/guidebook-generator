@@ -22,6 +22,13 @@ import {
   restoreBlogStep,
 } from "../sections/section-4-blog";
 import {
+  annotateMediaStep,
+  captureMediaScreenshot,
+  isMediaStep,
+  prepareMediaStep,
+  restoreMediaStep,
+} from "../sections/section-5-media";
+import {
   annotateEl3Step,
   captureEl3Screenshot,
   isEl3Step,
@@ -102,6 +109,7 @@ export interface SectionTaskOwner {
 
 export const TASK_OWNERS: SectionTaskOwner[] = [
   { prefix: "blog-", owns: isBlogStep, prepare: prepareBlogStep, annotate: annotateBlogStep, capture: captureBlogScreenshot, restore: restoreBlogStep },
+  { prefix: "media-", owns: isMediaStep, prepare: prepareMediaStep, annotate: annotateMediaStep, capture: captureMediaScreenshot, restore: restoreMediaStep },
   { prefix: "el2-", owns: isEl2Step, prepare: prepareEl2Step, annotate: annotateEl2Step, capture: captureEl2Screenshot, restore: restoreEl2Step },
   { prefix: "el3-", owns: isEl3Step, prepare: prepareEl3Step, annotate: annotateEl3Step, capture: captureEl3Screenshot, restore: restoreEl3Step },
   { prefix: "el4-", owns: isEl4Step, prepare: prepareEl4Step, annotate: annotateEl4Step, capture: captureEl4Screenshot, restore: restoreEl4Step },

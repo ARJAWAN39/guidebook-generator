@@ -39,7 +39,7 @@ function sectionRange(markdown: string, from: string, to: string): string {
   return markdown.slice(start, end);
 }
 
-describe("blog-only guide (one entry list)", () => {
+describe("media-only guide (one entry list)", () => {
   it("renders chapter notes with no matching evidence", () => {
     const plan = generateDeterministicPlan("Elementor guide", context);
     const planSteps = plan.sections.flatMap((s) => s.steps);
@@ -47,7 +47,7 @@ describe("blog-only guide (one entry list)", () => {
 
     const guidebook = synthesizeWithTemplate(plan, executed, context);
 
-    expect(guidebook.markdown).toContain("## 15. Blog Posts");
+    expect(guidebook.markdown).toContain("## 16. Media");
     expect(guidebook.markdown).not.toContain("## 13. Save, Update, and Publish");
     expect(guidebook.markdown).toContain("Screenshot missing");
     expect(guidebook.markdown).not.toContain("![Figure");
@@ -70,7 +70,7 @@ describe("blog-only guide (one entry list)", () => {
 
     const guidebook = synthesizeWithTemplate(plan, failed, context);
 
-    expect(guidebook.markdown).toContain("## 15. Blog Posts");
+    expect(guidebook.markdown).toContain("## 16. Media");
     expect(guidebook.markdown).toContain("Screenshot missing");
     expect(guidebook.markdown).not.toContain("screenshot_excluded");
   });
@@ -89,7 +89,7 @@ describe("blog-only guide (one entry list)", () => {
 
     const guidebook = synthesizeWithTemplate(plan, executed, context);
 
-    expect(guidebook.markdown).toContain("## 15. Blog Posts");
+    expect(guidebook.markdown).toContain("## 16. Media");
     expect(guidebook.markdown).toContain("Screenshot missing");
     expect(guidebook.markdown).not.toContain("![Figure");
     expect(guidebook.markdown).not.toContain(`step-1-full.png`);
@@ -128,12 +128,12 @@ describe("blog-only guide (one entry list)", () => {
     expect(guidebook.markdown).not.toContain("## Appendix");
     expect(guidebook.markdown).not.toContain("extra-0.png");
     expect(guidebook.markdown).not.toContain("Media Library Grid");
-    expect(guidebook.markdown).toContain("## 15. Blog Posts");
+    expect(guidebook.markdown).toContain("## 16. Media");
   });
 });
 
 describe("Unclaimed evidence stays out", () => {
-  it("el11 evidence with no takes renders blog notes", () => {
+  it("el11 evidence with no takes renders media notes", () => {
     const prev = process.env.GUIDEBOOK_SECTION_SCOPE;
     process.env.GUIDEBOOK_SECTION_SCOPE = "elementor-responsive";
     try {
@@ -159,7 +159,7 @@ describe("Unclaimed evidence stays out", () => {
       }));
       const guidebook = synthesizeWithTemplate(plan, executed, elCtx);
 
-      expect(guidebook.markdown).toContain("## 15. Blog Posts");
+      expect(guidebook.markdown).toContain("## 16. Media");
       expect(guidebook.markdown).toContain("Screenshot missing");
       expect(guidebook.markdown).not.toContain("### 7.1");
       expect(guidebook.markdown).not.toContain("![Figure");
