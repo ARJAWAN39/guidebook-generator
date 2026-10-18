@@ -72,6 +72,8 @@ describe("GUIDE_SECTIONS single source of truth", () => {
     expect(book.markdown).toContain("Figure 16.6 — Attachment Details");
     expect(book.markdown).toContain("Figure 16.7 — Edit Image");
     expect(book.markdown).toContain("**Before you upload.**");
+    expect(book.markdown).toContain("**After you upload or change a file.**");
+    expect(book.markdown).toContain("**Stay in your lane.**");
     expect(book.summary).toContain("Media");
     expect(book.summary).not.toContain("control room");
     expect(book.markdown).not.toContain("## 13. Save, Update, and Publish");

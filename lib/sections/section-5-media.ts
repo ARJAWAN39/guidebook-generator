@@ -642,7 +642,9 @@ export function renderMediaSection(args: MediaRenderArgs): string {
     md += renderScreenshot(step, step?.step.title || label, `16.${i + 1}`) || missingNote;
   }
   md += `\n**Before you upload.** Use a descriptive file name, keep the file within the host's upload limit, and fill in Alternative Text for every image. Use the Title, Caption, and Description fields only when they help readers. To place a file in a page, use the page editor's media button or copy its File URL from Attachment Details.\n\n`;
+  md += `**After you upload or change a file.** Open the page or post that uses it on the live site and check the result. If the old image still appears, clear your site's cache and refresh the page in a private window.\n\n`;
   md += `**Before you delete or edit.** Check where a file is used first. Never click **Delete permanently** unless you are certain the file is unused: that removes it from the library and can leave a broken image on a live page. Editing an image changes it everywhere; make a copy first if the original must stay unchanged.\n`;
+  md += `**Stay in your lane.** Browsing the library is safe, but do not open Plugins, Themes, Users, or Settings to fix an upload problem. Those areas can take the site offline and are covered in their own chapters; ask the developer instead.\n`;
   return md;
 }
 
