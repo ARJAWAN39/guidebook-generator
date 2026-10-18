@@ -499,7 +499,10 @@ function synthesizeBeginnerGuidebook(
     md += entry.renderGuide(renderCtx, taken[entry.id] ?? {}, find);
   }
 
-  const summary = `Client operations guidebook for ${domain}: welcome, control room, entry, editor, panel, navigator, responsive.`;
+  const renderedChapters = GUIDE_SECTIONS.filter((entry) => entry.renderGuide)
+    .map((entry) => entry.title)
+    .join(", ");
+  const summary = `Client operations guidebook for ${domain}${renderedChapters ? `: ${renderedChapters}` : ""}.`;
 
   return {
     title: `Website Operations Handbook for ${domain}`,

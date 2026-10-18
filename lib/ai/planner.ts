@@ -18,7 +18,7 @@ import { buildEl8Steps } from "../sections/section-3-elementor-8";
 import { buildEl9Steps } from "../sections/section-3-elementor-9";
 import { buildEl10Steps } from "../sections/section-3-elementor-10";
 import { buildEl11Steps } from "../sections/section-3-elementor-11";
-import { planGuideSteps } from "../sections/guide";
+import { GUIDE_SECTIONS, planGuideSteps } from "../sections/guide";
 export { pinDashboardHighlights };
 
 export interface PlanStep {
@@ -1081,10 +1081,13 @@ export function generateDeterministicPlan(
         if (/^el\d+-/.test(st.id) && editorUrl) st.urlPath = editorUrl;
       }
     });
+    const renderedChapters = GUIDE_SECTIONS.filter((entry) => entry.renderGuide)
+      .map((entry) => entry.title)
+      .join(", ");
     return {
       prompt,
       guideTitle: `${context.siteTitle || "WordPress"} Website User Guide`,
-      summary: "Combined guide: welcome, control room, entry, editor, panel, navigator, responsive.",
+      summary: renderedChapters ? `Combined guide: ${renderedChapters}.` : "Combined guide.",
       targetAudience: "Client content managers",
       sections: [
         {
