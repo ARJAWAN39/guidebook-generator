@@ -1,0 +1,10 @@
+node_modules
+.next
+.cache
+.git
+.gitignore
+*.tsbuildinfo
+next-env.d.ts
+guidebook_*.md
+playwright/.auth
+storage
