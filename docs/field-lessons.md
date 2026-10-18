@@ -300,3 +300,48 @@ restart to pick up code; web bakes code into its image, so it needs a rebuild.
   stored `qualityReport` becomes null. The worker's fresh scan remains the
   source of the visual-review counts; use resynthesis only for renderer/text
   fixes (this pass used it for the cover summary and figure wiring).
+
+## Media chapter (2026-10-18)
+
+- Media is read-only: the scan navigates `upload.php` and `media-new.php`,
+  opens one existing image's Attachment details modal for the Edit Image
+  figure, and stops. It never clicks Select Files, uploads, crops/edits,
+  saves, or deletes. Final scan `f65d77e8` captured 7/7 figures in 187 s,
+  0 skipped, 0 failed links, 1440x1000 each; the restore log confirms the
+  modal was closed with "no file changed".
+- Target discovery on gx (WordPress 7.1.3, Astra), from a read-only inventory:
+  - The page-title button is `a.page-title-action` "Add Media File", not
+    "Add New"; the uploader file picker is `#plupload-browse-button`.
+  - The List/Grid switch is one `.view-switch` group: box the group to keep
+    the one-box/one-arrow rule.
+  - Search is `#media-search-input`; the first image tile is
+    `.attachments .attachment` with an uploads-src image, and its modal
+    exposes `button.edit-attachment` for images only.
+  - Mask the author link (`.attachment-info .uploaded-by a`), not the whole
+    row, and mask `#wp-admin-bar-my-account`. Hide the Image Optimizer CTA
+    (`.notice.e-notice--cta`) and both Elementor AI buttons
+    ("Generate with Elementor AI", `#e-image-ai-attachment-details`).
+- The Library entry target is `#menu-media > a` (top-level Media), not the
+  Library submenu row. Hiding the CTA moves the grid up to the submenu's
+  height, where a right-side pointer overlapped the first media tile; the
+  top-level row keeps the pointer in the blank header band.
+- Vertical compact arrows first shipped with a zero-length shaft: with
+  `ah = 20`, the line ended at `ah - 18` (= 2), the same as its start, so only
+  the head rendered. End the shaft at `ah - 10` and put the head base there.
+  The local pre-scan screenshot check caught this before the real scan.
+- The first staging scan `032f92cc` captured all 7 labelled screens but stored
+  only 2 guide figures. `run-scan.ts` was passing the deduplicated
+  `representativeSteps` to `synthesizeGuidebook`; `dedupeExecutedSteps` maps
+  every `upload.php` step to the constant workflow key `media.library`, so the
+  five media-library steps collapsed into one. Guide synthesis now receives
+  the full `executedSteps` (dedupe stays for understanding/quality) and
+  `capturedWorkflows` counts every successful step. `guide.test.ts` pins the
+  trap: five `upload.php` steps dedupe to two representatives, yet the chapter
+  must still render seven figures. Final scan `f65d77e8` rendered 7/7.
+- The chapter closes with "Before you upload", "After you upload or change a
+  file" (live check plus cache clear), "Before you delete or edit" (Delete
+  permanently removes the file everywhere), and "Stay in your lane" (plugins,
+  themes, users, settings are not upload fixes). The quality reviewer still
+  flags a chapter-only scan for missing WordPress basics and calls the
+  per-step figures duplicates; that is the standing chapter-by-chapter
+  format, not a renderer regression.
