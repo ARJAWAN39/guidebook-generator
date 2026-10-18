@@ -248,6 +248,7 @@ describe("section registry", () => {
       expect(book.markdown).toContain("Figure 15.6 — Featured Image");
       expect(book.markdown).toContain("Figure 15.7 — Scheduling");
       expect(book.markdown).toContain("Figure 15.8 — Post Excerpt");
+      expect(book.markdown).toContain("**Before you publish.**");
       expect(book.markdown).not.toContain("## 13. Save, Update, and Publish");
       expect(book.markdown).not.toContain("Screenshot missing");
       expect(book.markdown).not.toContain("## Appendix");

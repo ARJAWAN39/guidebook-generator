@@ -785,6 +785,7 @@ export function renderBlogSection(args: BlogRenderArgs): string {
     md += `${step?.step.instruction || ""}\n\n`;
     md += renderScreenshot(step, step?.step.title || label, `15.${i + 1}`) || missingNote;
   }
+  md += `\n**Before you publish.** Preview the post first and check the title, text, featured image, category, tags, and excerpt. Click **Save draft** if you need to stop and finish later. When everything is ready, click **Publish**, then open the live post and check it as a visitor. If a change does not appear on the live site, purge the cache in **LiteSpeed Cache → Purge All** (or your caching plugin) and reload the page.\n`;
   return md;
 }
 
