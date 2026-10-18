@@ -1,7 +1,7 @@
 import type { PlanStep, SiteDiscoveryContext } from "../ai/planner";
 import type { ExecutedStep } from "../ai/synthesizer";
 import type { SectionModule } from "./types";
-import { el8Section } from "./section-3-elementor-8";
+import { el9Section } from "./section-3-elementor-9";
 
 /**
  * Single source of truth for the guide: to show a section file, list its
@@ -10,7 +10,7 @@ import { el8Section } from "./section-3-elementor-8";
  * (see SectionModule guide fields); this file only runs the engine.
  */
 export const GUIDE_SECTIONS: SectionModule[] = [
-  el8Section,
+  el9Section,
 ];
 
 export type { GuideTakeSpec, GuideRenderContext, GuideScreenshotRenderer } from "./types";

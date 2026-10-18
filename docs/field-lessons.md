@@ -181,3 +181,27 @@ restart to pick up code; web bakes code into its image, so it needs a rebuild.
   is text, because browser chrome is not an Elementor element.
 - Boxes at the viewport edge are clamped to the screenshot bounds; the
   Save Options chevron sits flush at x=1400 of 1440.
+
+## Elementor History panel (2026-10-18)
+
+- History is an exclusive LEFT-panel mode, not a right drawer. The top-bar
+  control is `header button[aria-label="History"]` (34x34 at x=301) and
+  highlights while open. The panel title becomes "History"; its tabs are
+  `button.elementor-panel-navigation-tab` Actions/Revisions at y=96.
+- The History button does NOT toggle the panel closed on a second click, and
+  Escape does not close it. The reliable exit is the top-bar
+  `header button[aria-label="Add Element"]`, which switches the left panel
+  back to Elements without inserting anything. Use that in restore and
+  verify the title leaves "History".
+- History opens on Actions. A fresh editing session shows "No History Yet";
+  this is the honest pane for the Actions figure. Never make an edit just to
+  populate it.
+- Revisions already has saved versions. Selecting a row only previews it;
+  Apply/Discard changes the page, so this chapter clicks neither. The
+  Revisions figure is captured with Actions still active, boxing the tab
+  pre-click.
+- After opening History the pointer rests on its button and a native
+  "History" tooltip bakes into the shot. Park the mouse in empty top-bar
+  space (x=1050, y=24) and wait before capture. The Actions arrow is kept
+  short and left of center so it clears the empty-state text/illustration;
+  the History/Revisions arrows sit to the right of their targets.
