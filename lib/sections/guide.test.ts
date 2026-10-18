@@ -24,7 +24,7 @@ function withGuideScope<T>(fn: () => T): T {
 
 describe("GUIDE_SECTIONS single source of truth", () => {
   it("lists the called section files in reading order", () => {
-    expect(GUIDE_SECTIONS.map((e) => e.id)).toEqual(["section-3-elementor-7"]);
+    expect(GUIDE_SECTIONS.map((e) => e.id)).toEqual(["section-3-elementor-8"]);
   });
 
   it("plans exactly the steps its own takes claim (plan and guide cannot drift)", () => {
@@ -49,7 +49,7 @@ describe("GUIDE_SECTIONS single source of truth", () => {
     }
   });
 
-  it("renders el7 end to end with zero missing notes", async () => {
+  it("renders el8 end to end with zero missing notes", async () => {
     const plan = withGuideScope(() => generateDeterministicPlan("test", CTX));
     const steps = plan.sections.flatMap((s) => s.steps);
     const executed = steps.map((st) => ({
@@ -62,11 +62,11 @@ describe("GUIDE_SECTIONS single source of truth", () => {
     }));
     const book = await synthesizeGuidebook(plan, executed, CTX);
     expect(book.sections).toHaveLength(1);
-    expect(book.markdown).toContain("## 12. Duplicate a Section");
-    expect(book.markdown).toContain("Figure 12.1 — Section to Duplicate");
-    expect(book.markdown).toContain("Figure 12.2 — Duplicate Option");
-    expect(book.markdown).toContain("Figure 12.3 — Duplicated Section");
-    expect(book.markdown).not.toContain("## 11. Add and Remove Sections");
+    expect(book.markdown).toContain("## 13. Save, Update, and Publish");
+    expect(book.markdown).toContain("Figure 13.1 — Publish / Update Button");
+    expect(book.markdown).toContain("Figure 13.2 — Save Options Arrow");
+    expect(book.markdown).toContain("Figure 13.3 — Save Draft Option");
+    expect(book.markdown).not.toContain("## 12. Duplicate a Section");
     expect(book.markdown).not.toContain("Screenshot missing");
     expect(book.markdown).not.toContain("## Appendix");
   });

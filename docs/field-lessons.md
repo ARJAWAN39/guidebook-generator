@@ -163,3 +163,21 @@ restart to pick up code; web bakes code into its image, so it needs a rebuild.
   flow never depends on a selection.
 - Skip saved empty containers (`e-empty`) and blocks under ~160px tall when
   picking "the section to duplicate"; they read as placeholders, not content.
+
+## Elementor save menu (2026-10-18)
+
+- Elementor v4 uses an MUI top bar. The main save button's text is
+  `Publish` or `Update` — never describe it by color: this site's primary
+  button renders pink, not green.
+- `button[aria-label="Save Options"]` is the 40x48 chevron directly right of
+  the main button. It opens a `[role="menu"]` with `Save Draft`,
+  `Save as Template`, `View Page`, and `View as Markdown`.
+- The popover animates and React remounts its rows after the transition, so
+  a `data-el8-target` set immediately after opening is lost. Wait for the
+  row rect to stay the same for two polls, then tag; annotate also falls
+  back to the visible `Save Draft` menuitem if the tag vanished.
+- Escape closes the menu. The chapter never clicks Save Draft; the figure is
+  a pre-click box and restore closes the menu. The reload-to-discard advice
+  is text, because browser chrome is not an Elementor element.
+- Boxes at the viewport edge are clamped to the screenshot bounds; the
+  Save Options chevron sits flush at x=1400 of 1440.
