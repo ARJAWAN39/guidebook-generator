@@ -5,6 +5,7 @@ import {
   buildVisitSiteStep,
 } from "../sections/frontend-entry";
 import { buildDashboardStep, pinDashboardHighlights, section2 } from "../sections/section-2";
+import { section1 } from "../sections/section-1";
 import { section3 } from "../sections/section-3-entry";
 import { elementorTasksExtra } from "../sections/types";
 import { buildEl1Steps } from "../sections/section-3-elementor-1";
@@ -887,7 +888,7 @@ export function generateDeterministicPlan(
   });
 
   if (guidebookSectionScope() === "entry") {
-    // section-3-entry.ts only: visit-site, live button, pages row.
+    // section-3-entry.ts only: pages directory, pages row, live button.
     const s3 = section3.buildSteps(context, 1);
     const steps = s3.steps;
     steps.forEach((st, i) => {
@@ -897,12 +898,12 @@ export function generateDeterministicPlan(
     return {
       prompt,
       guideTitle: `${context.siteTitle || "WordPress"} Website User Guide`,
-      summary: "Entry methods only: visit site, live button, pages row.",
+      summary: "Pages and entry methods only: directory, pages row, live button.",
       targetAudience: "Client content managers",
       sections: [
         {
-          title: "3. Elementor Visual Builder Entry",
-          description: "Ways to enter the Elementor editor.",
+          title: "3. Pages & Content",
+          description: "Finding pages and opening them in Elementor.",
           steps,
         },
       ],
@@ -1031,13 +1032,16 @@ export function generateDeterministicPlan(
 
   if (guidebookSectionScope() === "section2" || guidebookSectionScope() === "section3") {
     // Section-by-section mode: the scoped plan is composed directly from the
-    // section modules (section-2, then section-3), renumbered so figures stay
-    // continuous. No legacy plan content leaks in.
+    // section modules (section-1, then section-2, then section-3), renumbered
+    // so figures stay continuous. No legacy plan content leaks in.
     const scope = guidebookSectionScope();
     let idx = 1;
+    const s1 = section1.buildSteps(context, idx);
+    idx = s1.nextIndex;
+    const steps: PlanStep[] = [...s1.steps];
     const s2 = section2.buildSteps(context, idx);
     idx = s2.nextIndex;
-    const steps: PlanStep[] = [...s2.steps];
+    steps.push(...s2.steps);
     if (scope === "section3") {
       const s3 = section3.buildSteps(context, idx);
       idx = s3.nextIndex;
@@ -1059,13 +1063,13 @@ export function generateDeterministicPlan(
       prompt,
       guideTitle: `${context.siteTitle || "WordPress"} Website User Guide`,
       summary: scope === "section3"
-        ? "Sections 1–3.2 only: welcome, login, control room, entry method A, and the live-site Elementor button."
-        : "Sections 1 + 2 only: welcome, login, and control room.",
+        ? "Sections 1–3 only: access, WordPress dashboard, and pages content routes."
+        : "Sections 1–2 only: access and the WordPress dashboard.",
       targetAudience: "Client content managers",
       sections: [
         {
-          title: "2. System Access & WordPress Control Room",
-          description: "Secure login procedures and dashboard access.",
+          title: "1–3. Getting Started & Content Basics",
+          description: "Access, dashboard navigation, and page entry routes.",
           steps,
         },
       ],

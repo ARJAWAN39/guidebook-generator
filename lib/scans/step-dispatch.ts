@@ -1,6 +1,12 @@
 import type { Locator, Page } from "playwright";
 import type { PlanStep } from "../ai/planner";
-import { isDashboardStep } from "../sections/section-2";
+import {
+  annotateLoginStep,
+  captureLoginScreenshot,
+  isLoginStep,
+  prepareLoginStep,
+  restoreLoginStep,
+} from "../sections/section-1";
 import {
   isArrivalElementor,
   isEntryMethodA,
@@ -108,6 +114,7 @@ export interface SectionTaskOwner {
 }
 
 export const TASK_OWNERS: SectionTaskOwner[] = [
+  { prefix: "login-", owns: isLoginStep, prepare: prepareLoginStep, annotate: annotateLoginStep, capture: captureLoginScreenshot, restore: restoreLoginStep },
   { prefix: "blog-", owns: isBlogStep, prepare: prepareBlogStep, annotate: annotateBlogStep, capture: captureBlogScreenshot, restore: restoreBlogStep },
   { prefix: "media-", owns: isMediaStep, prepare: prepareMediaStep, annotate: annotateMediaStep, capture: captureMediaScreenshot, restore: restoreMediaStep },
   { prefix: "el2-", owns: isEl2Step, prepare: prepareEl2Step, annotate: annotateEl2Step, capture: captureEl2Screenshot, restore: restoreEl2Step },
@@ -129,7 +136,6 @@ export function taskOwnerFor(step: PlanStep): { owner: SectionTaskOwner; key: st
 }
 
 export interface StepClassification {
-  isDashboardOwned: boolean;
   isEntryMethodAOwned: boolean;
   isArrivalElementorOwned: boolean;
   isEntryMethodBOwned: boolean;
@@ -138,20 +144,18 @@ export interface StepClassification {
 }
 
 /**
- * Which annotator owns a plan step. Same precedence everywhere: dashboard,
- * entry-A, arrival, entry-B, el1, then section task owners. Both runners use
- * this — never reimplement the chain.
+ * Which annotator owns a plan step. Same precedence everywhere: entry-A,
+ * arrival, entry-B, el1, then section task owners. Both runners use this —
+ * never reimplement the chain.
  */
 export function classifyStep(step: PlanStep): StepClassification {
-  const isDashboardOwned = isDashboardStep(step);
-  const isEntryMethodAOwned = !isDashboardOwned && isEntryMethodA(step);
-  const isArrivalElementorOwned = !isDashboardOwned && !isEntryMethodAOwned && isArrivalElementor(step);
+  const isEntryMethodAOwned = isEntryMethodA(step);
+  const isArrivalElementorOwned = !isEntryMethodAOwned && isArrivalElementor(step);
   const isEntryMethodBOwned =
-    !isDashboardOwned && !isEntryMethodAOwned && !isArrivalElementorOwned && isEntryMethodB(step);
+    !isEntryMethodAOwned && !isArrivalElementorOwned && isEntryMethodB(step);
   const isEl1Owned =
-    !isDashboardOwned && !isEntryMethodAOwned && !isArrivalElementorOwned && !isEntryMethodBOwned && isEl1Step(step);
+    !isEntryMethodAOwned && !isArrivalElementorOwned && !isEntryMethodBOwned && isEl1Step(step);
   return {
-    isDashboardOwned,
     isEntryMethodAOwned,
     isArrivalElementorOwned,
     isEntryMethodBOwned,

@@ -26,10 +26,6 @@ import { classifyStep } from "./step-dispatch";
 import { analyzeScreen } from "./extract";
 import type { ScreenAnalysis } from "./extract";
 import {
-  annotateDashboardControls,
-  captureDashboardScreenshot,
-} from "../sections/section-2";
-import {
   allowHeroVideo,
   annotateArrivalElementor,
   annotateEntryMethodA,
@@ -286,11 +282,9 @@ export async function runRecaptureStep(scanId: string, stepId: string): Promise<
 
     let annotationResult: { count: number; labels: string[] };
     try {
-      annotationResult = c.isDashboardOwned
-        ? await annotateDashboardControls(page)
-        : c.isEntryMethodAOwned
-          ? await annotateEntryMethodA(page)
-          : c.isArrivalElementorOwned
+      annotationResult = c.isEntryMethodAOwned
+        ? await annotateEntryMethodA(page)
+        : c.isArrivalElementorOwned
             ? await annotateArrivalElementor(page)
             : c.isEntryMethodBOwned
               ? await annotateEntryMethodB(page)
@@ -328,6 +322,7 @@ export async function runRecaptureStep(scanId: string, stepId: string): Promise<
       [
         'input[type="password"]',
         'input[type="email"]',
+        "#wp-admin-bar-my-account",
         ".column-email",
         ".customer_details",
         ".billing_address",
@@ -366,9 +361,7 @@ export async function runRecaptureStep(scanId: string, stepId: string): Promise<
         .catch(() => null);
 
     let viewport: Buffer | null = null;
-    if (c.isDashboardOwned) {
-      viewport = await captureWithDrain(() => captureDashboardScreenshot(page, [piiMask]));
-    } else if (c.isEntryMethodAOwned) {
+    if (c.isEntryMethodAOwned) {
       viewport = await captureWithDrain(() => captureEntryMethodAScreenshot(page, [piiMask]));
     } else if (c.isArrivalElementorOwned) {
       viewport = await captureWithDrain(() => captureArrivalElementorScreenshot(page, [piiMask]));

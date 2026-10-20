@@ -17,12 +17,18 @@ function fakeStep(partial: Partial<PlanStep> & { id: string }): PlanStep {
 }
 
 describe("step-dispatch", () => {
-  it("routes dashboard, entry and el1 steps to their owners", () => {
-    const dash = classifyStep(
-      fakeStep({ id: "d", title: "Main WordPress Dashboard Overview", urlPath: "index.php" }),
+  it("routes login, entry and el1 steps to their owners", () => {
+    const login = classifyStep(
+      fakeStep({ id: "section-login-portal", title: "WordPress Login Portal", urlPath: "wp-login.php" }),
     );
-    expect(dash.isDashboardOwned).toBe(true);
+    expect(login.task?.owner.prefix).toBe("login-");
+    expect(login.task?.key).toBe("section-login-portal");
+
+    const dash = classifyStep(
+      fakeStep({ id: "section-dashboard-overview", title: "WordPress Dashboard — Left Navigation Sidebar", urlPath: "index.php" }),
+    );
     expect(dash.task).toBeNull();
+    expect(dash.isEntryMethodAOwned).toBe(false);
 
     const arrival = classifyStep(
       fakeStep({
@@ -41,7 +47,7 @@ describe("step-dispatch", () => {
   });
 
   it("routes blog, media, and el2–el11 steps to task owners with stripped keys", () => {
-    expect(TASK_OWNERS.length).toBe(12);
+    expect(TASK_OWNERS.length).toBe(13);
     const blog = classifyStep(fakeStep({ id: "blog-categories", title: "Categories", urlPath: "edit.php" }));
     expect(blog.task?.owner.prefix).toBe("blog-");
     expect(blog.task?.key).toBe("categories");
@@ -58,8 +64,8 @@ describe("step-dispatch", () => {
 
   it("falls through to generic for unknown steps", () => {
     const c = classifyStep(fakeStep({ id: "misc-1", title: "Something custom" }));
-    expect(c.isDashboardOwned).toBe(false);
-    expect(c.isEl1Owned).toBe(false);
     expect(c.task).toBeNull();
+    expect(c.isEl1Owned).toBe(false);
+    expect(c.isArrivalElementorOwned).toBe(false);
   });
 });

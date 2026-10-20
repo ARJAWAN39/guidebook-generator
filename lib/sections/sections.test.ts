@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import type { Page } from "playwright";
 import { readFileSync } from "node:fs";
-import { section2, buildDashboardStep } from "./section-2";
+import { section2, buildDashboardStep, buildDashboardToolbarStep } from "./section-2";
 import { prepareEl2Step, restoreEl2Step } from "./section-3-elementor-2";
 import { restoreEl10Step } from "./section-3-elementor-10";
 import {
@@ -38,6 +38,7 @@ function executed(step: PlanStep): ExecutedStep {
 describe("section registry", () => {
   it("dashboard owns only the dashboard identity, never posts/pages steps", () => {
     expect(section2.ownsPlanStep(buildDashboardStep(11))).toBe(true);
+    expect(section2.ownsPlanStep(buildDashboardToolbarStep(12))).toBe(true);
     // A Posts step that merely mentions the dashboard in its instruction
     expect(
       section2.ownsPlanStep(
@@ -57,6 +58,17 @@ describe("section registry", () => {
           urlPath: "index.php",
           targetSelector: "#wp-admin-bar-site-name",
           labels: ["Site Name", "Visit Site Shortcut"],
+        }),
+      ),
+    ).toBe(false);
+    // Login belongs to section 1, not the dashboard chapter.
+    expect(
+      section2.ownsPlanStep(
+        planStep({
+          title: "WordPress Login Portal",
+          urlPath: "wp-login.php",
+          targetSelector: "#loginform",
+          labels: ["Login Form"],
         }),
       ),
     ).toBe(false);
@@ -103,7 +115,7 @@ describe("section registry", () => {
     expect(sectionIdForPlanStep(buildDashboardStep(1))).toBe("section-2");
     expect(
       SECTION_REGISTRY.map((m) => m.id).sort(),
-    ).toEqual(["frontend-entry", "section-2", "section-3", "section-3-elementor-1", "section-3-elementor-2", "section-4-blog", "section-5-media"]);
+    ).toEqual(["frontend-entry", "section-2", "section-3", "section-3-elementor-1", "section-3-elementor-2", "section-4-blog", "section-5-media", "welcome"]);
     expect(frontendEntrySection.buildSteps({ siteUrl: "https://s", adminUrl: "https://s/wp-admin/", adminMenus: [], detectedComponents: ["elementor"], postTypes: [] }, 1).steps).toHaveLength(3);
   });
 
@@ -145,7 +157,11 @@ describe("section registry", () => {
       };
       const plan = generateDeterministicPlan("test", ctx);
       const titles = plan.sections.flatMap((s) => s.steps).map((s) => s.title);
-      expect(titles).toEqual(["WordPress Admin Login Portal", "Main WordPress Dashboard Overview"]);
+      expect(titles).toEqual([
+        "WordPress Login Portal",
+        "WordPress Dashboard — Left Navigation Sidebar",
+        "WordPress Dashboard — Top Admin Toolbar",
+      ]);
       const book = await synthesizeGuidebook(plan, [], ctx);
       expect(book.markdown).toContain("## 16. Media");
       expect(book.markdown).toContain("Screenshot missing");
@@ -171,10 +187,10 @@ describe("section registry", () => {
       const plan = generateDeterministicPlan("test", ctx);
       const titles = plan.sections.flatMap((s) => s.steps).map((s) => s.title);
       expect(titles.slice(0, 5)).toEqual([
-        "WordPress Admin Login Portal",
-        "Main WordPress Dashboard Overview",
-        "WordPress Admin Bar — Site Name & Visit Site Shortcut",
-        "Live Public Website — Edit with Elementor Button",
+        "WordPress Login Portal",
+        "WordPress Dashboard — Left Navigation Sidebar",
+        "WordPress Dashboard — Top Admin Toolbar",
+        "All Pages Directory — Add New Page",
         "All Pages — Edit with Elementor Row Shortcut",
       ]);
       const book = await synthesizeGuidebook(plan, [], ctx);
@@ -422,7 +438,7 @@ describe("section registry", () => {
     }
   });
 
-  it("entry scope plans 3 entry steps; guide renders media only", async () => {
+  it("entry scope plans 3 Pages steps; guide renders media only", async () => {
     const prev = process.env.GUIDEBOOK_SECTION_SCOPE;
     process.env.GUIDEBOOK_SECTION_SCOPE = "entry";
     try {
@@ -437,7 +453,7 @@ describe("section registry", () => {
       const plan = generateDeterministicPlan("test", ctx);
       const steps = plan.sections.flatMap((s) => s.steps);
       expect(steps).toHaveLength(3);
-      expect(steps[0].id).toBe("section-frontend-visit-site");
+      expect(steps[0].id).toBe("section-pages-directory");
       const withEvidence = steps.map((st, i) => ({
         step: st,
         success: true,

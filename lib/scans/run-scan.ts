@@ -35,10 +35,6 @@ import {
 import { DEFAULT_SCAN_LIMITS, EMPTY_PROGRESS, type CoverageReport, type ScanProgress } from "./types";
 import { SECTION_REGISTRY, sectionIdForPlanStep } from "../sections/registry";
 import {
-  annotateDashboardControls,
-  captureDashboardScreenshot,
-} from "../sections/section-2";
-import {
   annotateEl1Step,
   captureEl1Screenshot,
   prepareEl1Step,
@@ -907,7 +903,6 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
         // shared with single-step recapture — never reimplement here.
         const tAnnotate = Date.now();
         const {
-          isDashboardOwned,
           isEntryMethodAOwned,
           isArrivalElementorOwned,
           isEntryMethodBOwned,
@@ -927,11 +922,9 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
         const stepTag = `step ${stepNum} (${planStep.title})`;
         let annotationResult: { count: number; labels: string[] };
         try {
-          annotationResult = isDashboardOwned
-            ? await annotateDashboardControls(targetPage)
-            : isEntryMethodAOwned
-              ? await annotateEntryMethodA(targetPage)
-              : isArrivalElementorOwned
+          annotationResult = isEntryMethodAOwned
+            ? await annotateEntryMethodA(targetPage)
+            : isArrivalElementorOwned
                 ? await annotateArrivalElementor(targetPage)
                 : isEntryMethodBOwned
                   ? await annotateEntryMethodB(targetPage)
@@ -1049,6 +1042,7 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
         const piiMask = targetPage.locator([
           'input[type="password"]',
           'input[type="email"]',
+          "#wp-admin-bar-my-account",
           ".column-email",
           ".customer_details",
           ".billing_address",
@@ -1090,9 +1084,7 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
         const tShot = Date.now();
         await checkControl();
         let viewport: Buffer | null = null;
-        if (isDashboardOwned) {
-          viewport = await captureDashboardScreenshot(targetPage, [piiMask]);
-        } else if (isEntryMethodAOwned) {
+        if (isEntryMethodAOwned) {
           viewport = await captureEntryMethodAScreenshot(targetPage, [piiMask]);
         } else if (isArrivalElementorOwned) {
           viewport = await captureArrivalElementorScreenshot(targetPage, [piiMask]);

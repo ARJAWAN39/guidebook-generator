@@ -3,8 +3,8 @@ import type { PlanStep, SiteDiscoveryContext } from "../ai/planner";
 import type { ExecutedStep } from "../ai/synthesizer";
 import type { SectionModule } from "./types";
 import { publicSiteOrigin } from "./types";
-import { buildVisitSiteStep } from "./frontend-entry";
 import { waitForIconFonts, waitForPublicPageStable } from "./page-ready";
+import { cleanAdminPageForScreenshot } from "../scans/visual-annotator";
 
 /**
  * Scan browser guards abort `resourceType === "media"` at context level, so
@@ -30,6 +30,35 @@ export const ARRIVAL_ELEMENTOR_TITLE = "Live Public Website — Edit with Elemen
 export const ARRIVAL_ELEMENTOR_LABELS = ["Edit with Elementor"];
 export const ENTRY_METHOD_B_TITLE = "All Pages — Edit with Elementor Row Shortcut";
 export const ENTRY_METHOD_B_LABELS = ["Edit with Elementor"];
+export const PAGES_DIRECTORY_TITLE = "All Pages Directory — Add New Page";
+
+/** 3.1 figure identity: the Pages directory and its Add New Page button. */
+export function isPagesDirectoryStep(step: PlanStep): boolean {
+  if (step.id === "section-pages-directory") return true;
+  const h = `${step.id} ${step.urlPath} ${step.title} ${step.targetSelector || ""} ${(step.labels || []).join(" ")}`;
+  if (/elementor|wp-login|login|dashboard|visit site|live public website/i.test(h)) return false;
+  return /all pages directory|pages directory.*add new|add new page/i.test(h);
+}
+
+export function buildPagesDirectoryStep(stepIndex: number): PlanStep {
+  return {
+    id: "section-pages-directory",
+    stepNumber: stepIndex,
+    sectionTitle: "3. Pages & Content",
+    title: PAGES_DIRECTORY_TITLE,
+    instruction:
+      "In the left sidebar, open Pages → All Pages [Pages Directory]. Review the list of pages, then click Add New Page [Add New Page] when you need to create a page.",
+    urlPath: "edit.php?post_type=page",
+    action: "navigate",
+    targetSelector: "a.page-title-action",
+    highlightSelectors: ["a.page-title-action"],
+    labels: ["Add New Page"],
+    figureCaption: `Figure ${stepIndex} — All Pages Directory with Add New Page`,
+    calloutNote:
+      "The list shows every page and its status. Use Add New Page to start a new one; use a row's Edit with Elementor link to change an existing one.",
+    preferPlanHighlights: true,
+  };
+}
 
 /** 3.2 figure identity: the Pages-row Elementor link, nothing else. */
 export function isEntryMethodB(step: PlanStep): boolean {
@@ -42,7 +71,7 @@ export function buildEntryMethodBStep(stepIndex: number): PlanStep {
   return {
     id: "section-entry-method-b",
     stepNumber: stepIndex,
-    sectionTitle: "3. Elementor Visual Builder",
+    sectionTitle: "3. Pages & Content",
     title: ENTRY_METHOD_B_TITLE,
     instruction:
       "In Pages → All Pages [Pages Directory], hover any page row [Page Row] and click its Edit with Elementor link [Edit with Elementor] to open that page in the visual editor.",
@@ -89,13 +118,14 @@ export function isPagesRowStep(step: PlanStep): boolean {
   return /all pages|pages directory/i.test(step.title) && /edit\.php\?post_type=page/.test(step.urlPath);
 }
 
-export function buildArrivalElementorStep(stepIndex: number, siteUrl: string): PlanStep {  return {
+export function buildArrivalElementorStep(stepIndex: number, siteUrl: string): PlanStep {
+  return {
     id: "section-arrival-elementor",
     stepNumber: stepIndex,
-    sectionTitle: "3. Elementor Visual Builder",
+    sectionTitle: "3. Pages & Content",
     title: ARRIVAL_ELEMENTOR_TITLE,
     instruction:
-      "On your live public website [Live Homepage], click the Edit with Elementor button [Edit with Elementor] in the top black toolbar to open this exact page in the visual editor.",
+      "On your live public website [Live Homepage], click the Edit with Elementor button [Edit with Elementor] in the top admin toolbar to open this exact page in the visual editor.",
     urlPath: publicSiteOrigin(siteUrl),
     action: "hover",
     targetSelector: "[id^=\"wp-admin-bar-elementor_edit\"]",
@@ -478,6 +508,7 @@ export async function waitForPagesListStable(page: Page): Promise<void> {
  * badge. No searching, so the badge can never drift.
  */
 export async function annotateEntryMethodB(page: Page): Promise<EntryMethodBAnnotationResult> {
+  await cleanAdminPageForScreenshot(page, "#the-list");
   await waitForPagesListStable(page);
   // Boxes are position:fixed snapshots: if the table shifts after drawing
   // (late fonts/images), the box lands on empty space — the exact Figure 3.3
@@ -644,28 +675,22 @@ export async function captureEntryMethodBScreenshot(page: Page, mask?: Locator[]
 
 export const section3: SectionModule = {
   id: "section-3",
-  title: "Elementor Visual Builder Entry",
-  guideTitle: "3. Elementor Entry Methods",
+  title: "Pages & Content",
+  guideTitle: "3. Pages & Content",
   tocLine: [
-    `- [3.1 Entry Method A: From the Live Website](#3-elementor-entry)`,
-    `- [3.2 Live Edit Button](#3-live-button)`,
-    `- [3.3 Entry Method B: From WordPress Backend](#3-entry-method-b)`,
+    `- [3. Pages & Content](#3-pages--content)`,
+    `- [3.1 The Pages Directory](#31-the-pages-directory)`,
+    `- [3.2 Edit an Existing Page in Elementor](#32-edit-an-existing-page-in-elementor)`,
+    `- [3.3 Edit from the Live Site](#33-edit-from-the-live-site)`,
   ].join("\n"),
   takes: [
-    { key: "frontend", slot: "entry-method-a", match: (s) => isEntryMethodA(s.step) },
-    { key: "live", slot: "live-button", match: (s) => isLiveButtonStep(s.step) },
-    { key: "backend", slot: "entry-method-b", match: (s) => isPagesRowStep(s.step) },
+    { key: "pages", slot: "pages-directory", match: (s) => isPagesDirectoryStep(s.step) },
+    { key: "backend", slot: "edit-row", match: (s) => isEntryMethodB(s.step) },
+    { key: "live", slot: "live-button", match: (s) => isArrivalElementor(s.step) },
   ],
-  renderGuide: (ctx, taken, find) => {
-    let md = renderEntryMethodA({
-      domain: ctx.domain,
-      stepEntryMethodA: taken.frontend[0],
-      renderScreenshot: ctx.renderScreenshot,
-      missingNote: ctx.missingNote,
-    });
-    const found = find((s) => isArrivalElementor(s.step)) || taken.live[0];
-    md += renderArrivalElementor({
-      stepArrivalElementor: found,
+  renderGuide: (ctx, taken) => {
+    let md = renderPagesDirectory({
+      stepPages: taken.pages[0],
       renderScreenshot: ctx.renderScreenshot,
       missingNote: ctx.missingNote,
     });
@@ -674,20 +699,27 @@ export const section3: SectionModule = {
       renderScreenshot: ctx.renderScreenshot,
       missingNote: ctx.missingNote,
     });
+    md += renderArrivalElementor({
+      stepArrivalElementor: taken.live[0],
+      renderScreenshot: ctx.renderScreenshot,
+      missingNote: ctx.missingNote,
+    });
     return md;
   },
   buildSteps(ctx: SiteDiscoveryContext, startIndex: number) {
-    const visit = buildVisitSiteStep(startIndex, "3. Elementor Visual Builder");
-    const arrival = buildArrivalElementorStep(startIndex + 1, ctx.siteUrl);
-    const backend = buildEntryMethodBStep(startIndex + 2);
-    return { steps: [visit, arrival, backend], nextIndex: startIndex + 3 };
+    const pages = buildPagesDirectoryStep(startIndex);
+    const backend = buildEntryMethodBStep(startIndex + 1);
+    const live = buildArrivalElementorStep(startIndex + 2, ctx.siteUrl);
+    return { steps: [pages, backend, live], nextIndex: startIndex + 3 };
   },
   ownsPlanStep(step: PlanStep): boolean {
-    return isEntryMethodA(step) || isArrivalElementor(step) || isEntryMethodB(step);
+    return isPagesDirectoryStep(step) || isEntryMethodB(step) || isArrivalElementor(step);
   },
   findExecutedStep(steps: ExecutedStep[], usedIds: Set<string>): ExecutedStep | undefined {
     return steps.find(
-      (s) => !usedIds.has(s.step.id) && (isEntryMethodA(s.step) || isArrivalElementor(s.step) || isEntryMethodB(s.step)),
+      (s) =>
+        !usedIds.has(s.step.id) &&
+        (isPagesDirectoryStep(s.step) || isEntryMethodB(s.step) || isArrivalElementor(s.step)),
     );
   },
 };
@@ -706,54 +738,29 @@ export function findArrivalElementorExecutedStep(
   return steps.find((s) => !usedIds.has(s.step.id) && isArrivalElementor(s.step));
 }
 
-export interface EntryMethodARenderArgs {
-  domain: string;
-  stepEntryMethodA?: ExecutedStep;
+export interface PagesDirectoryRenderArgs {
+  stepPages?: ExecutedStep;
   renderScreenshot: (step?: ExecutedStep, captionTitle?: string, figureLabel?: string) => string;
   missingNote: string;
 }
 
-/**
- * Renders 3.1 only: how to enter Elementor editing via Visit Site, then the
- * live-site toolbar's Edit with Elementor shortcut. Called after section-2
- * so the guide flows continuously.
- */
-export function renderEntryMethodA(args: EntryMethodARenderArgs): string {
-  const { domain, stepEntryMethodA, renderScreenshot, missingNote } = args;
-  let md = `## 3. Elementor Visual Builder: What It Is & Two Entry Methods\n\n`;
-  md += `**Elementor** is the visual page builder installed on ${domain}. Instead of writing HTML code, you click directly on any part of your page — text, images, buttons — and edit them visually in real time. No coding knowledge is needed.\n\n`;
-  md += `There are two ways to open a page in Elementor:\n\n`;
-  md += `### 3.1 Entry Method A: From the Live Website — "Edit with Elementor"\n`;
-  md += `The easiest way to update an existing page is to first view your public website as a regular visitor:\n\n`;
-  md += `1. Look at the black administrative toolbar across the top of your screen.\n`;
-  md += `2. Hover your mouse cursor over your website name in the top-left corner.\n`;
-  md += `3. In the dropdown menu that appears, click **Visit Site**.\n`;
-  md += `4. Your browser will switch from the admin dashboard to your live public website.\n\n`;
-  md += `Once you are viewing the live page while logged in as admin, the black toolbar stays visible across the top — click **Edit with Elementor** there to jump straight into editing that page.\n\n`;
-  md += renderScreenshot(stepEntryMethodA, "WordPress Admin Bar — Site Name & Visit Site Shortcut", "3.1") || missingNote;
-  return md;
-}
-
-export interface ArrivalElementorRenderArgs {
-  stepArrivalElementor?: ExecutedStep;
-  renderScreenshot: (step?: ExecutedStep, captionTitle?: string, figureLabel?: string) => string;
-  missingNote: string;
-}
-
-/**
- * Renders 3.2: the live site the client visited, with the Edit with
- * Elementor button highlighted — the click that enters Elementor editing.
- */
-export function renderArrivalElementor(args: ArrivalElementorRenderArgs): string {
-  const { stepArrivalElementor, renderScreenshot, missingNote } = args;
-  // No numbered heading here: this figure belongs to 3.1, so the backend
-  // method below sanitizes to a clean 3.2.
-  let md = `The screenshot below shows the live homepage with the logged-in toolbar — the red box marks the exact button to click:\n\n`;
-  md += `After clicking **Visit Site**, your browser opens the live public homepage — exactly what your visitors see. Because you are logged in, the black admin toolbar stays visible across the top.\n\n`;
-  md += `1. Confirm the page shown is the one you want to edit.\n`;
-  md += `2. In the top black toolbar, click the **Edit with Elementor** button [Edit with Elementor].\n`;
-  md += `3. Elementor opens this exact page in the visual drag-and-drop editor.\n\n`;
-  md += renderScreenshot(stepArrivalElementor, "Live Public Website with Edit with Elementor Shortcut", "3.2") || missingNote;
+/** Renders 3.1: the Pages list and the Add New Page button. */
+export function renderPagesDirectory(args: PagesDirectoryRenderArgs): string {
+  const { stepPages, renderScreenshot, missingNote } = args;
+  let md = `## 3. Pages & Content\n\n`;
+  md += `**Pages** are the permanent parts of the website: Home, About, Services, Contact, and similar screens. Elementor is the tool that changes how those pages look. This chapter shows where the pages live, how to add a new one, and how to open an existing page in the editor.\n\n`;
+  md += `### 3.1 The Pages Directory\n`;
+  md += `1. In the left sidebar, click **Pages → All Pages**.\n`;
+  md += `2. The list shows every page, its status (Published or Draft), author, and date.\n`;
+  md += `3. Use the search box above the list to find a page by name, and use the status links to show only Published or Draft pages.\n`;
+  md += `4. To create a page, click **Add New Page** [Add New Page]. A blank page editor opens. This chapter stops at the editor; Chapter 13 covers saving, updating, and publishing.\n\n`;
+  md += `The screenshot outlines the Add New Page button. The list behind it is the same directory you will use to find an existing page:\n\n`;
+  md +=
+    renderScreenshot(
+      stepPages,
+      "All Pages Directory with Add New Page",
+      "3.1",
+    ) || missingNote;
   return md;
 }
 
@@ -763,19 +770,48 @@ export interface EntryMethodBRenderArgs {
   missingNote: string;
 }
 
-/**
- * Renders 3.2: Entry Method B — hover any page in Pages → All Pages and click
- * its Edit with Elementor row link.
- */
+/** Renders 3.2: open an existing page from its Pages-row Elementor link. */
 export function renderEntryMethodB(args: EntryMethodBRenderArgs): string {
   const { stepEntryMethodB, renderScreenshot, missingNote } = args;
-  let md = `### 3.2 Entry Method B: From WordPress Backend — Pages → All Pages\n`;
-  md += `If you prefer working from inside the admin dashboard:\n\n`;
-  md += `1. In the dark left sidebar, click **Pages → All Pages**.\n`;
-  md += `2. Hover your mouse over any page row to reveal its quick links.\n`;
+  let md = `### 3.2 Edit an Existing Page in Elementor\n`;
+  md += `Use this route when you already know which page you want to change:\n\n`;
+  md += `1. Open **Pages → All Pages**.\n`;
+  md += `2. Hover your mouse over the page row you want to edit. Its quick links appear below the page name.\n`;
   md += `3. Click the **Edit with Elementor** link [Edit with Elementor] in that row.\n`;
-  md += `4. Elementor opens that exact page in the visual drag-and-drop editor.\n\n`;
-  md += renderScreenshot(stepEntryMethodB, "Pages Directory with Edit with Elementor Row Link", "3.3") || missingNote;
+  md += `4. Elementor opens that exact page. Chapter 4 explains the editor screen before you change anything.\n\n`;
+  md += `The screenshot outlines the Edit with Elementor link inside the page row:\n\n`;
+  md +=
+    renderScreenshot(
+      stepEntryMethodB,
+      "Pages Directory with Edit with Elementor Row Link",
+      "3.2",
+    ) || missingNote;
+  return md;
+}
+
+export interface ArrivalElementorRenderArgs {
+  stepArrivalElementor?: ExecutedStep;
+  renderScreenshot: (step?: ExecutedStep, captionTitle?: string, figureLabel?: string) => string;
+  missingNote: string;
+}
+
+/** Renders 3.3: open the editor from the live public site. */
+export function renderArrivalElementor(args: ArrivalElementorRenderArgs): string {
+  const { stepArrivalElementor, renderScreenshot, missingNote } = args;
+  let md = `### 3.3 Edit from the Live Site\n`;
+  md += `This route is useful when you are already looking at the public website and spot something to change:\n\n`;
+  md += `1. In the top admin toolbar, hover over your website name [Site Name], then click **Visit Site**.\n`;
+  md += `2. The live public page opens, with the top admin toolbar still visible because you are logged in.\n`;
+  md += `3. In that toolbar, click **Edit with Elementor** [Edit with Elementor].\n`;
+  md += `4. Elementor opens the same page in the visual editor.\n\n`;
+  md += `The screenshot outlines the Edit with Elementor button on the live site:\n\n`;
+  md +=
+    renderScreenshot(
+      stepArrivalElementor,
+      "Live Public Website with Edit with Elementor Shortcut",
+      "3.3",
+    ) || missingNote;
+  md += `You now know how to find a page and open it. The next chapter tours the editor so you can recognize the panel, canvas, and preview controls before making a change.\n\n`;
   return md;
 }
 

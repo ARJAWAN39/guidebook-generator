@@ -198,9 +198,9 @@ describe("Dashboard pin across plan sources", () => {
     // Visit-Site hover untouched.
     expect(out[0].highlightSelectors).toContain("#wp-admin-bar-site-name");
     expect(out[0].preferPlanHighlights).toBeUndefined();
-    // Dashboard forced to curated targets: no Save Draft.
-    expect(out[1].highlightSelectors).toEqual(["#adminmenu", "#wpadminbar"]);
-    expect(out[1].labels).toEqual(["Navigation Sidebar", "Top Admin Toolbar"]);
+    // Dashboard forced to the curated sidebar target: no Save Draft.
+    expect(out[1].highlightSelectors).toEqual(["#adminmenu"]);
+    expect(out[1].labels).toEqual(["Navigation Sidebar"]);
     expect(out[1].preferPlanHighlights).toBe(true);
   });
 });

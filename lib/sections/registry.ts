@@ -1,3 +1,4 @@
+import { section1 } from "./section-1";
 import { section2 } from "./section-2";
 import { section3 } from "./section-3-entry";
 import { blogSection } from "./section-4-blog";
@@ -20,6 +21,7 @@ import type { PlanStep } from "../ai/planner";
 
 /** Ordered section registry. Execution, progress and retry all follow this order. */
 const BASE_SECTIONS: SectionModule[] = [
+  section1,
   section2,
   section3,
   frontendEntrySection,
