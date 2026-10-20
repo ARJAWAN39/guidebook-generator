@@ -359,8 +359,9 @@ restart to pick up code; web bakes code into its image, so it needs a rebuild.
   figure (`#loginform`); Chapter 2 owns two dashboard figures
   (`#adminmenu`, then `#wpadminbar`); Chapter 3 owns Add Page
   (`a.page-title-action`), the row link (`#the-list a[href*="action=elementor"]`),
-  and the live-site button. Final scan `ed357262-c653-44cc-bd7c-bcfcbf753077`
+  and the live-site button. Accepted scan `502f0ebc-66e6-44d6-985f-f6d688327eaa`
   captured 6/6, quality 98, zero partial reasons, zero visible emails.
+  It superseded `ed357262` after the login list order was corrected.
 - PII: the Pages list exposes the admin email in the Author column. Masking
   `.column-email` was not enough. Add `.column-author a` in both `run-scan.ts`
   and `recapture.ts`. The first restructure scan (`055417be`) showed the email
@@ -395,6 +396,7 @@ restart to pick up code; web bakes code into its image, so it needs a rebuild.
   reviewer that same-page split-target figures are intentional and that
   cross-chapter references are normal in a chapter-scoped draft. Scan
   `79198f57` reported both false blockers; `ed357262` passed with score 98 and
-  no blockers or warnings.
+  no blockers or warnings. The accepted `502f0ebc` scan re-ran after the
+  Chapter 1 login-step order fix and still passed at 98.
 - Staging was restored to `[mediaSection]` after the Chapter 1–3 scan, and
   the three superseded scans plus their screenshot prefixes were deleted.
