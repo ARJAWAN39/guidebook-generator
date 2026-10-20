@@ -51,15 +51,16 @@ function render(steps: PlanStep[], hasElementsKit: boolean): string {
 }
 
 describe("Chapter 17 Menus", () => {
-  it("builds eight core steps in reading order, all single-target", () => {
+  it("builds nine core steps in reading order, all single-target", () => {
     const built = buildMenusSteps(1, false);
-    expect(built.steps).toHaveLength(8);
-    expect(built.nextIndex).toBe(9);
+    expect(built.steps).toHaveLength(9);
+    expect(built.nextIndex).toBe(10);
     expect(built.steps.map((step) => step.id)).toEqual([
       "menus-open",
       "menus-structure",
       "menus-locations-tab",
       "menus-locations",
+      "menus-offcanvas",
       "menus-item-edit",
       "menus-item-settings",
       "menus-add",
@@ -84,6 +85,7 @@ describe("Chapter 17 Menus", () => {
       "structure",
       "locations-tab",
       "locations",
+      "offcanvas",
       "item-edit",
       "item-settings",
       "add",
@@ -92,10 +94,10 @@ describe("Chapter 17 Menus", () => {
     expect(menusHasElementsKit(CTX)).toBe(false);
     expect(menusHasElementsKit(ELEMENTS_KIT_CTX)).toBe(true);
     const withMega = buildMenusSteps(1, true);
-    expect(withMega.steps).toHaveLength(9);
+    expect(withMega.steps).toHaveLength(10);
     expect(withMega.steps[withMega.steps.length - 1].id).toBe("menus-mega");
-    expect(menusSection.buildSteps(ELEMENTS_KIT_CTX, 1).steps).toHaveLength(9);
-    expect(menusSection.buildSteps(CTX, 1).steps).toHaveLength(8);
+    expect(menusSection.buildSteps(ELEMENTS_KIT_CTX, 1).steps).toHaveLength(10);
+    expect(menusSection.buildSteps(CTX, 1).steps).toHaveLength(9);
   });
 
   it("owns only its own menus- steps, never a legacy nav-menus plan", () => {
@@ -121,11 +123,12 @@ describe("Chapter 17 Menus", () => {
     const md = render(steps, false);
     expect(md).toContain("## 17. Menus");
     expect(md).toContain("### 17.1 Open Appearance → Menus");
-    for (let i = 1; i <= 8; i++) {
+    for (let i = 1; i <= 9; i++) {
       expect(md).toContain(`Figure 17.${i} —`);
     }
-    expect(md).not.toContain("Figure 17.9");
+    expect(md).not.toContain("Figure 17.10");
     expect(md).not.toContain("ElementsKit Mega Menu");
+    expect(md).toContain("### 17.5 Check the Off-Canvas Menu");
     expect(md).toContain("**The menu red list.**");
     expect(md).toContain("Do not touch");
     expect(md).toContain("WordPress basics");
@@ -138,8 +141,8 @@ describe("Chapter 17 Menus", () => {
   it("renders the capability-gated ElementsKit figure in the last slot", () => {
     const steps = buildMenusSteps(1, true).steps;
     const md = render(steps, true);
-    expect(md).toContain("### 17.9 ElementsKit Mega Menu");
-    expect(md).toContain("Figure 17.9 — ElementsKit Mega Menu");
+    expect(md).toContain("### 17.10 ElementsKit Mega Menu");
+    expect(md).toContain("Figure 17.10 — ElementsKit Mega Menu");
     expect(md).toContain("Mega Menu Toggle");
   });
 

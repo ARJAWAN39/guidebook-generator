@@ -33,6 +33,7 @@ const MENUS_STEPS = [
   "structure",
   "locations-tab",
   "locations",
+  "offcanvas",
   "item-edit",
   "item-settings",
   "add",
@@ -98,7 +99,19 @@ const MENUS_STEP_META: MenusStepMeta[] = [
     selector: "#menu-locations-table",
     label: "Menu Locations",
     callout:
-      "The Off-Canvas Menu is the mobile menu on this theme. After any menu change, open the site on a phone or narrow window and check that menu.",
+      "Each row is a place in the theme. The Assigned Menu column shows which menu currently fills that place; changing it affects every page at once.",
+    urlPath: "nav-menus.php?action=locations",
+  },
+  {
+    key: "offcanvas",
+    title: "Off-Canvas Menu",
+    heading: "Check the Off-Canvas Menu",
+    instruction:
+      "The Off-Canvas Menu is the menu visitors open on a phone or narrow window. Check that the intended menu is assigned to it; do not change the assignment unless you have been asked to.",
+    selector: "#locations-mobile_menu",
+    label: "Off-Canvas Menu",
+    callout:
+      "This is the mobile menu on this theme. After a menu change, open the site on a phone and confirm the same links appear in the Off-Canvas Menu.",
     urlPath: "nav-menus.php?action=locations",
   },
   {
@@ -363,6 +376,26 @@ async function tagFirstRowPart(page: Page, selector: string, key: string): Promi
   }, { sel: selector, tag: key }).catch(() => false);
 }
 
+async function tagOffCanvasRow(page: Page): Promise<boolean> {
+  return page.evaluate(() => {
+    const table = document.querySelector("#menu-locations-table");
+    if (!table) return false;
+    const rows = table.querySelectorAll("tbody tr");
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i] as HTMLElement;
+      const select = row.querySelector("select") as HTMLSelectElement | null;
+      if (!select) continue;
+      const text = (row.innerText || "").replace(/\s+/g, " ").trim();
+      if (!/off-canvas|mobile/i.test(text) && !/mobile|off.?canvas/i.test(select.id)) continue;
+      const r = row.getBoundingClientRect();
+      if (r.width < 4 || r.height < 4) continue;
+      row.setAttribute("data-menus-target", "offcanvas");
+      return true;
+    }
+    return false;
+  }).catch(() => false);
+}
+
 async function ensureFirstItemCollapsed(page: Page): Promise<void> {
   const active = page.locator("#menu-to-edit > li.menu-item-edit-active").first();
   if (!(await active.count().catch(() => 0))) return;
@@ -452,6 +485,13 @@ export async function prepareMenusStep(page: Page, stepKey: string): Promise<voi
     if (!(await goLocations(page))) return;
     const tagged = await tagMenusTarget(page, "#menu-locations-table", stepKey);
     if (!tagged) process.stdout.write(`[section-6-menus:prepare:${stepKey}] Menu locations table not found\n`);
+    return;
+  }
+
+  if (stepKey === "offcanvas") {
+    if (!(await goLocations(page))) return;
+    const tagged = await tagOffCanvasRow(page);
+    if (!tagged) process.stdout.write(`[section-6-menus:prepare:${stepKey}] Off-Canvas or mobile menu row not found\n`);
     return;
   }
 
@@ -546,6 +586,7 @@ export async function annotateMenusStep(page: Page, stepKey: string): Promise<Me
     structure: "Menu Structure",
     "locations-tab": "Manage Locations",
     locations: "Menu Locations",
+    offcanvas: "Off-Canvas Menu",
     "item-edit": "Edit Menu Item",
     "item-settings": "Menu Item Settings",
     add: "Add to Menu",
@@ -557,6 +598,7 @@ export async function annotateMenusStep(page: Page, stepKey: string): Promise<Me
     structure: "below",
     "locations-tab": "right",
     locations: "right",
+    offcanvas: "right",
     "item-edit": "right",
     "item-settings": "right",
     add: "right",
@@ -722,6 +764,9 @@ export function renderMenusSection(args: MenusRenderArgs): string {
   let md = `## 17. Menus\n\n`;
   md += `WordPress basics: a menu is a list of links, not a copy of your pages. The header, mobile menu, account menu, and footer can each use the same menu or a different one. Editing a menu changes navigation; it does not edit the page or post the link points to.\n\n`;
   md += `> The figures stop before any change. No menu item is added, moved, removed, or saved. Opening an item and viewing Manage Locations are read-only previews.\n\n`;
+  md += `**What a menu is.** A menu is an ordered list of links. A page or post is the destination. Changing a menu label does not rename the page; removing a menu item does not delete the page. The same page can appear in more than one menu, and one menu can feed several locations.\n\n`;
+  md += `**The two tabs.** **Edit Menus** controls the links and their order. **Manage Locations** controls which menu is assigned to each place in the theme. They save separately: **Save Menu** on Edit Menus, **Save Changes** on Manage Locations.\n\n`;
+  md += `**Before you change anything.** Decide which menu and which location you are changing. Write down the current label and order if the change is important. Menus have no revision history like pages, so one small, checked change is safer than a batch of guesses. If the screen shows a **Select a menu to edit** dropdown, choose the menu first and click **Select**; the figures use the menu that is already open.\n\n`;
 
   for (let i = 0; i < keys.length; i++) {
     const meta = MENUS_STEP_META.find((item) => item.key === keys[i]);
@@ -733,8 +778,30 @@ export function renderMenusSection(args: MenusRenderArgs): string {
   }
 
   md += `**Before you save.** Review the menu structure, the item labels, and the locations one more time. **Save Menu** commits every change on the screen at once. If you only wanted to look, use **Cancel** inside the item settings or leave the screen without pressing Save Menu.\n\n`;
+  md += `**A safe change, start to finish.**\n\n`;
+  md += `1. Open **Appearance → Menus** and confirm the menu name and current structure.\n`;
+  md += `2. Inspect the item you need. Use the arrow, not a drag, when you only want to read its settings.\n`;
+  md += `3. Make one change: a label, a URL, an added page, or a new order. Do not mix several unrelated changes.\n`;
+  md += `4. Click **Save Menu** once and wait for the confirmation notice.\n`;
+  md += `5. If the menu should appear in a different place, open **Manage Locations**, change that assignment, and click **Save Changes**.\n`;
+  md += `6. Open the live site in a private window. Check the header, the Off-Canvas or mobile menu, the account menu, and the footer.\n`;
+  md += `7. Write down what changed and when, so the next editor knows why the menu looks different.\n\n`;
   md += `**The menu red list.** Do not touch **Delete Menu**, **Remove**, or **Save Menu** until you are sure of the change. **Delete Menu** deletes the whole menu and removes it from every location. **Remove** takes one item out of this menu; it does not delete the page. **Save Menu** cannot be undone with a simple back button, so make one small change at a time and check the live site.\n\n`;
-  md += `**Menus are not page content.** Change page text, images, and Media Library files in Pages or Media, not here. Change a menu label only when the wording on the live menu must change, and change a URL only when the destination is wrong.\n\n`;
+  md += `**Do's and don'ts.**\n\n`;
+  md += `- Do reuse an existing page or post for a menu link.\n`;
+  md += `- Do keep labels short enough for a phone screen.\n`;
+  md += `- Do save one change at a time and check the live site after each save.\n`;
+  md += `- Do check the Off-Canvas menu on a real phone or a narrow browser window.\n`;
+  md += `- Don't create a duplicate page just to get a menu link.\n`;
+  md += `- Don't use **Delete Menu** to remove one link; open the item and use **Remove** instead.\n`;
+  md += `- Don't bury a page by removing it from the menu and assume the page is gone.\n`;
+  md += `- Don't change a location assignment on a hunch; confirm which menu the header or footer should use.\n`;
+  if (hasElementsKit) {
+    md += `- Don't enable the ElementsKit mega menu without the developer.\n`;
+  }
+  md += `- Don't edit theme files or plugin code from the WordPress admin.\n\n`;
+  md += `**If something looks wrong.** Use this order: check the menu structure, check the item URL, check the location assignment, then check the cache. If a label change does not appear, clear the cache and open the site in a private window. If a menu is missing from the header or footer, confirm its assignment in **Manage Locations** before rebuilding anything. If you clicked **Remove** by mistake and have not saved, reload the tab and discard the unsaved change. If the wrong change was saved, ask for help; menus do not keep a revision history. Do not keep saving repeatedly while troubleshooting.\n\n`;
+  md += `**Menus are not page content.** Change page text, images, and Media Library files in Pages or Media, not here. Change a menu label only when the wording on the live menu must change, and change a URL only when the destination is wrong. To hide a page, use the page's visibility settings or remove the menu item; do not rename the page to make it disappear.\n\n`;
   if (hasElementsKit) {
     md += `**ElementsKit mega menu.** This site uses ElementsKit for the header. The mega-menu toggle is a developer-level layout feature: leave it off unless you have been trained, and do not change ElementsKit's header-footer widgets from this screen.\n\n`;
   }
