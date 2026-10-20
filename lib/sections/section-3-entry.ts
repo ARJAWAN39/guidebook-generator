@@ -781,7 +781,7 @@ export function renderPagesDirectory(args: PagesDirectoryRenderArgs): string {
   md += `1. In the left sidebar, click **Pages → All Pages**.\n`;
   md += `2. The list shows every page, its status (Published or Draft), author, and date.\n`;
   md += `3. Use the search box above the list to find a page by name, and use the status links to show only Published or Draft pages.\n`;
-  md += `4. To create a page, click **Add Page** [Add Page]. On some WordPress versions this button is labeled **Add New Page**. A blank page editor opens. This chapter stops at the editor; Chapter 13 covers saving, updating, and publishing.\n\n`;
+  md += `4. To create a page, click **Add Page** [Add Page]. On some WordPress versions this button is labeled **Add New Page**. A blank page editor opens. This guide does not show the editor here; Chapter 13 covers saving, updating, and publishing.\n\n`;
   md += `The screenshot outlines the Add Page button. The list behind it is the same directory you will use to find an existing page:\n\n`;
   md +=
     renderScreenshot(

@@ -90,8 +90,8 @@ export function renderLoginSection(args: LoginRenderArgs): string {
   md += `1. Go to [\`${cleanUrl}/wp-admin/\`](${cleanUrl}/wp-admin/). WordPress shows the login card.\n`;
   md += `2. Type your username or email address in the **Username or Email Address** field [Username Field].\n`;
   md += `3. Type your password in the **Password** field [Password Field].\n`;
-  md += `4. Click **Log In** [Log In Button].\n`;
-  md += `5. Tick **Remember Me** only on your own private computer, never on a shared one. If you forget your password, use **Lost your password?** below the card.\n\n`;
+  md += `4. Tick **Remember Me** only on your own private computer, never on a shared one.\n`;
+  md += `5. Click **Log In** [Log In Button]. If you forget your password, use **Lost your password?** below the card.\n\n`;
   md += `The screenshot below outlines the whole login card. The box is a helper — you still type in the two fields and click the button inside it:\n\n`;
   md +=
     renderScreenshot(stepLogin, "WordPress Login Portal", "1.1") ||
