@@ -49,7 +49,9 @@ export async function cleanAdminPageForScreenshot(
         .dialog-widget:not(.elementor-panel):not([class*="navigator"]):not(#elementor-navigator):not(.elementor-navigator):not([aria-label*="Structure" i]):not([aria-label*="Navigator" i]),
         #wp-admin-bar-wp-logo,
         #wp-admin-bar-updates,
-        #wp-admin-bar-comments {
+        #wp-admin-bar-comments,
+        #wpmet-stories,
+        #e-dashboard-overview {
           display: none !important;
           visibility: hidden !important;
           opacity: 0 !important;
@@ -312,14 +314,31 @@ export async function injectVisualAnnotations(
 
         labelText = labelText.length > 24 ? `${labelText.slice(0, 22).trim()}...` : labelText;
 
-        // 1. Precision 2.5px outline box
+        // 1. Precision 2.5px outline box. Clamp it inside the viewport so
+        // full-width/full-height targets (the admin bar, Elementor canvas)
+        // still show four visible edges instead of a single clipped line.
+        let boxLeft = Math.round(rect.left - 2);
+        let boxTop = Math.round(rect.top - 2);
+        let boxWidth = Math.round(rect.width + 4);
+        let boxHeight = Math.round(rect.height + 4);
+        if (boxLeft < 2) {
+          boxWidth -= 2 - boxLeft;
+          boxLeft = 2;
+        }
+        if (boxTop < 2) {
+          boxHeight -= 2 - boxTop;
+          boxTop = 2;
+        }
+        if (boxLeft + boxWidth > window.innerWidth - 2) boxWidth = window.innerWidth - 2 - boxLeft;
+        if (boxTop + boxHeight > window.innerHeight - 2) boxHeight = window.innerHeight - 2 - boxTop;
+        if (boxWidth <= 0 || boxHeight <= 0) continue;
         const box = document.createElement("div");
         box.className = "guidebook-annotation-box";
         box.style.position = "fixed";
-        box.style.top = `${Math.round(rect.top - 2)}px`;
-        box.style.left = `${Math.round(rect.left - 2)}px`;
-        box.style.width = `${Math.round(rect.width + 4)}px`;
-        box.style.height = `${Math.round(rect.height + 4)}px`;
+        box.style.top = `${boxTop}px`;
+        box.style.left = `${boxLeft}px`;
+        box.style.width = `${boxWidth}px`;
+        box.style.height = `${boxHeight}px`;
         box.style.border = "2.5px solid #e11d48";
         box.style.borderRadius = "6px";
         box.style.backgroundColor = "rgba(225, 29, 72, 0.08)";
@@ -360,6 +379,18 @@ export async function injectVisualAnnotations(
           [Math.round(rect.left + rect.width + gap), Math.round(rect.top + rect.height + gap), 2],
         ];
         const baseDirs = [0, 1, 2, 3, 0, 1, 0, 1];
+        // Full-width targets (admin bar, wide tables) have no usable side
+        // room. Offer below-center bases before the edge-hugging defaults so
+        // the arrow lands in open page space instead of over the sidebar.
+        if (rect.width > vw * 0.6) {
+          bases.splice(
+            3,
+            0,
+            [Math.round(vw * 0.75), Math.round(rect.top + rect.height + gap), 1],
+            [Math.round(vw * 0.5), Math.round(rect.top + rect.height + gap), 1],
+          );
+          baseDirs.splice(3, 0, 3, 3);
+        }
         // Keep arrow glued to its box (max ~36px slide, ~40px detach).
         // Larger drifts detach the arrow from its red box (e.g. admin-bar
         // arrow ending up hundreds of px down the page), which is worse
@@ -453,13 +484,33 @@ export async function injectVisualAnnotations(
                   if (/^(INPUT|TEXTAREA|SELECT|BUTTON|IMG|VIDEO|CANVAS|IFRAME)$/.test(tag)) {
                     blocked = true;
                   } else {
-                    const kids = hit.childNodes;
-                    for (let ni = 0; ni < kids.length; ni++) {
-                      const n = kids[ni] as Text;
-                      if (n.nodeType === 3 && n.textContent && n.textContent.replace(/\s+/g, "")) {
-                        blocked = true;
-                        break;
+                    // Block only when the point actually lands on a text
+                    // glyph. Checking the hit element's direct childNodes is
+                    // too coarse: a full-width H1 wraps the whole header, so
+                    // an arrow in empty header space looked like it covered
+                    // the "Dashboard" word. Range rects give real glyph boxes.
+                    const walker = document.createTreeWalker(hit, NodeFilter.SHOW_TEXT);
+                    let tn = walker.nextNode();
+                    while (tn && !blocked) {
+                      const value = tn.textContent || "";
+                      if (value.replace(/\s+/g, "")) {
+                        const range = document.createRange();
+                        range.selectNodeContents(tn);
+                        const rects = range.getClientRects();
+                        for (let ri = 0; ri < rects.length; ri++) {
+                          const rr = rects[ri];
+                          if (
+                            spots[ei][0] >= rr.left - 1 &&
+                            spots[ei][0] <= rr.right + 1 &&
+                            spots[ei][1] >= rr.top - 1 &&
+                            spots[ei][1] <= rr.bottom + 1
+                          ) {
+                            blocked = true;
+                            break;
+                          }
+                        }
                       }
+                      tn = walker.nextNode();
                     }
                   }
                 }

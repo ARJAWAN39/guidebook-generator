@@ -141,7 +141,7 @@ export function renderDashboardSection(args: DashboardRenderArgs): string {
     ) || missingNote;
 
   md += `### 2.3 The Dashboard Panels\n`;
-  md += `The middle of the screen contains helpful summaries, not editing controls:\n\n`;
+  md += `The middle of the screen contains dashboard panels chosen for this site. Common examples include **At a Glance**, **Quick Draft**, and **Site Health Status**:\n\n`;
   md += `- **At a Glance** shows how many pages and posts the site has.\n`;
   md += `- **Quick Draft** lets you jot down a draft idea, but it is not your main publishing workflow.\n`;
   md += `- **Site Health Status** warns about technical issues. Report anything marked critical to Shinjiru Support instead of fixing it yourself.\n\n`;

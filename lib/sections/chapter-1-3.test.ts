@@ -108,7 +108,7 @@ describe("Chapters 1–3 restructure", () => {
     );
     expect(md).toContain("## 3. Pages & Content");
     expect(md).toContain("### 3.1 The Pages Directory");
-    expect(md).toContain("Figure 3.1 — All Pages Directory with Add New Page");
+    expect(md).toContain("Figure 3.1 — All Pages Directory with Add Page");
     expect(md).toContain("### 3.2 Edit an Existing Page in Elementor");
     expect(md).toContain("Figure 3.2 — Pages Directory with Edit with Elementor Row Link");
     expect(md).toContain("### 3.3 Edit from the Live Site");

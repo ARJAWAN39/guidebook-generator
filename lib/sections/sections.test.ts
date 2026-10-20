@@ -190,7 +190,7 @@ describe("section registry", () => {
         "WordPress Login Portal",
         "WordPress Dashboard — Left Navigation Sidebar",
         "WordPress Dashboard — Top Admin Toolbar",
-        "All Pages Directory — Add New Page",
+        "All Pages Directory — Add Page",
         "All Pages — Edit with Elementor Row Shortcut",
       ]);
       const book = await synthesizeGuidebook(plan, [], ctx);

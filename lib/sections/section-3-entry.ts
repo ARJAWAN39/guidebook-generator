@@ -30,14 +30,14 @@ export const ARRIVAL_ELEMENTOR_TITLE = "Live Public Website — Edit with Elemen
 export const ARRIVAL_ELEMENTOR_LABELS = ["Edit with Elementor"];
 export const ENTRY_METHOD_B_TITLE = "All Pages — Edit with Elementor Row Shortcut";
 export const ENTRY_METHOD_B_LABELS = ["Edit with Elementor"];
-export const PAGES_DIRECTORY_TITLE = "All Pages Directory — Add New Page";
+export const PAGES_DIRECTORY_TITLE = "All Pages Directory — Add Page";
 
-/** 3.1 figure identity: the Pages directory and its Add New Page button. */
+/** 3.1 figure identity: the Pages directory and its Add Page button. */
 export function isPagesDirectoryStep(step: PlanStep): boolean {
   if (step.id === "section-pages-directory") return true;
   const h = `${step.id} ${step.urlPath} ${step.title} ${step.targetSelector || ""} ${(step.labels || []).join(" ")}`;
   if (/elementor|wp-login|login|dashboard|visit site|live public website/i.test(h)) return false;
-  return /all pages directory|pages directory.*add new|add new page/i.test(h);
+  return /all pages directory|pages directory.*add (new )?page|add (new )?page/i.test(h);
 }
 
 export function buildPagesDirectoryStep(stepIndex: number): PlanStep {
@@ -47,15 +47,15 @@ export function buildPagesDirectoryStep(stepIndex: number): PlanStep {
     sectionTitle: "3. Pages & Content",
     title: PAGES_DIRECTORY_TITLE,
     instruction:
-      "In the left sidebar, open Pages → All Pages [Pages Directory]. Review the list of pages, then click Add New Page [Add New Page] when you need to create a page.",
+      "In the left sidebar, open Pages → All Pages [Pages Directory]. Review the list of pages, then click Add Page [Add Page] (labeled Add New Page on some WordPress versions) when you need to create a page.",
     urlPath: "edit.php?post_type=page",
     action: "navigate",
     targetSelector: "a.page-title-action",
     highlightSelectors: ["a.page-title-action"],
-    labels: ["Add New Page"],
-    figureCaption: `Figure ${stepIndex} — All Pages Directory with Add New Page`,
+    labels: ["Add Page"],
+    figureCaption: `Figure ${stepIndex} — All Pages Directory with Add Page`,
     calloutNote:
-      "The list shows every page and its status. Use Add New Page to start a new one; use a row's Edit with Elementor link to change an existing one.",
+      "The list shows every page and its status. Use Add Page to start a new one; use a row's Edit with Elementor link to change an existing one.",
     preferPlanHighlights: true,
   };
 }
@@ -503,26 +503,45 @@ export async function waitForPagesListStable(page: Page): Promise<void> {
 }
 
 /**
- * Section 3 owns 3.2 end-to-end: hovers the first page row to reveal its
- * quick links, boxes the Edit with Elementor row link with a fixed corner
- * badge. No searching, so the badge can never drift.
+ * Section 3 owns 3.2 end-to-end: hovers a representative page row (Home when
+ * present, otherwise the first row with an Elementor link) to reveal its
+ * quick links, then boxes the Edit with Elementor row link with a fixed
+ * corner badge. No searching, so the badge can never drift.
  */
 export async function annotateEntryMethodB(page: Page): Promise<EntryMethodBAnnotationResult> {
   await cleanAdminPageForScreenshot(page, "#the-list");
   await waitForPagesListStable(page);
+  const preferredRowIndex = await page
+    .evaluate(() => {
+      const rows = document.querySelectorAll("#the-list tr");
+      let fallback = -1;
+      for (let i = 0; i < rows.length; i++) {
+        const row = rows[i] as HTMLElement;
+        if (!row.querySelector('a[href*="action=elementor"]')) continue;
+        if (fallback < 0) fallback = i;
+        const title = (row.querySelector(".row-title")?.textContent || "").trim();
+        if (/^Home\b/i.test(title)) return i;
+      }
+      return fallback;
+    })
+    .catch(() => -1);
+  const rowSelector =
+    preferredRowIndex >= 0
+      ? `#the-list tr:nth-child(${preferredRowIndex + 1})`
+      : "#the-list tr:first-child";
   // Boxes are position:fixed snapshots: if the table shifts after drawing
   // (late fonts/images), the box lands on empty space — the exact Figure 3.3
   // failure. So draw, verify the link didn't move, retry on shift, and
   // exclude when it never stabilizes. Bounded: 3 attempts, fail closed.
   for (let attempt = 0; attempt < 3; attempt++) {
     await page
-      .hover("#the-list tr .row-title, #the-list tr:first-child")
+      .hover(`${rowSelector} .row-title`)
       .catch(() => {
         process.stdout.write("[section-3-entry:annotate:pages-row] hover failed, forcing row actions open\n");
       });
     await page.waitForTimeout(450).catch(() => undefined);
 
-    const drawn = await page.evaluate(() => {
+    const drawn = await page.evaluate((rowIndex) => {
     // NOTE: flat loops only - nested named functions get __name-wrapped and
     // throw in the browser.
     const existing = document.querySelectorAll(".guidebook-annotation-box, .guidebook-annotation-badge");
@@ -540,19 +559,24 @@ export async function annotateEntryMethodB(page: Page): Promise<EntryMethodBAnno
         a.style.opacity = "1";
       }
     }
-    // The Elementor row link: href carries action=elementor. No fallback
-    // coordinates: a box on a guess is worse than an honest exclusion.
+    // The Elementor row link: href carries action=elementor. Prefer the
+    // representative row chosen before drawing; fall back to any row.
     let link: HTMLElement | null = null;
-    const candidates = document.querySelectorAll("#the-list a");
-    for (let i = 0; i < candidates.length && !link; i++) {
-      const a = candidates[i] as HTMLAnchorElement;
-      const href = a.getAttribute("href") || "";
-      if (href.indexOf("action=elementor") === -1) continue;
-      const style = window.getComputedStyle(a);
-      if (style.display === "none" || style.visibility === "hidden") continue;
-      const r = a.getBoundingClientRect();
-      if (r.width < 10 || r.height < 10) continue;
-      link = a;
+    for (let pass = 0; pass < 2 && !link; pass++) {
+      const candidates =
+        pass === 0 && rowIndex >= 0 && rows[rowIndex]
+          ? (rows[rowIndex] as HTMLElement).querySelectorAll("a")
+          : document.querySelectorAll("#the-list a");
+      for (let i = 0; i < candidates.length && !link; i++) {
+        const a = candidates[i] as HTMLAnchorElement;
+        const href = a.getAttribute("href") || "";
+        if (href.indexOf("action=elementor") === -1) continue;
+        const style = window.getComputedStyle(a);
+        if (style.display === "none" || style.visibility === "hidden") continue;
+        const r = a.getBoundingClientRect();
+        if (r.width < 10 || r.height < 10) continue;
+        link = a;
+      }
     }
     if (!link) return { count: 0, labels: [] as string[], rect: null };
     const b = link.getBoundingClientRect();
@@ -613,11 +637,15 @@ export async function annotateEntryMethodB(page: Page): Promise<EntryMethodBAnno
       if (arrow) document.body.insertAdjacentHTML("beforeend", arrow);
     }
     return { count: 1, labels: ["Edit with Elementor"], rect: { top: b.top, left: b.left, width: b.width, height: b.height } };
-    });
+    }, preferredRowIndex);
     if (!drawn.rect) continue;
     await page.waitForTimeout(700).catch(() => undefined);
-    const now = await page.evaluate(() => {
-      const fresh = document.querySelectorAll("#the-list a");
+    const now = await page.evaluate((rowIndex) => {
+      const rows = document.querySelectorAll("#the-list tr");
+      const fresh =
+        rowIndex >= 0 && rows[rowIndex]
+          ? (rows[rowIndex] as HTMLElement).querySelectorAll("a")
+          : document.querySelectorAll("#the-list a");
       for (let i = 0; i < fresh.length; i++) {
         const a = fresh[i] as HTMLAnchorElement;
         const href = a.getAttribute("href") || "";
@@ -629,10 +657,10 @@ export async function annotateEntryMethodB(page: Page): Promise<EntryMethodBAnno
         return { top: r.top, left: r.left };
       }
       return null;
-    }).catch(() => null);
+    }, preferredRowIndex).catch(() => null);
     if (now && Math.abs(now.top - drawn.rect.top) < 3 && Math.abs(now.left - drawn.rect.left) < 3) {
       // Stable: re-hover so the quick links show at capture, then hand over.
-      await page.hover("#the-list tr .row-title, #the-list tr:first-child").catch(() => undefined);
+      await page.hover(`${rowSelector} .row-title`).catch(() => undefined);
       return { count: drawn.count, labels: drawn.labels };
     }
     await page.evaluate(() => {
@@ -744,7 +772,7 @@ export interface PagesDirectoryRenderArgs {
   missingNote: string;
 }
 
-/** Renders 3.1: the Pages list and the Add New Page button. */
+/** Renders 3.1: the Pages list and the Add Page button. */
 export function renderPagesDirectory(args: PagesDirectoryRenderArgs): string {
   const { stepPages, renderScreenshot, missingNote } = args;
   let md = `## 3. Pages & Content\n\n`;
@@ -753,12 +781,12 @@ export function renderPagesDirectory(args: PagesDirectoryRenderArgs): string {
   md += `1. In the left sidebar, click **Pages → All Pages**.\n`;
   md += `2. The list shows every page, its status (Published or Draft), author, and date.\n`;
   md += `3. Use the search box above the list to find a page by name, and use the status links to show only Published or Draft pages.\n`;
-  md += `4. To create a page, click **Add New Page** [Add New Page]. A blank page editor opens. This chapter stops at the editor; Chapter 13 covers saving, updating, and publishing.\n\n`;
-  md += `The screenshot outlines the Add New Page button. The list behind it is the same directory you will use to find an existing page:\n\n`;
+  md += `4. To create a page, click **Add Page** [Add Page]. On some WordPress versions this button is labeled **Add New Page**. A blank page editor opens. This chapter stops at the editor; Chapter 13 covers saving, updating, and publishing.\n\n`;
+  md += `The screenshot outlines the Add Page button. The list behind it is the same directory you will use to find an existing page:\n\n`;
   md +=
     renderScreenshot(
       stepPages,
-      "All Pages Directory with Add New Page",
+      "All Pages Directory with Add Page",
       "3.1",
     ) || missingNote;
   return md;

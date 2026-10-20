@@ -1044,6 +1044,7 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
           'input[type="email"]',
           "#wp-admin-bar-my-account",
           ".column-email",
+          ".column-author a",
           ".customer_details",
           ".billing_address",
           ".shipping_address",

@@ -324,6 +324,7 @@ export async function runRecaptureStep(scanId: string, stepId: string): Promise<
         'input[type="email"]',
         "#wp-admin-bar-my-account",
         ".column-email",
+        ".column-author a",
         ".customer_details",
         ".billing_address",
         ".shipping_address",
