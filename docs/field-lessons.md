@@ -351,3 +351,50 @@ restart to pick up code; web bakes code into its image, so it needs a rebuild.
   flags a chapter-only scan for missing WordPress basics and calls the
   per-step figures duplicates; that is the standing chapter-by-chapter
   format, not a renderer regression.
+
+## Chapters 1–3 restructure (2026-10-20)
+
+- Chapter order is now 1. Getting Started, Access & Safety → 2. WordPress
+  Dashboard & Navigation → 3. Pages & Content. Chapter 1 owns the only login
+  figure (`#loginform`); Chapter 2 owns two dashboard figures
+  (`#adminmenu`, then `#wpadminbar`); Chapter 3 owns Add Page
+  (`a.page-title-action`), the row link (`#the-list a[href*="action=elementor"]`),
+  and the live-site button. Final scan `ed357262-c653-44cc-bd7c-bcfcbf753077`
+  captured 6/6, quality 98, zero partial reasons, zero visible emails.
+- PII: the Pages list exposes the admin email in the Author column. Masking
+  `.column-email` was not enough. Add `.column-author a` in both `run-scan.ts`
+  and `recapture.ts`. The first restructure scan (`055417be`) showed the email
+  in Figures 3.1/3.2; `ed357262` shows grey author cells only.
+- Full-width targets touch the viewport edges. For `#wpadminbar` the old
+  `rect.top - 2` / `rect.left - 2` box put the top, left and right borders
+  outside the image, leaving a single red line. Clamp the box inside a 2px
+  inset so all four edges are visible. The first scan's toolbar figure
+  (`055417be` step-3) shows the clipped line; `ed357262` step-3 shows the full
+  box.
+- Text-aware arrow placement must test glyph rectangles, not the hit
+  element's direct text. A full-width `H1` made every point in the header look
+  like text, so the toolbar arrow fell back to the sidebar. Use
+  `TreeWalker` + `Range.getClientRects()` per text node, and add below-center
+  bases for targets wider than 60% of the viewport. The final toolbar arrow
+  sits in the blank header band between the H1 and Screen Options.
+- On gx the Pages button is "Add Page", not "Add New Page". Use the actual
+  label and mention the alternate in prose; the scan's `a.page-title-action`
+  caption is "All Pages Directory with Add Page".
+- Prefer the Home row for the row-link figure. The first row is
+  "404 — Elementor", which is a poor example for clients. The annotator now
+  prefers a row whose title starts with "Home", then falls back to the first
+  Elementor row. Final Figure 3.2 boxes Home's "Edit with Elementor" link.
+- Quality review must receive the same evidence synthesis renders. It was
+  receiving `representativeSteps`, so the two dashboard figures deduped into
+  one and the reviewer reported "References image file step-3.png which was
+  deduplicated and is missing from the accepted screenshot evidence list."
+  Pass full `executedSteps` to `reviewGuidebookQuality`.
+- The reviewer prompt also sliced the guide at 10,000 chars, cutting mid-
+  sentence and producing a false "text cuts off abruptly" blocker. Send the
+  full text up to 30,000 chars, otherwise cut at a marked boundary. Tell the
+  reviewer that same-page split-target figures are intentional and that
+  cross-chapter references are normal in a chapter-scoped draft. Scan
+  `79198f57` reported both false blockers; `ed357262` passed with score 98 and
+  no blockers or warnings.
+- Staging was restored to `[mediaSection]` after the Chapter 1–3 scan, and
+  the three superseded scans plus their screenshot prefixes were deleted.
