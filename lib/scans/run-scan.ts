@@ -1743,10 +1743,10 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
     await updateScan(scanId, { stage: "synthesizing", progress });
     let guidebook: GuidebookOutput;
     // Render from every captured step, not from representativeSteps. The
-    // representative list is a deduplicated view for understanding/quality;
-    // chapter renderers select exact step ids, and repeated screens (five
-    // Media Library steps on upload.php) collapse into one representative,
-    // which leaves the chapter with missing figures.
+    // representative list is a deduplicated view for understanding; chapter
+    // renderers select exact step ids, and repeated screens (five Media
+    // Library steps on upload.php) collapse into one representative, which
+    // leaves the chapter with missing figures.
     try {
       guidebook = await timed("synthesis", () => synthesizeGuidebook(plan, executedSteps, siteContext, understanding));
     } catch (e) {
@@ -1758,9 +1758,14 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
     await updateScan(scanId, { stage: "quality_review", progress });
     let qualityReport: GuideQualityReport;
     try {
+      // Validate against the exact evidence synthesis used: every captured
+      // step, not the deduplicated representative list. Split-target figures
+      // (sidebar + toolbar on the same dashboard screen) collapse in the
+      // representative view, which made the reviewer flag a guide figure as
+      // missing evidence.
       qualityReport = await timed("quality", () => reviewGuidebookQuality(
         guidebook,
-        representativeSteps.filter((step) => step.success && step.visualReview?.accepted !== false),
+        executedSteps.filter((step) => step.success && step.visualReview?.accepted !== false),
         understanding,
       ));
     } catch (e) {

@@ -75,6 +75,10 @@ export async function reviewGuidebookQuality(
   if (!detectLlmConfig()) return heuristic;
 
   try {
+    const guideText = guidebook.markdown;
+    const excerpt = guideText.length <= 30_000
+      ? guideText
+      : `${guideText.slice(0, 24_000)}\n\n[... middle of the guide omitted for length; the guide continues ...]\n\n${guideText.slice(-4_000)}`;
     const response = await callLlm(
       [
         {
@@ -82,6 +86,7 @@ export async function reviewGuidebookQuality(
           content: `You are a strict final QA reviewer for client WordPress beginner guidebooks.
 Reject guides that are confusing for non-technical users, repeat screenshots, mention unverified workflows, omit WordPress basics, omit safe publishing rules, or fail to warn about dangerous admin areas.
 Two figures may intentionally show the same page when each highlights a different target with a different caption (for example, the left sidebar and the top admin toolbar). Treat those as distinct teaching figures, not duplicates. Reject only when the target, caption, and instruction genuinely repeat.
+References to chapters outside this chapter-scoped draft are normal cross-references, not missing content.
 Return only JSON.`,
         },
         {
@@ -102,8 +107,8 @@ ${JSON.stringify(acceptedSteps.map((step) => ({
   screenshotUrl: step.screenshotUrl,
 })), null, 2)}
 
-Guidebook excerpt:
-${guidebook.markdown.slice(0, 10_000)}
+Guidebook${guideText.length <= 30_000 ? "" : " (middle omitted, marked inline)"}:
+${excerpt}
 
 Return JSON:
 {
