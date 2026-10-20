@@ -81,6 +81,7 @@ export async function reviewGuidebookQuality(
           role: "system",
           content: `You are a strict final QA reviewer for client WordPress beginner guidebooks.
 Reject guides that are confusing for non-technical users, repeat screenshots, mention unverified workflows, omit WordPress basics, omit safe publishing rules, or fail to warn about dangerous admin areas.
+Two figures may intentionally show the same page when each highlights a different target with a different caption (for example, the left sidebar and the top admin toolbar). Treat those as distinct teaching figures, not duplicates. Reject only when the target, caption, and instruction genuinely repeat.
 Return only JSON.`,
         },
         {
@@ -93,6 +94,9 @@ ${JSON.stringify(understanding || {}, null, 2)}
 Accepted screenshot evidence:
 ${JSON.stringify(acceptedSteps.map((step) => ({
   title: step.step.title,
+  caption: step.step.figureCaption,
+  targetSelector: step.step.targetSelector,
+  labels: step.step.labels,
   url: step.currentUrl,
   visualReview: step.visualReview,
   screenshotUrl: step.screenshotUrl,
