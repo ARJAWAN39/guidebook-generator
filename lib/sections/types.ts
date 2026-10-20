@@ -85,6 +85,9 @@ export interface GuideRenderContext {
   exampleFileStem: string;
   renderScreenshot: GuideScreenshotRenderer;
   missingNote: string;
+  /** Capability signals from discovery, for plugin-gated render branches. */
+  detectedComponents?: string[];
+  adminMenus?: Array<{ title: string; url: string; subItems?: Array<{ title: string; url: string }> }>;
 }
 
 /** One ordered figure take within a section. */

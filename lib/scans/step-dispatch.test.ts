@@ -46,14 +46,17 @@ describe("step-dispatch", () => {
     expect(el1.isEl1Owned).toBe(true);
   });
 
-  it("routes blog, media, and el2–el11 steps to task owners with stripped keys", () => {
-    expect(TASK_OWNERS.length).toBe(13);
+  it("routes blog, media, menus, and el2–el11 steps to task owners with stripped keys", () => {
+    expect(TASK_OWNERS.length).toBe(14);
     const blog = classifyStep(fakeStep({ id: "blog-categories", title: "Categories", urlPath: "edit.php" }));
     expect(blog.task?.owner.prefix).toBe("blog-");
     expect(blog.task?.key).toBe("categories");
     const media = classifyStep(fakeStep({ id: "media-edit-image", title: "Edit Image", urlPath: "upload.php" }));
     expect(media.task?.owner.prefix).toBe("media-");
     expect(media.task?.key).toBe("edit-image");
+    const menus = classifyStep(fakeStep({ id: "menus-structure", title: "Current Menu Structure", urlPath: "nav-menus.php" }));
+    expect(menus.task?.owner.prefix).toBe("menus-");
+    expect(menus.task?.key).toBe("structure");
     const el9 = classifyStep(fakeStep({ id: "el9-revisions-tab", title: "History" }));
     expect(el9.task?.owner.prefix).toBe("el9-");
     expect(el9.task?.key).toBe("revisions-tab");

@@ -493,6 +493,8 @@ function synthesizeBeginnerGuidebook(
     exampleFileStem,
     renderScreenshot,
     missingNote: MISSING_SCREENSHOT_NOTE,
+    detectedComponents: context.detectedComponents,
+    adminMenus: context.adminMenus,
   };
   for (const entry of GUIDE_SECTIONS) {
     if (!entry.renderGuide) continue;
