@@ -181,6 +181,12 @@ restart to pick up code; web bakes code into its image, so it needs a rebuild.
   is text, because browser chrome is not an Elementor element.
 - Boxes at the viewport edge are clamped to the screenshot bounds; the
   Save Options chevron sits flush at x=1400 of 1440.
+- Final Chapter 13 scan `40885644` (2026-10-20) captured 3/3 figures in
+  about 4 minutes, 0 missing, 0 failed links, quality gate 95. The main
+  button read "Publish" because page 24 is not live; the Save Options arrow
+  opened the menu and Save Draft was tagged but never clicked. Two
+  unapproved AJAX POSTs were blocked by the browser guard, so no save or
+  publish reached WordPress.
 
 ## Elementor History panel (2026-10-18)
 
