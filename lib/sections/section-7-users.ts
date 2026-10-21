@@ -730,6 +730,12 @@ export async function captureUsersScreenshot(page: Page, mask?: Locator[]): Prom
     if (await locator.count().catch(() => 0)) masks.push(locator);
   }
 
+  // The profile's Display Name select can contain the account login
+  // (`admin@example.com` on this site). The field's position is the lesson;
+  // its current value is not. Mask it rather than publishing a username.
+  const displayName = page.locator("#display_name");
+  if (await displayName.count().catch(() => 0)) masks.push(displayName);
+
   const attempts = [15000, 10000, 8000];
   for (let i = 0; i < attempts.length; i++) {
     try {
