@@ -115,7 +115,7 @@ describe("section registry", () => {
     expect(sectionIdForPlanStep(buildDashboardStep(1))).toBe("section-2");
     expect(
       SECTION_REGISTRY.map((m) => m.id).sort(),
-    ).toEqual(["frontend-entry", "section-2", "section-3", "section-3-elementor-1", "section-3-elementor-2", "section-4-blog", "section-5-media", "section-6-menus", "section-7-users", "welcome"]);
+    ).toEqual(["frontend-entry", "section-2", "section-3", "section-3-elementor-1", "section-3-elementor-2", "section-4-blog", "section-5-media", "section-6-menus", "section-7-users", "section-8-settings", "welcome"]);
     expect(frontendEntrySection.buildSteps({ siteUrl: "https://s", adminUrl: "https://s/wp-admin/", adminMenus: [], detectedComponents: ["elementor"], postTypes: [] }, 1).steps).toHaveLength(3);
   });
 

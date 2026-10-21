@@ -5,6 +5,7 @@ import { blogSection } from "./section-4-blog";
 import { mediaSection } from "./section-5-media";
 import { menusSection } from "./section-6-menus";
 import { usersSection } from "./section-7-users";
+import { settingsSection } from "./section-8-settings";
 import { frontendEntrySection } from "./frontend-entry";
 import { el1Section } from "./section-3-elementor-1";
 import { el2Section } from "./section-3-elementor-2";
@@ -33,6 +34,7 @@ const BASE_SECTIONS: SectionModule[] = [
   mediaSection,
   menusSection,
   usersSection,
+  settingsSection,
 ];
 
 const EXTRA_SECTIONS: SectionModule[] = [

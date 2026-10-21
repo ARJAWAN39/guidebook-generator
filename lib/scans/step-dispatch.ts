@@ -49,6 +49,13 @@ import {
   restoreUsersStep,
 } from "../sections/section-7-users";
 import {
+  annotateSettingsStep,
+  captureSettingsScreenshot,
+  isSettingsStep,
+  prepareSettingsStep,
+  restoreSettingsStep,
+} from "../sections/section-8-settings";
+import {
   annotateEl3Step,
   captureEl3Screenshot,
   isEl3Step,
@@ -133,6 +140,7 @@ export const TASK_OWNERS: SectionTaskOwner[] = [
   { prefix: "media-", owns: isMediaStep, prepare: prepareMediaStep, annotate: annotateMediaStep, capture: captureMediaScreenshot, restore: restoreMediaStep },
   { prefix: "menus-", owns: isMenusStep, prepare: prepareMenusStep, annotate: annotateMenusStep, capture: captureMenusScreenshot, restore: restoreMenusStep },
   { prefix: "users-", owns: isUsersStep, prepare: prepareUsersStep, annotate: annotateUsersStep, capture: captureUsersScreenshot, restore: restoreUsersStep },
+  { prefix: "settings-", owns: isSettingsStep, prepare: prepareSettingsStep, annotate: annotateSettingsStep, capture: captureSettingsScreenshot, restore: restoreSettingsStep },
   { prefix: "el2-", owns: isEl2Step, prepare: prepareEl2Step, annotate: annotateEl2Step, capture: captureEl2Screenshot, restore: restoreEl2Step },
   { prefix: "el3-", owns: isEl3Step, prepare: prepareEl3Step, annotate: annotateEl3Step, capture: captureEl3Screenshot, restore: restoreEl3Step },
   { prefix: "el4-", owns: isEl4Step, prepare: prepareEl4Step, annotate: annotateEl4Step, capture: captureEl4Screenshot, restore: restoreEl4Step },
