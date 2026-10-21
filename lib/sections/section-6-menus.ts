@@ -325,17 +325,83 @@ async function goLocations(page: Page): Promise<boolean> {
   return ok;
 }
 
-/** Hide Astra's live-preview button so the figure teaches core Menus controls. */
+const MENUS_CAPTURE_STYLE_ID = "guidebook-menus-capture-style";
+
+/**
+ * Hide only page-level notices, never in-panel warnings or real errors.
+ *
+ * earthenchem field check 2026-10-21: Hide My Site, ElementsKit Lite, and
+ * Astra notices added 367px above the Menus screen. #menu-to-edit started at
+ * y=908 and the sticky #nav-menu-footer (y=940) covered most of it. The same
+ * notices also pushed Add to Menu and the item settings panel below the fold.
+ * Suppressing just direct children of .wrap/#wpbody-content leaves the
+ * ElementsKit mega-menu warning visible where it belongs.
+ */
 async function cleanMenusChrome(page: Page): Promise<void> {
-  await page.evaluate(() => {
+  await page.evaluate((styleId: string) => {
+    const existing = document.getElementById(styleId);
+    if (existing) existing.remove();
+    const style = document.createElement("style");
+    style.id = styleId;
+    style.textContent = [
+      ".wrap > .notice:not(.notice-error):not(.error),",
+      ".wrap > .updated:not(.notice-error):not(.error),",
+      "#wpbody-content > .notice:not(.notice-error):not(.error),",
+      "#wpbody-content > .updated:not(.notice-error):not(.error) {",
+      "  display: none !important;",
+      "}",
+    ].join("\n");
+    document.head.appendChild(style);
+
     const controls = document.querySelectorAll("a, button");
     for (let i = 0; i < controls.length; i++) {
       const el = controls[i] as HTMLElement;
       const text = (el.innerText || "").replace(/\s+/g, " ").trim();
       if (text === "Manage with Live Preview") el.style.display = "none";
     }
-  }).catch(() => undefined);
+  }, MENUS_CAPTURE_STYLE_ID).catch(() => undefined);
   await page.waitForTimeout(250);
+}
+
+async function restoreMenusChrome(page: Page): Promise<void> {
+  await page.evaluate((styleId: string) => {
+    const style = document.getElementById(styleId);
+    if (style) style.remove();
+  }, MENUS_CAPTURE_STYLE_ID).catch(() => undefined);
+}
+
+/**
+ * Keep the target out from under the 32px admin bar and the sticky
+ * #nav-menu-footer. The footer is 60px tall on both gx and earthenchem.
+ * A target taller than the available window is aligned to the top; the
+ * annotator then fails loud instead of drawing a clipped box.
+ */
+async function scrollMenusTargetIntoView(page: Page, stepKey: string): Promise<void> {
+  await page.evaluate(({ key, topClearance, footerClearance }: { key: string; topClearance: number; footerClearance: number }) => {
+    const el = document.querySelector(`[data-menus-target="${key}"]`) as HTMLElement | null;
+    if (!el) return;
+    const footer = document.querySelector("#nav-menu-footer") as HTMLElement | null;
+    const footerRect = footer?.getBoundingClientRect();
+    const footerTop = footerRect && footerRect.height > 0
+      ? Math.min(window.innerHeight, footerRect.top)
+      : window.innerHeight;
+    const bottomBoundary = footerTop - footerClearance;
+    const topBoundary = topClearance;
+    const available = bottomBoundary - topBoundary;
+    if (available < 80) return;
+    const r = el.getBoundingClientRect();
+    let delta = 0;
+    if (r.height <= available) {
+      if (r.top < topBoundary) delta = r.top - topBoundary;
+      else if (r.bottom > bottomBoundary) delta = r.bottom - bottomBoundary;
+    } else {
+      delta = r.top - topBoundary;
+    }
+    if (Math.abs(delta) > 2) {
+      window.scrollTo(0, Math.max(0, window.scrollY + delta));
+    }
+  }, { key: stepKey, topClearance: 72, footerClearance: 16 }).catch(() => undefined);
+  await page.waitForTimeout(350);
 }
 
 async function tagMenusTarget(
@@ -456,12 +522,16 @@ export async function prepareMenusStep(page: Page, stepKey: string): Promise<voi
     throw new Error(`section-6-menus: unknown step "${stepKey}"`);
   }
   await cleanMenusChrome(page);
+  // Every figure starts from the same natural top-of-screen state. A previous
+  // item-settings step can leave an 18px scroll; reset it before tagging.
+  await page.evaluate(() => window.scrollTo(0, 0)).catch(() => undefined);
 
   if (stepKey === "open") {
     await goEditMenus(page);
     await ensureAdminMenuUnfolded(page);
     const tagged = await tagMenusTarget(page, '#menu-appearance .wp-submenu a[href="nav-menus.php"]', stepKey);
     if (!tagged) process.stdout.write(`[section-6-menus:prepare:${stepKey}] Menu submenu link not found\n`);
+    await scrollMenusTargetIntoView(page, stepKey);
     return;
   }
 
@@ -470,6 +540,7 @@ export async function prepareMenusStep(page: Page, stepKey: string): Promise<voi
     await ensureFirstItemCollapsed(page);
     const tagged = await tagMenusTarget(page, "#menu-to-edit", stepKey);
     if (!tagged) process.stdout.write(`[section-6-menus:prepare:${stepKey}] Menu structure list not found\n`);
+    await scrollMenusTargetIntoView(page, stepKey);
     return;
   }
 
@@ -478,6 +549,7 @@ export async function prepareMenusStep(page: Page, stepKey: string): Promise<voi
     await ensureFirstItemCollapsed(page);
     const tagged = await tagMenusTarget(page, '.nav-tab-wrapper a[href*="action=locations"]', stepKey);
     if (!tagged) process.stdout.write(`[section-6-menus:prepare:${stepKey}] Manage Locations tab not found\n`);
+    await scrollMenusTargetIntoView(page, stepKey);
     return;
   }
 
@@ -485,6 +557,7 @@ export async function prepareMenusStep(page: Page, stepKey: string): Promise<voi
     if (!(await goLocations(page))) return;
     const tagged = await tagMenusTarget(page, "#menu-locations-table", stepKey);
     if (!tagged) process.stdout.write(`[section-6-menus:prepare:${stepKey}] Menu locations table not found\n`);
+    await scrollMenusTargetIntoView(page, stepKey);
     return;
   }
 
@@ -492,6 +565,7 @@ export async function prepareMenusStep(page: Page, stepKey: string): Promise<voi
     if (!(await goLocations(page))) return;
     const tagged = await tagOffCanvasRow(page);
     if (!tagged) process.stdout.write(`[section-6-menus:prepare:${stepKey}] Off-Canvas or mobile menu row not found\n`);
+    await scrollMenusTargetIntoView(page, stepKey);
     return;
   }
 
@@ -500,6 +574,7 @@ export async function prepareMenusStep(page: Page, stepKey: string): Promise<voi
     await ensureFirstItemCollapsed(page);
     const tagged = await tagFirstRowPart(page, ".item-edit", stepKey);
     if (!tagged) process.stdout.write(`[section-6-menus:prepare:${stepKey}] Menu item arrow not found\n`);
+    await scrollMenusTargetIntoView(page, stepKey);
     return;
   }
 
@@ -509,6 +584,7 @@ export async function prepareMenusStep(page: Page, stepKey: string): Promise<voi
     if (!ready) return;
     const tagged = await tagFirstRowPart(page, ".menu-item-settings", stepKey);
     if (!tagged) process.stdout.write(`[section-6-menus:prepare:${stepKey}] Menu item settings panel not found\n`);
+    await scrollMenusTargetIntoView(page, stepKey);
     return;
   }
 
@@ -519,6 +595,7 @@ export async function prepareMenusStep(page: Page, stepKey: string): Promise<voi
     if (!ready) return;
     const tagged = await tagMenusTarget(page, "#submit-posttype-page", stepKey);
     if (!tagged) process.stdout.write(`[section-6-menus:prepare:${stepKey}] Add to Menu button not found\n`);
+    await scrollMenusTargetIntoView(page, stepKey);
     return;
   }
 
@@ -527,6 +604,7 @@ export async function prepareMenusStep(page: Page, stepKey: string): Promise<voi
     await ensureFirstItemCollapsed(page);
     const tagged = await tagFirstRowPart(page, ".menu-item-handle", stepKey);
     if (!tagged) process.stdout.write(`[section-6-menus:prepare:${stepKey}] Menu item drag handle not found\n`);
+    await scrollMenusTargetIntoView(page, stepKey);
     return;
   }
 
@@ -535,6 +613,7 @@ export async function prepareMenusStep(page: Page, stepKey: string): Promise<voi
     await ensureFirstItemCollapsed(page);
     const tagged = await tagMenusTarget(page, "#elementskit-menu-metabox-input-is-enabled", stepKey);
     if (!tagged) process.stdout.write(`[section-6-menus:prepare:${stepKey}] ElementsKit mega-menu toggle not found\n`);
+    await scrollMenusTargetIntoView(page, stepKey);
     return;
   }
 }
@@ -549,6 +628,8 @@ interface MenusBox {
   y: number;
   width: number;
   height: number;
+  safeBottom: number;
+  belowRoom: number;
 }
 
 async function menusMeasure(page: Page, stepKey: string): Promise<MenusBox | null> {
@@ -568,7 +649,38 @@ async function menusMeasure(page: Page, stepKey: string): Promise<MenusBox | nul
     if (hidden) return null;
     const r = el.getBoundingClientRect();
     if (r.width < 4 || r.height < 4) return null;
-    return { x: r.x, y: r.y, width: r.width, height: r.height };
+
+    const footer = document.querySelector("#nav-menu-footer") as HTMLElement | null;
+    const footerRect = footer?.getBoundingClientRect();
+    const footerTop = footerRect && footerRect.height > 0
+      ? Math.min(window.innerHeight, footerRect.top)
+      : window.innerHeight;
+    let belowBoundary = footerTop;
+    let sibling = el.nextElementSibling as HTMLElement | null;
+    while (sibling) {
+      const cs = window.getComputedStyle(sibling);
+      const sr = sibling.getBoundingClientRect();
+      if (
+        cs.display !== "none" &&
+        cs.visibility !== "hidden" &&
+        sr.width > 1 &&
+        sr.height > 1 &&
+        sr.top >= r.bottom - 1
+      ) {
+        belowBoundary = Math.min(belowBoundary, sr.top);
+        break;
+      }
+      sibling = sibling.nextElementSibling as HTMLElement | null;
+    }
+
+    return {
+      x: r.x,
+      y: r.y,
+      width: r.width,
+      height: r.height,
+      safeBottom: footerTop - 2,
+      belowRoom: Math.max(0, Math.round(belowBoundary - r.bottom)),
+    };
   }, stepKey).catch(() => null);
 }
 
@@ -608,6 +720,7 @@ export async function annotateMenusStep(page: Page, stepKey: string): Promise<Me
   const label = labels[stepKey];
   if (!label) throw new Error(`section-6-menus: unknown step "${stepKey}"`);
   await clearMenusAnnotations(page);
+  await scrollMenusTargetIntoView(page, stepKey);
   const hit = await menusMeasure(page, stepKey);
   if (!hit) {
     process.stdout.write(`[section-6-menus:annotate:${stepKey}] target stamp missing or hidden\n`);
@@ -616,8 +729,18 @@ export async function annotateMenusStep(page: Page, stepKey: string): Promise<Me
   const vp = page.viewportSize();
   const vw = vp?.width ?? 1440;
   const vh = vp?.height ?? 1000;
-  if (hit.x >= vw || hit.y >= vh || hit.x + hit.width <= 0 || hit.y + hit.height <= 0) {
-    process.stdout.write(`[section-6-menus:annotate:${stepKey}] target is off-screen\n`);
+  if (
+    hit.x < 0 ||
+    hit.y < 32 ||
+    hit.x + hit.width > vw ||
+    hit.y + hit.height > hit.safeBottom
+  ) {
+    process.stdout.write(
+      `[section-6-menus:annotate:${stepKey}] target clipped after scroll ` +
+      `(x=${Math.round(hit.x)}, y=${Math.round(hit.y)}, ` +
+      `right=${Math.round(hit.x + hit.width)}, bottom=${Math.round(hit.y + hit.height)}, ` +
+      `safeBottom=${Math.round(hit.safeBottom)})\n`,
+    );
     return { count: 0, labels: [] };
   }
 
@@ -628,13 +751,21 @@ export async function annotateMenusStep(page: Page, stepKey: string): Promise<Me
   const full = { left: boxLeft, top: boxTop, width: boxRight - boxLeft, height: boxBottom - boxTop };
 
   const gap = 6;
-  const shortHorizontal = stepKey === "open" ? 18 : stepKey === "add" ? 34 : 60;
+  // The structure list has a 22px gap before the second Bulk Select on both
+  // gx and earthenchem. Keep the below pointer, but use a short right pointer
+  // if another site leaves less than 20px below.
+  const shortHorizontal = stepKey === "open" ? 18 : stepKey === "add" ? 34 : stepKey === "structure" ? 18 : 60;
   const horizontalH = 24;
   const verticalW = 24;
-  const verticalH = 20;
+  // The structure list has a 22px gap before the second Bulk Select row.
+  // A 16px arrow plus a 4px gap fits without touching that control.
+  const verticalH = stepKey === "structure" ? 16 : 20;
+  const belowGap = stepKey === "structure" ? 4 : gap;
   const canRight = vw - boxRight >= shortHorizontal + gap + 4;
   const canLeft = boxLeft >= shortHorizontal + gap + 4;
-  const canBelow = vh - boxBottom >= verticalH + gap + 4;
+  const canBelow = stepKey === "structure"
+    ? hit.belowRoom >= 20
+    : hit.safeBottom - boxBottom >= verticalH + gap + 4;
   const canAbove = boxTop >= verticalH + gap + 4;
   const fallback: ArrowSide[] = ["right", "left", "below", "above"];
   const order = [preferred[stepKey], ...fallback.filter((s) => s !== preferred[stepKey])];
@@ -663,7 +794,7 @@ export async function annotateMenusStep(page: Page, stepKey: string): Promise<Me
     ay = boxTop - gap - ah;
   } else {
     ax = centerX - aw / 2;
-    ay = boxBottom + gap;
+    ay = boxBottom + belowGap;
   }
   ax = Math.max(4, Math.min(ax, vw - aw - 4));
   ay = Math.max(4, Math.min(ay, vh - ah - 4));
@@ -743,6 +874,7 @@ export async function captureMenusScreenshot(page: Page, mask?: Locator[]): Prom
 export async function restoreMenusStep(page: Page, stepKey: string): Promise<void> {
   await clearMenusTargets(page);
   await clearMenusAnnotations(page);
+  await restoreMenusChrome(page);
   await parkMenusMouse(page);
   if (stepKey === "item-settings") {
     await ensureFirstItemCollapsed(page);

@@ -400,3 +400,28 @@ restart to pick up code; web bakes code into its image, so it needs a rebuild.
   Chapter 1 login-step order fix and still passed at 98.
 - Staging was restored to `[mediaSection]` after the Chapter 1–3 scan, and
   the three superseded scans plus their screenshot prefixes were deleted.
+
+## Menus capture and quality false pass (2026-10-21)
+
+- earthenchem scan `df15086f-b00c-45c0-8e80-e1e6b4ec3a77` returned 10/10
+  figures and quality 98, but Figure 17.2 was invalid. The red box covered the
+  sticky **Save Menu** footer and only a sliver of the list; the arrow pointed
+  at that clipped box. A high quality score is not proof that the target is
+  in frame. Always inspect the Figure 17.2 pixels on a fresh site.
+- Root cause on earthenchem: three direct-child notices (Hide My Site,
+  ElementsKit Lite, Astra) added 367px. `#menu-to-edit` started at y=908
+  while the sticky `#nav-menu-footer` started at y=940, so the list was both
+  below the fold and under the footer. `prepareMenusStep` tagged it without
+  scrolling, and the annotator clipped the box to the viewport.
+- Fix: hide only direct-child page notices
+  (`.wrap > .notice/.updated`, `#wpbody-content > .notice/.updated`) and keep
+  `.notice-error` plus in-panel warnings such as the ElementsKit mega-menu
+  note. Scroll every tagged target with 72px top and 16px footer clearance.
+  Do not draw a box if the target still crosses the footer or viewport; log
+  the real top/bottom/safeBottom instead.
+- The menu list has only a 22px gap before the second **Bulk Select** row on
+  both gx and earthenchem. A 16px below arrow plus a 4px gap fits exactly;
+  keep gx's below pointer and avoid touching the control. Direct Playwright
+  checks on earthenchem and gx drew one box on all ten steps, with top notices
+  hidden and no menu changes.
+
