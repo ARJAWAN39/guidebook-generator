@@ -35,6 +35,8 @@ import {
 import { DEFAULT_SCAN_LIMITS, EMPTY_PROGRESS, type CoverageReport, type ScanProgress } from "./types";
 import { SECTION_REGISTRY, sectionIdForPlanStep } from "../sections/registry";
 import { fullGuideEnabled } from "../sections/guide";
+import { ensureEditorReady } from "../sections/editor-recovery";
+import { memorySnapshot, memorySummary } from "./memory";
 import {
   annotateEl1Step,
   captureEl1Screenshot,
@@ -919,6 +921,19 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
         if (isEl1Owned) {
           await prepareEl1Step(targetPage, planStep.id.replace("el1-", ""));
         }
+        if (isElementorStep) {
+          // Elementor can come up in Safe Mode ("Can't Edit?"): the post lock
+          // is still held, the editor never boots, and the step burns minutes
+          // before it fails. Wait the lock out and reload once instead.
+          const editorState = await ensureEditorReady(targetPage, {
+            tag: `step ${stepNum} ${planStep.title}`,
+          });
+          if (editorState === "safe-mode") {
+            throw new Error(
+              `Elementor editor stayed locked (Safe Mode) for "${planStep.title}"; another editing session holds the post lock`,
+            );
+          }
+        }
         if (task) {
           await task.owner.prepare(targetPage, task.key);
         }
@@ -927,38 +942,62 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
         await checkControl();
         const sectionTag = sectionIdForPlanStep(planStep) || "generic";
         const stepTag = `step ${stepNum} (${planStep.title})`;
-        let annotationResult: { count: number; labels: string[] };
-        try {
-          annotationResult = isEntryMethodAOwned
-            ? await annotateEntryMethodA(targetPage)
-            : isArrivalElementorOwned
-                ? await annotateArrivalElementor(targetPage)
-                : isEntryMethodBOwned
-                  ? await annotateEntryMethodB(targetPage)
-                  : isEl1Owned
-                    ? await annotateEl1Step(targetPage, planStep.id.replace("el1-", ""))
-                    : task
-                      ? await task.owner.annotate(targetPage, task.key)
-                      : await injectVisualAnnotations(targetPage, {
-                  stepNumber: stepNum,
-                  highlightSelectors: highlightSelectors.length > 0 ? highlightSelectors : ["#elementor-panel, .page-title-action, #the-list, #wpbody-content"],
-                  calloutText: planStep.title,
-                  labels: highlightLabels.length > 0 ? highlightLabels : ["Main Action Area"],
-                });
-        } catch (error) {
-          const reason = error instanceof Error ? error.message : String(error);
-          process.stdout.write(`[${tabName.toUpperCase()} Step ${stepNum}/${planSteps.length}] ${planStep.title} -> Annotation failed: ${reason}\n`);
+        const annotateOnce = async (): Promise<{ count: number; labels: string[] }> => {
+          try {
+            return isEntryMethodAOwned
+              ? await annotateEntryMethodA(targetPage)
+              : isArrivalElementorOwned
+                  ? await annotateArrivalElementor(targetPage)
+                  : isEntryMethodBOwned
+                    ? await annotateEntryMethodB(targetPage)
+                    : isEl1Owned
+                      ? await annotateEl1Step(targetPage, planStep.id.replace("el1-", ""))
+                      : task
+                        ? await task.owner.annotate(targetPage, task.key)
+                        : await injectVisualAnnotations(targetPage, {
+                    stepNumber: stepNum,
+                    highlightSelectors: highlightSelectors.length > 0 ? highlightSelectors : ["#elementor-panel, .page-title-action, #the-list, #wpbody-content"],
+                    calloutText: planStep.title,
+                    labels: highlightLabels.length > 0 ? highlightLabels : ["Main Action Area"],
+                  });
+          } catch (error) {
+            const reason = error instanceof Error ? error.message : String(error);
+            process.stdout.write(`[${tabName.toUpperCase()} Step ${stepNum}/${planSteps.length}] ${planStep.title} -> Annotation failed: ${reason}\n`);
+            await recordFinding({
+              scanId,
+              severity: "warning",
+              kind: "annotation_failed",
+              url: redactUrl(targetPage.url()),
+              message: `${sectionTag} ${stepTag}: annotation threw: ${reason}`,
+              metadata: { section: sectionTag, stepNumber: stepNum, title: planStep.title },
+            }).catch(() => undefined);
+            await clearVisualAnnotations(targetPage).catch(() => undefined);
+            return { count: 0, labels: [] };
+          }
+        };
+        let annotationResult: { count: number; labels: string[] } = await annotateOnce();
+        // One rescue for a broken editor session: reload, rebuild the state
+        // the figure shows, annotate again. The prepare re-creates that state
+        // (el7 duplicates the section again), so the picture stays truthful.
+        const rescueEditorStep = async (): Promise<{ count: number; labels: string[] }> => {
+          process.stdout.write(
+            `[${tabName.toUpperCase()} Step ${stepNum}/${planSteps.length}] ${planStep.title} -> Reloading the editor for one rescue attempt\n`,
+          );
           await recordFinding({
             scanId,
             severity: "warning",
-            kind: "annotation_failed",
+            kind: "capture_rescue",
             url: redactUrl(targetPage.url()),
-            message: `${sectionTag} ${stepTag}: annotation threw: ${reason}`,
+            message: `${sectionTag} ${stepTag}: editor state was unusable; reloading and trying once more.`,
             metadata: { section: sectionTag, stepNumber: stepNum, title: planStep.title },
           }).catch(() => undefined);
-          await clearVisualAnnotations(targetPage).catch(() => undefined);
-          annotationResult = { count: 0, labels: [] };
-        }
+          await targetPage.reload({ waitUntil: "domcontentloaded", timeout: 30_000 }).catch(() => undefined);
+          await ensureEditorReady(targetPage, { tag: `rescue step ${stepNum}` });
+          if (task) await task.owner.prepare(targetPage, task.key);
+          await checkControl();
+          return annotateOnce();
+        };
+
         if (annotationResult.count === 0) {
           process.stdout.write(`[${tabName.toUpperCase()} Step ${stepNum}/${planSteps.length}] ${planStep.title} -> Empty annotation: no boxes drawn\n`);
           await recordFinding({
@@ -969,7 +1008,10 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
             message: `${sectionTag} ${stepTag}: annotator drew zero boxes (labels: ${(annotationResult.labels || []).join(", ") || "none"})`,
             metadata: { section: sectionTag, stepNumber: stepNum, title: planStep.title },
           }).catch(() => undefined);
-          if (fullGuideEnabled()) {
+          if (isElementorStep && task) {
+            annotationResult = await rescueEditorStep();
+          }
+          if (annotationResult.count === 0 && fullGuideEnabled()) {
             throw new Error(
               `Annotation produced zero boxes for "${planStep.title}" (${planStep.id}); refusing a figure with no pointer`,
             );
@@ -1108,6 +1150,12 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
           await restoreEl1Step(targetPage, planStep.id.replace("el1-", ""));
         } else if (task) {
           viewport = await task.owner.capture(targetPage, [piiMask]);
+          if (!viewport && isElementorStep) {
+            // The renderer stalled (host memory pressure) or the editor
+            // session went bad. One rescue, then give up with the reason.
+            annotationResult = await rescueEditorStep();
+            viewport = await task.owner.capture(targetPage, [piiMask]);
+          }
           await task.owner.restore(targetPage, task.key);
         } else {
           let lastShotError = "";
@@ -1754,6 +1802,9 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
     // 7. AI Guidebook Synthesis Stage
     await updateScan(scanId, { stage: "synthesizing", progress });
     let guidebook: GuidebookOutput;
+    // Set when the book is complete only in part: the scan ends as "partial"
+    // with the reason, and the figures can still be repaired by hand.
+    let incompleteGuidebook: GuidebookIntegrityError | null = null;
     // Render from every captured step, not from representativeSteps. The
     // representative list is a deduplicated view for understanding; chapter
     // renderers select exact step ids, and repeated screens (five Media
@@ -1762,12 +1813,32 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
     try {
       guidebook = await timed("synthesis", () => synthesizeGuidebook(plan, executedSteps, siteContext, understanding));
     } catch (e) {
-      // Missing figures and crawler-only copy are deterministic defects. A
-      // blueprint fallback would only hide them behind a different renderer.
-      if (e instanceof GuidebookIntegrityError) throw e;
-      console.warn("synthesizeGuidebook error, using blueprint fallback:", e);
-      const archetypeKey = detectWebsiteArchetype(siteContext.detectedComponents, siteContext.postTypes, siteContext.adminMenus);
-      guidebook = synthesizeWithBlueprint(plan, executedSteps, siteContext, ARCHETYPE_BLUEPRINTS[archetypeKey], understanding);
+      if (e instanceof GuidebookIntegrityError) {
+        if (e.retryable && !options.finalAttempt) {
+          // Environmental failure (stalled renderer, locked editor): the same
+          // steps captured fine minutes ago, so run the scan again before
+          // telling anyone the book is incomplete. The outer catch re-queues
+          // the job with this reason.
+          throw e;
+        }
+        // Keep the partial book: the operator can recapture the missing
+        // figures and regenerate instead of waiting for a whole new scan.
+        if (!e.guidebook) throw e;
+        guidebook = e.guidebook;
+        incompleteGuidebook = e;
+        await recordFinding({
+          scanId,
+          severity: "error",
+          kind: "guidebook_incomplete",
+          url: redactUrl(siteContext.siteUrl),
+          message: e.message,
+          metadata: { code: e.code, retryable: e.retryable },
+        }).catch(() => undefined);
+      } else {
+        console.warn("synthesizeGuidebook error, using blueprint fallback:", e);
+        const archetypeKey = detectWebsiteArchetype(siteContext.detectedComponents, siteContext.postTypes, siteContext.adminMenus);
+        guidebook = synthesizeWithBlueprint(plan, executedSteps, siteContext, ARCHETYPE_BLUEPRINTS[archetypeKey], understanding);
+      }
     }
 
     // Optional, capability-gated modules that lost a screen are left out of
@@ -1852,28 +1923,35 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
     };
 
     // Profiler summary: full stage table to stdout plus one info finding
-    // so timings are queryable per scan without log access.
+    // so timings are queryable per scan without log access. Memory pressure
+    // rides along: a stalled renderer is almost always the host swapping.
     {
       const total = stageTimings.reduce((sum, t) => sum + t.ms, 0);
       process.stdout.write(`[TIMING] summary total-tracked=${total}ms wall=${Date.now() - startedAt}ms\n`);
       for (const t of stageTimings) process.stdout.write(`[TIMING]   ${t.stage}: ${t.ms}ms\n`);
+      const memory = memorySnapshot();
+      process.stdout.write(`[TIMING] memory ${memorySummary(memory)}\n`);
       await recordFinding({
         scanId,
         severity: "info",
         kind: "scan_profile",
-        message: `Stage timings: ${stageTimings.map((t) => `${t.stage}=${(t.ms / 1000).toFixed(1)}s`).join(", ")}.`,
-        metadata: { timings: stageTimings },
+        message:
+          `Stage timings: ${stageTimings.map((t) => `${t.stage}=${(t.ms / 1000).toFixed(1)}s`).join(", ")}. ` +
+          `Memory: ${memorySummary(memory)}.`,
+        metadata: { timings: stageTimings, memory },
       }).catch(() => undefined);
     }
 
     // 8. Complete Scan Successfully
     await updateScan(scanId, {
-      status: "completed",
-      stage: "complete",
+      status: incompleteGuidebook ? "partial" : "completed",
+      stage: incompleteGuidebook ? "finalizing" : "complete",
       progress,
       detectedComponents: [...components].sort(),
       coverage,
       generatedGuidebook: guidebook,
+      errorCode: incompleteGuidebook ? incompleteGuidebook.code : null,
+      errorMessage: incompleteGuidebook ? incompleteGuidebook.message.slice(0, 2_000) : null,
       completed: true,
     });
 
@@ -1905,6 +1983,19 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
 
     if (error instanceof GuidebookIntegrityError) {
       const message = redactSensitiveText(error.message);
+      if (error.retryable && !options.finalAttempt) {
+        // Run the scan again: the missing figures failed for an environmental
+        // reason, not because the screen is unreachable.
+        await updateScan(scanId, {
+          status: "queued",
+          stage: "queued",
+          progress,
+          errorCode: "retrying_scan",
+          errorMessage: message.slice(0, 2_000),
+        });
+        deleteSecretAtEnd = true;
+        throw error;
+      }
       await updateScan(scanId, {
         status: "failed",
         stage: "synthesizing",

@@ -118,6 +118,13 @@ import {
   prepareEl11Step,
   restoreEl11Step,
 } from "../sections/section-3-elementor-11";
+import {
+  annotateOptionalModuleStep,
+  captureOptionalModuleScreenshot,
+  isOptionalModuleStep,
+  prepareOptionalModuleStep,
+  restoreOptionalModuleStep,
+} from "../sections/optional/owner";
 
 /**
  * Section-owned task handlers (el2–el11): prepare → annotate → capture →
@@ -151,6 +158,9 @@ export const TASK_OWNERS: SectionTaskOwner[] = [
   { prefix: "el9-", owns: isEl9Step, prepare: prepareEl9Step, annotate: annotateEl9Step, capture: captureEl9Screenshot, restore: restoreEl9Step },
   { prefix: "el10-", owns: isEl10Step, prepare: prepareEl10Step, annotate: annotateEl10Step, capture: captureEl10Screenshot, restore: restoreEl10Step },
   { prefix: "el11-", owns: isEl11Step, prepare: prepareEl11Step, annotate: annotateEl11Step, capture: captureEl11Screenshot, restore: restoreEl11Step },
+  // Optional, capability-gated modules land on plugin screens with their own
+  // layout; they need their own owner to find a target worth pointing at.
+  { prefix: "opt-", owns: isOptionalModuleStep, prepare: prepareOptionalModuleStep, annotate: annotateOptionalModuleStep, capture: captureOptionalModuleScreenshot, restore: restoreOptionalModuleStep },
 ];
 
 export function taskOwnerFor(step: PlanStep): { owner: SectionTaskOwner; key: string } | null {

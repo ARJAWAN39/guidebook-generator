@@ -14,15 +14,26 @@ import { findCrawlerMetaLanguage } from "./copy-audit";
  */
 export class GuidebookIntegrityError extends Error {
   readonly code: string;
+  /**
+   * True when the problem is environmental (a stalled renderer, a locked
+   * editor) and a fresh attempt can fix it. Permanent problems (wrong page,
+   * blocked access, bad copy) are not worth re-running the whole scan.
+   */
+  readonly retryable: boolean;
+  /** The book as it stands, so a partial scan can still be repaired. */
+  readonly guidebook?: GuidebookOutput;
 
-  constructor(code: string, message: string) {
+  constructor(code: string, message: string, options: { retryable?: boolean; guidebook?: GuidebookOutput } = {}) {
     super(message);
     this.name = "GuidebookIntegrityError";
     this.code = code;
+    this.retryable = options.retryable ?? false;
+    this.guidebook = options.guidebook;
   }
 }
 
-function assertReaderFacingCopy(markdown: string): void {  const findings = findCrawlerMetaLanguage(markdown);
+function assertReaderFacingCopy(markdown: string): void {
+  const findings = findCrawlerMetaLanguage(markdown);
   if (findings.length > 0) {
     throw new GuidebookIntegrityError(
       "guidebook_copy_invalid",
@@ -62,15 +73,33 @@ function optionalModuleOmissions(
   return [...modules.values()].filter((entry) => entry.missing.length > 0);
 }
 
-function assertEveryPlannedFigureCaptured(
+/**
+ * Reasons that mean "the environment got in the way", not "this screen will
+ * never work". A stalled renderer or a locked editor is worth another run.
+ */
+const TRANSIENT_CAPTURE_REASON =
+  /screenshot|timed out|timeout|rendering delay|renderer|editor|safe mode|not usable|unresponsive|stalled/i;
+
+interface FigureIntegrity {
+  failures: PlanStep[];
+  coreCount: number;
+  message: string;
+  retryable: boolean;
+}
+
+/**
+ * Core figures that never made it into the book. Optional, capability-gated
+ * modules are allowed to lose a screen; core chapters are not.
+ */
+function findMissingCoreFigures(
   plan: AutomationPlan,
   selected: ExecutedStep[],
   executed: ExecutedStep[],
-): void {
-  if (!fullGuideEnabled()) return;
+): FigureIntegrity | null {
+  if (!fullGuideEnabled()) return null;
 
   const planned = plan.sections.flatMap((section) => section.steps);
-  if (planned.length === 0) return;
+  if (planned.length === 0) return null;
 
   const selectedById = new Map(selected.map((step) => [step.step.id, step]));
   const executedById = new Map(executed.map((step) => [step.step.id, step]));
@@ -92,7 +121,7 @@ function assertEveryPlannedFigureCaptured(
   });
 
   const failures = [...missing, ...dropped];
-  if (failures.length === 0) return;
+  if (failures.length === 0) return null;
 
   const reasons = failures.slice(0, 8).map((step) => {
     const captured = executedById.get(step.id);
@@ -100,11 +129,18 @@ function assertEveryPlannedFigureCaptured(
     return `${step.sectionTitle} #${step.stepNumber} ${step.title} (${step.id})${reason}`;
   });
   const suffix = failures.length > reasons.length ? `; and ${failures.length - reasons.length} more` : "";
-  throw new GuidebookIntegrityError(
-    "guidebook_missing_figures",
+  const message =
     `Guidebook incomplete: ${failures.length} of ${core.length} planned core figures have no usable screenshot. ` +
-      `Re-run the scan after fixing capture. Missing: ${reasons.join("; ")}${suffix}.`,
-  );
+    `Missing: ${reasons.join("; ")}${suffix}.`;
+
+  // Every failure must be environmental for a re-run to be worth it.
+  const retryable = failures.every((step) => {
+    const captured = executedById.get(step.id);
+    const reason = captured?.exclusionReason || "";
+    return TRANSIENT_CAPTURE_REASON.test(reason);
+  });
+
+  return { failures, coreCount: core.length, message, retryable };
 }
 
 export interface ExecutedStep {
@@ -537,7 +573,7 @@ function synthesizeBeginnerGuidebook(
   // section-2's `${cleanUrl}/wp-admin/` link never doubles the path.
   const cleanUrl = context.siteUrl.replace(/\/+$/, "").replace(/\/wp-admin$/, "");
   const guideSteps = selectGuideSteps(executedSteps);
-  assertEveryPlannedFigureCaptured(plan, guideSteps, executedSteps);
+  const integrity = findMissingCoreFigures(plan, guideSteps, executedSteps);
   const usedStepIds = new Set<string>();
   const exampleFileStem = domain.replace(/[^a-z0-9]+/gi, "-").replace(/^-+|-+$/g, "").toLowerCase() || "website";
   const businessType = understanding?.businessType || blueprint.description || "WordPress website";
@@ -581,7 +617,9 @@ function synthesizeBeginnerGuidebook(
     return out;
   };
 
-  const sections = guideSections(context);
+  // The plan carries the capabilities detected during the scan, so a
+  // regenerated book keeps exactly the optional chapters the scan had.
+  const sections = guideSections(context, plan.capabilities);
   const { taken, find } = claimGuideSteps(guideSteps, sections);
 
   const renderCtx = {
@@ -651,7 +689,7 @@ function synthesizeBeginnerGuidebook(
   const markdown = sanitizeGuidebookMarkdown(md);
   assertReaderFacingCopy(markdown);
 
-  return {
+  const output: GuidebookOutput = {
     title: `Website Operations Handbook for ${domain}`,
     summary,
     markdown,
@@ -661,6 +699,18 @@ function synthesizeBeginnerGuidebook(
     sections: beginnerSections,
     omittedModules,
   };
+
+  // The book is built either way, so an incomplete scan can still be
+  // repaired by the operator (recapture the missing figures, then
+  // regenerate). The error carries the book and the reason.
+  if (integrity) {
+    throw new GuidebookIntegrityError("guidebook_missing_figures", integrity.message, {
+      retryable: integrity.retryable,
+      guidebook: output,
+    });
+  }
+
+  return output;
 }
 
 export function synthesizeWithBlueprint(

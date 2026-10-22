@@ -20,6 +20,7 @@ import { buildEl9Steps } from "../sections/section-3-elementor-9";
 import { buildEl10Steps } from "../sections/section-3-elementor-10";
 import { buildEl11Steps } from "../sections/section-3-elementor-11";
 import { guideSections, planGuideSteps } from "../sections/guide";
+import { detectCapabilities, type CapabilityId } from "../sections/capabilities";
 export { pinDashboardHighlights };
 
 export interface PlanStep {
@@ -62,6 +63,12 @@ export interface AutomationPlan {
   guideTitle: string;
   summary: string;
   targetAudience: string;
+  /**
+   * Capabilities detected on the site at planning time. Stored with the plan
+   * so a regenerated book keeps the same optional chapters as the scan that
+   * produced it.
+   */
+  capabilities?: CapabilityId[];
   sections: Array<{
     title: string;
     description: string;
@@ -1102,6 +1109,7 @@ export function generateDeterministicPlan(
       guideTitle: `${context.siteTitle || "WordPress"} Website User Guide`,
       summary: renderedChapters ? `Combined guide: ${renderedChapters}.` : "Combined guide.",
       targetAudience: "Client content managers",
+      capabilities: detectCapabilities(context),
       sections: [
         {
           title: "Website Operations Handbook",

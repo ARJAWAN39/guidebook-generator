@@ -1,7 +1,13 @@
 import { NextResponse } from "next/server";
 import { assertScanAccess, getScanSnapshot, updateScan } from "@/lib/scans/db";
 import { screenshotApiUrl } from "@/lib/scans/guidebook-urls";
-import { synthesizeGuidebook, synthesizeWithBlueprint, type ExecutedStep, type GuidebookOutput } from "@/lib/ai/synthesizer";
+import {
+  GuidebookIntegrityError,
+  synthesizeGuidebook,
+  synthesizeWithBlueprint,
+  type ExecutedStep,
+  type GuidebookOutput,
+} from "@/lib/ai/synthesizer";
 import { detectWebsiteArchetype, ARCHETYPE_BLUEPRINTS } from "@/lib/ai/archetypes";
 import type { AutomationPlan, SiteDiscoveryContext } from "@/lib/ai/planner";
 import { ensureFrontendSteps } from "@/lib/ai/planner";
@@ -120,12 +126,20 @@ export async function POST(request: Request, { params }: { params: Promise<{ sca
     });
 
     let newGuidebook: GuidebookOutput;
+    let incompleteReason: string | null = null;
     try {
       newGuidebook = await synthesizeGuidebook(plan, executedSteps, siteContext, snapshot.understanding);
     } catch (e) {
-      console.warn("synthesizeGuidebook error in resynthesize, falling back to blueprint:", e);
-      const archetypeKey = detectWebsiteArchetype(siteContext.detectedComponents, siteContext.postTypes, siteContext.adminMenus);
-      newGuidebook = synthesizeWithBlueprint(plan, executedSteps, siteContext, ARCHETYPE_BLUEPRINTS[archetypeKey], snapshot.understanding);
+      if (e instanceof GuidebookIntegrityError && e.guidebook) {
+        // The book is missing figures. Keep it, say why, and let the operator
+        // recapture the missing screens and regenerate.
+        newGuidebook = e.guidebook;
+        incompleteReason = e.message;
+      } else {
+        console.warn("synthesizeGuidebook error in resynthesize, falling back to blueprint:", e);
+        const archetypeKey = detectWebsiteArchetype(siteContext.detectedComponents, siteContext.postTypes, siteContext.adminMenus);
+        newGuidebook = synthesizeWithBlueprint(plan, executedSteps, siteContext, ARCHETYPE_BLUEPRINTS[archetypeKey], snapshot.understanding);
+      }
     }
 
     // Update database record (including the upgraded plan so the AI Action
@@ -143,6 +157,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ sca
     return NextResponse.json(
       {
         success: true,
+        incomplete: Boolean(incompleteReason),
+        incompleteReason,
         guidebook: newGuidebook,
         snapshot: updatedSnapshot,
       },

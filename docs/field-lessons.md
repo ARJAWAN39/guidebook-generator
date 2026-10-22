@@ -425,3 +425,38 @@ restart to pick up code; web bakes code into its image, so it needs a rebuild.
   checks on earthenchem and gx drew one box on all ten steps, with top notices
   hidden and no menu changes.
 
+
+## Editor lock, renderer stall, and a repairable book (2026-10-22)
+
+- gx scan `a44a2a02` failed with "2 of 83 planned core figures have no
+  usable screenshot" (el7-verify-copy, el8-publish-states). The worker log
+  showed `annotate=25221ms shot=92465ms` and `annotate=92526ms shot=45892ms`
+  against a normal 2-8s / 1-3s, plus "Elementor visual builder gave up
+  loading (visible Can't-Edit notice)". The same steps captured fine in the
+  previous scan (3115adda), so this was a stall, not a broken selector.
+- Elementor's **"Can't Edit? / Safe Mode"** screen means the post lock is
+  still held (Elementor frees it after about a minute). The editor never
+  boots, the annotation waits ~90s for a button that cannot appear, and the
+  screenshot then times out. Detect the state (`classifyEditorState`),
+  wait the lock out, reload once, and fail fast if it is still locked —
+  never spend minutes on a page that will not render.
+- A 92-second screenshot is the host swapping: the staging box had 8 GB RAM
+  and a 1 GB swap file that was 100% full (1019.5/1024 MiB). The scan
+  profile now records memory and swap so the cause is visible in the
+  findings. Growing swap is a host-level fix; the code only has to survive
+  the stall.
+- A failed capture must not poison the next step: rescue it in place
+  (reload → prepare → annotate → capture). The prepare re-creates the state
+  the figure shows (el7 duplicates the section again), so the rescued
+  picture stays truthful.
+- A missing figure is not always permanent. Classify the exclusion reason:
+  transient (screenshot timeout, locked editor) → retry the scan; permanent
+  (wrong page, blocked access) → fail now. When the retries are used up,
+  keep the book and end the scan as `partial` with the reason, so the
+  operator can recapture the few missing figures and regenerate instead of
+  waiting for a whole new scan.
+- Optional, capability-gated modules need their own capture owner. A
+  plugin screen (a React app, a custom settings page) has no `#wpbody-content
+  h1`, so the generic annotator drew zero boxes and the step was refused.
+  The owner waits for the screen to render and then points at the heading,
+  the main panel, or the admin menu entry for the page.

@@ -1,7 +1,7 @@
 import type { PlanStep, SiteDiscoveryContext } from "../ai/planner";
 import type { ExecutedStep } from "../ai/synthesizer";
 import { elementorTasksExtra, type SectionModule } from "./types";
-import { hasCapability } from "./capabilities";
+import { detectCapabilities, type CapabilityId } from "./capabilities";
 import { OPTIONAL_GUIDE_SECTIONS } from "./optional";
 import { section1 } from "./section-1";
 import { section2 } from "./section-2";
@@ -71,11 +71,17 @@ export function fullGuideEnabled(): boolean {
 /**
  * A module is included when the site has the capability it documents.
  * Modules with several capabilities are included when any one matches.
+ * The capability list can be supplied (a stored plan carries it) so a
+ * regenerated book keeps the same optional chapters as the original scan.
  */
-export function moduleEnabled(module: SectionModule, ctx: SiteDiscoveryContext): boolean {
-  if (module.capability) return hasCapability(ctx, module.capability);
+export function moduleEnabled(
+  module: SectionModule,
+  ctx: SiteDiscoveryContext,
+  detected: CapabilityId[] = detectCapabilities(ctx),
+): boolean {
+  if (module.capability) return detected.includes(module.capability);
   if (module.capabilities && module.capabilities.length > 0) {
-    return module.capabilities.some((capability) => hasCapability(ctx, capability));
+    return module.capabilities.some((capability) => detected.includes(capability));
   }
   return true;
 }
@@ -106,7 +112,10 @@ function withChapterNumber(module: SectionModule, chapterNumber: number): Sectio
  * a shop never gets a catalogue chapter, and a site without a backup plugin
  * never gets one either. Absent tools are omitted, not shown as gaps.
  */
-export function guideSections(ctx?: SiteDiscoveryContext): SectionModule[] {
+export function guideSections(
+  ctx?: SiteDiscoveryContext,
+  capabilities?: CapabilityId[],
+): SectionModule[] {
   if (!fullGuideEnabled()) return TEST_GUIDE_SECTIONS;
   if (!elementorTasksExtra()) {
     throw new Error(
@@ -114,7 +123,8 @@ export function guideSections(ctx?: SiteDiscoveryContext): SectionModule[] {
     );
   }
   if (!ctx) return FULL_GUIDE_SECTIONS;
-  const optional = OPTIONAL_GUIDE_SECTIONS.filter((module) => moduleEnabled(module, ctx));
+  const detected = capabilities ?? detectCapabilities(ctx);
+  const optional = OPTIONAL_GUIDE_SECTIONS.filter((module) => moduleEnabled(module, ctx, detected));
   return [
     ...FULL_GUIDE_SECTIONS,
     ...optional.map((module, index) => withChapterNumber(module, FULL_GUIDE_SECTIONS.length + index + 1)),

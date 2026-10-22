@@ -47,7 +47,7 @@ describe("step-dispatch", () => {
   });
 
   it("routes blog, media, menus, users, settings, and el2–el11 steps to task owners with stripped keys", () => {
-    expect(TASK_OWNERS.length).toBe(16);
+    expect(TASK_OWNERS.length).toBe(17);
     const blog = classifyStep(fakeStep({ id: "blog-categories", title: "Categories", urlPath: "edit.php" }));
     expect(blog.task?.owner.prefix).toBe("blog-");
     expect(blog.task?.key).toBe("categories");
@@ -69,6 +69,10 @@ describe("step-dispatch", () => {
     const el10 = classifyStep(fakeStep({ id: "el10-grid", title: "Widget Grid" }));
     expect(el10.task?.owner.prefix).toBe("el10-");
     expect(taskOwnerFor(fakeStep({ id: "el11-devices", title: "Responsive" }))?.key).toBe("devices");
+    // Optional, capability-gated modules own their own plugin screens.
+    const optional = classifyStep(fakeStep({ id: "opt-tool-cache", title: "LiteSpeed Cache", urlPath: "options-general.php?page=litespeed-cache-options" }));
+    expect(optional.task?.owner.prefix).toBe("opt-");
+    expect(optional.task?.key).toBe("tool-cache");
   });
 
   it("falls through to generic for unknown steps", () => {
