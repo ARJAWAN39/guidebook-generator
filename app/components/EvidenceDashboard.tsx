@@ -142,11 +142,31 @@ export default function EvidenceDashboard({ snapshot, session, onReset, onSnapsh
         <div>
           <div style={{ display: "flex", gap: "8px", alignItems: "center", marginBottom: "8px" }}>
             <span className={`badge ${snapshot.status === "completed" ? "badge-emerald" : "badge-pink"}`}>
-              {snapshot.status === "completed" ? "✅ Guidebook Ready" : snapshot.status}
+              {snapshot.status === "completed"
+                ? "✅ Guidebook Ready"
+                : snapshot.status === "partial"
+                  ? "⚠️ Incomplete — re-capture the missing figures"
+                  : snapshot.status}
             </span>
             {guidebook && <span className="badge badge-indigo">{guidebook.stepsCount} Steps Documented</span>}
             {guidebook && <span className="badge badge-pink">{guidebook.readTimeMinutes} Min Read</span>}
           </div>
+          {snapshot.status === "partial" && snapshot.error?.message && (
+            <div
+              style={{
+                marginTop: "10px",
+                padding: "10px 14px",
+                borderRadius: "8px",
+                fontSize: "0.85rem",
+                color: "#fecaca",
+                background: "rgba(239, 68, 68, 0.12)",
+                border: "1px solid rgba(239, 68, 68, 0.35)",
+              }}
+            >
+              <strong>This guidebook is not ready for handover yet.</strong> {snapshot.error.message}{" "}
+              Re-shoot the missing figures below, then the guide rebuilds itself.
+            </div>
+          )}
           <h1 style={{ fontSize: "1.8rem", fontWeight: "700" }}>{guidebook?.title || snapshot.title || "WordPress User Guidebook"}</h1>
           <p style={{ color: "var(--text-secondary)", fontSize: "0.9rem" }}>
             Target: <a href={snapshot.siteUrl} target="_blank" rel="noreferrer" style={{ color: "#38bdf8", textDecoration: "underline" }}>{snapshot.siteUrl}</a>
