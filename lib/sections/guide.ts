@@ -1,6 +1,8 @@
 import type { PlanStep, SiteDiscoveryContext } from "../ai/planner";
 import type { ExecutedStep } from "../ai/synthesizer";
 import { elementorTasksExtra, type SectionModule } from "./types";
+import { hasCapability } from "./capabilities";
+import { OPTIONAL_GUIDE_SECTIONS } from "./optional";
 import { section1 } from "./section-1";
 import { section2 } from "./section-2";
 import { section3 } from "./section-3-entry";
@@ -66,21 +68,64 @@ export function fullGuideEnabled(): boolean {
   return process.env.NODE_ENV !== "test";
 }
 
-export function guideSections(): SectionModule[] {
+/**
+ * A module is included when the site has the capability it documents.
+ * Modules with several capabilities are included when any one matches.
+ */
+export function moduleEnabled(module: SectionModule, ctx: SiteDiscoveryContext): boolean {
+  if (module.capability) return hasCapability(ctx, module.capability);
+  if (module.capabilities && module.capabilities.length > 0) {
+    return module.capabilities.some((capability) => hasCapability(ctx, capability));
+  }
+  return true;
+}
+
+function chapterSlug(title: string): string {
+  return title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+/** Optional modules get their chapter number at assembly time. */
+function withChapterNumber(module: SectionModule, chapterNumber: number): SectionModule {
+  const title = module.chapterTitle ?? module.title;
+  return {
+    ...module,
+    chapterNumber,
+    guideTitle: `${chapterNumber}. ${title}`,
+    tocLine: `- [${chapterNumber}. ${title}](#${chapterNumber}-${chapterSlug(title)})`,
+  };
+}
+
+/**
+ * The chapters of this guidebook.
+ *
+ * The core 19 chapters are always there. Optional chapters follow, and only
+ * the ones whose plugin the site actually has are included: a site without
+ * a shop never gets a catalogue chapter, and a site without a backup plugin
+ * never gets one either. Absent tools are omitted, not shown as gaps.
+ */
+export function guideSections(ctx?: SiteDiscoveryContext): SectionModule[] {
   if (!fullGuideEnabled()) return TEST_GUIDE_SECTIONS;
   if (!elementorTasksExtra()) {
     throw new Error(
       "Full guide requires ELEMENTOR_TASKS_EXTRA=1 so the Elementor editing chapters (el3–el11) have registered task owners.",
     );
   }
-  return FULL_GUIDE_SECTIONS;
+  if (!ctx) return FULL_GUIDE_SECTIONS;
+  const optional = OPTIONAL_GUIDE_SECTIONS.filter((module) => moduleEnabled(module, ctx));
+  return [
+    ...FULL_GUIDE_SECTIONS,
+    ...optional.map((module, index) => withChapterNumber(module, FULL_GUIDE_SECTIONS.length + index + 1)),
+  ];
 }
 
 /** Plan steps for the combined guide, in reading order, renumbered. */
 export function planGuideSteps(
   ctx: SiteDiscoveryContext,
   pointAtEditor: (steps: PlanStep[]) => void,
-  sections: SectionModule[] = guideSections(),
+  sections: SectionModule[] = guideSections(ctx),
 ): PlanStep[] {
   let idx = 1;
   const steps: PlanStep[] = [];

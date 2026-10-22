@@ -48,6 +48,13 @@ export interface PlanStep {
    * the prepare hook opens, so analysis/pageState describe the same pixels.
    */
   prepareBeforeAnalysis?: boolean;
+  /**
+   * Set on steps that belong to an optional, capability-gated module. The
+   * full-guide completeness check ignores these steps: an optional module
+   * that cannot be captured is dropped from the book instead of failing the
+   * whole guide.
+   */
+  optionalModule?: string;
 }
 
 export interface AutomationPlan {
@@ -1077,9 +1084,10 @@ export function generateDeterministicPlan(
   }
 
   if (guidebookSectionScope() === "guide") {
-    // Full combined guide: steps come from guideSections() (same list the
-    // synthesizer renders), so plan and guide can never drift apart.
-    const sections = guideSections();
+    // Full combined guide: steps come from guideSections(context) (same list
+    // the synthesizer renders), so plan and guide can never drift apart.
+    // Optional chapters are included only when the site has the plugin.
+    const sections = guideSections(context);
     const editorUrl = context.elementorUrl || undefined;
     const steps = planGuideSteps(context, (part) => {
       for (const st of part) {

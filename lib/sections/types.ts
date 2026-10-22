@@ -1,5 +1,6 @@
 import type { PlanStep, SiteDiscoveryContext } from "../ai/planner";
 import type { ExecutedStep } from "../ai/synthesizer";
+import type { CapabilityId } from "./capabilities";
 
 /** Public homepage origin — siteUrl is stored with /wp-admin, which would land on the dashboard. */
 export function publicSiteOrigin(siteUrl: string): string {
@@ -58,6 +59,20 @@ export interface SectionModule {
   tocLine?: string;
   /** Fixed steps count (e.g. text-only sections); defaults to shots count. */
   fixedStepsCount?: number;
+  /**
+   * Optional modules are added to the book only when the site has the
+   * capability they document. A site without the plugin never sees the
+   * chapter: absent tools are omitted, never shown as gaps.
+   */
+  capability?: CapabilityId;
+  /** Include the module when any one of these capabilities is present. */
+  capabilities?: CapabilityId[];
+  /** Optional modules are dropped (not failed) when a figure is missing. */
+  optional?: boolean;
+  /** Chapter title without its number; the number is assigned at assembly. */
+  chapterTitle?: string;
+  /** Chapter number assigned during assembly; core modules keep their own. */
+  chapterNumber?: number;
   /** Keep only these planned steps when building the combined plan. */
   planFilter?: (steps: PlanStep[]) => PlanStep[];
   /** Ordered figure takes; each take claims matching executed steps. */
@@ -88,6 +103,8 @@ export interface GuideRenderContext {
   /** Capability signals from discovery, for plugin-gated render branches. */
   detectedComponents?: string[];
   adminMenus?: Array<{ title: string; url: string; subItems?: Array<{ title: string; url: string }> }>;
+  /** Chapter number for optional modules, assigned during assembly. */
+  chapterNumber?: number;
 }
 
 /** One ordered figure take within a section. */

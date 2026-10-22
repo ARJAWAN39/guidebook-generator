@@ -22,14 +22,44 @@ export class GuidebookIntegrityError extends Error {
   }
 }
 
-function assertReaderFacingCopy(markdown: string): void {
-  const findings = findCrawlerMetaLanguage(markdown);
+function assertReaderFacingCopy(markdown: string): void {  const findings = findCrawlerMetaLanguage(markdown);
   if (findings.length > 0) {
     throw new GuidebookIntegrityError(
       "guidebook_copy_invalid",
       `Guidebook copy mentions scanner-only details (${findings.join(", ")}). Rewrite the reader-facing text before delivery.`,
     );
   }
+}
+
+/**
+ * Optional modules that lost a screen. The client book leaves them out; this
+ * list is what the operator sees in the scan findings.
+ */
+function optionalModuleOmissions(
+  plan: AutomationPlan,
+  executed: ExecutedStep[],
+): OptionalModuleOmission[] {
+  const executedById = new Map(executed.map((step) => [step.step.id, step]));
+  const modules = new Map<string, OptionalModuleOmission>();
+  for (const step of plan.sections.flatMap((section) => section.steps)) {
+    if (!step.optionalModule) continue;
+    const entry = modules.get(step.optionalModule) ?? {
+      id: step.optionalModule,
+      title: step.sectionTitle,
+      planned: 0,
+      captured: 0,
+      missing: [] as string[],
+    };
+    entry.planned += 1;
+    const captured = executedById.get(step.id);
+    if (captured && (captured.screenshotUrl || captured.fullPageScreenshotUrl)) {
+      entry.captured += 1;
+    } else {
+      entry.missing.push(step.title);
+    }
+    modules.set(step.optionalModule, entry);
+  }
+  return [...modules.values()].filter((entry) => entry.missing.length > 0);
 }
 
 function assertEveryPlannedFigureCaptured(
@@ -44,7 +74,10 @@ function assertEveryPlannedFigureCaptured(
 
   const selectedById = new Map(selected.map((step) => [step.step.id, step]));
   const executedById = new Map(executed.map((step) => [step.step.id, step]));
-  const missing = planned.filter((step) => {
+  // Optional, capability-gated modules may be dropped from the book when a
+  // screen cannot be captured. Only core chapters must be complete.
+  const core = planned.filter((step) => !step.optionalModule);
+  const missing = core.filter((step) => {
     const chosen = selectedById.get(step.id);
     if (chosen && (chosen.screenshotUrl || chosen.fullPageScreenshotUrl)) return false;
     const captured = executedById.get(step.id);
@@ -53,7 +86,7 @@ function assertEveryPlannedFigureCaptured(
 
   // A step may have a screenshot but still be dropped by the guide's
   // deduplicator. That is a different kind of missing figure; report it too.
-  const dropped = planned.filter((step) => {
+  const dropped = core.filter((step) => {
     if (missing.some((m) => m.id === step.id)) return false;
     return !selectedById.has(step.id);
   });
@@ -69,7 +102,7 @@ function assertEveryPlannedFigureCaptured(
   const suffix = failures.length > reasons.length ? `; and ${failures.length - reasons.length} more` : "";
   throw new GuidebookIntegrityError(
     "guidebook_missing_figures",
-    `Guidebook incomplete: ${failures.length} of ${planned.length} planned figures have no usable screenshot. ` +
+    `Guidebook incomplete: ${failures.length} of ${core.length} planned core figures have no usable screenshot. ` +
       `Re-run the scan after fixing capture. Missing: ${reasons.join("; ")}${suffix}.`,
   );
 }
@@ -107,6 +140,19 @@ export interface ExecutedStep {
   };
 }
 
+export interface OptionalModuleOmission {
+  /** Optional module id, e.g. "optional-ecommerce". */
+  id: string;
+  /** Chapter title of the module. */
+  title: string;
+  /** How many figures the module planned. */
+  planned: number;
+  /** How many of them were captured. */
+  captured: number;
+  /** Titles of the screens that could not be captured. */
+  missing: string[];
+}
+
 export interface GuidebookOutput {
   title: string;
   summary: string;
@@ -115,6 +161,8 @@ export interface GuidebookOutput {
   readTimeMinutes: number;
   archetype: string;
   qualityReport?: GuideQualityReport;
+  /** Optional modules that lost a screen and were left out of the book. */
+  omittedModules?: OptionalModuleOmission[];
   sections: Array<{
     title: string;
     description?: string;
@@ -533,30 +581,8 @@ function synthesizeBeginnerGuidebook(
     return out;
   };
 
-  const sections = guideSections();
+  const sections = guideSections(context);
   const { taken, find } = claimGuideSteps(guideSteps, sections);
-
-  const beginnerSections = sections.filter((entry) => entry.renderGuide).map((entry) => {
-    if (entry.fixedStepsCount !== undefined) return { title: entry.guideTitle ?? entry.title, stepsCount: entry.fixedStepsCount };
-    const steps = Object.values(taken[entry.id] ?? {}).flat();
-    return {
-      title: entry.guideTitle ?? entry.title,
-      stepsCount: steps.filter((s) => s.screenshotUrl || s.fullPageScreenshotUrl).length,
-    };
-  });
-
-  let md = `# WEBSITE HANDBOOK\n`;
-  md += `### Client Operations & Content Management Manual for ${domain}\n`;
-  md += `**CONFIDENTIAL & PROPRIETARY**\n\n`;
-  md += `This handbook is a step-by-step practical guide designed for content managers and website administrators with no technical background.\n\n`;
-  md += `*Prepared by Shinjiru Technology Sdn. Bhd. Web Design & Engineering Division.*\n\n`;
-  md += `---\n\n`;
-
-  md += `## Table of Contents\n\n`;
-  md += sections.filter((entry) => entry.renderGuide && entry.tocLine)
-    .map((entry) => entry.tocLine as string)
-    .join("\n");
-  md += `\n---\n\n`;
 
   const renderCtx = {
     domain,
@@ -567,14 +593,59 @@ function synthesizeBeginnerGuidebook(
     missingNote: MISSING_SCREENSHOT_NOTE,
     detectedComponents: context.detectedComponents,
     adminMenus: context.adminMenus,
+    chapterNumber: undefined as number | undefined,
   };
-  for (const entry of sections) {
-    if (!entry.renderGuide) continue;
-    md += entry.renderGuide(renderCtx, taken[entry.id] ?? {}, find);
+
+  // Render every chapter first: an optional chapter with nothing captured
+  // returns no text and is then left out of both the contents list and the
+  // book, so a missing plugin never appears as a gap.
+  const renderedChaptersList = sections
+    .filter((entry) => entry.renderGuide)
+    .map((entry) => {
+      const body = entry.renderGuide!(
+        { ...renderCtx, chapterNumber: entry.chapterNumber ?? renderCtx.chapterNumber },
+        taken[entry.id] ?? {},
+        find,
+      );
+      return { entry, body };
+    })
+    .filter((rendered) => rendered.body.trim().length > 0);
+
+  const beginnerSections = renderedChaptersList.map(({ entry }) => {
+    if (entry.fixedStepsCount !== undefined) {
+      return { title: entry.guideTitle ?? entry.title, stepsCount: entry.fixedStepsCount };
+    }
+    const steps = Object.values(taken[entry.id] ?? {}).flat();
+    return {
+      title: entry.guideTitle ?? entry.title,
+      stepsCount: steps.filter((s) => s.screenshotUrl || s.fullPageScreenshotUrl).length,
+    };
+  });
+
+  // Optional modules that lost a screen are reported for the operator. The
+  // client book simply does not cover what the site could not show.
+  const omittedModules = optionalModuleOmissions(plan, executedSteps);
+
+  let md = `# WEBSITE HANDBOOK\n`;
+  md += `### Client Operations & Content Management Manual for ${domain}\n`;
+  md += `**CONFIDENTIAL & PROPRIETARY**\n\n`;
+  md += `This handbook is a step-by-step practical guide designed for content managers and website administrators with no technical background.\n\n`;
+  md += `*Prepared by Shinjiru Technology Sdn. Bhd. Web Design & Engineering Division.*\n\n`;
+  md += `---\n\n`;
+
+  md += `## Table of Contents\n\n`;
+  md += renderedChaptersList
+    .map(({ entry }) => entry.tocLine)
+    .filter((line): line is string => Boolean(line))
+    .join("\n");
+  md += `\n---\n\n`;
+
+  for (const { body } of renderedChaptersList) {
+    md += body;
   }
 
-  const renderedChapters = sections.filter((entry) => entry.renderGuide)
-    .map((entry) => entry.title)
+  const renderedChapters = renderedChaptersList
+    .map(({ entry }) => entry.title)
     .join(", ");
   const summary = `Client operations guidebook for ${domain}${renderedChapters ? `: ${renderedChapters}` : ""}.`;
   const markdown = sanitizeGuidebookMarkdown(md);
@@ -588,6 +659,7 @@ function synthesizeBeginnerGuidebook(
     readTimeMinutes: Math.max(15, Math.ceil(md.split(/\s+/).length / 200)),
     archetype: blueprint.archetype,
     sections: beginnerSections,
+    omittedModules,
   };
 }
 

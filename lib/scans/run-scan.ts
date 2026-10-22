@@ -1770,6 +1770,22 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
       guidebook = synthesizeWithBlueprint(plan, executedSteps, siteContext, ARCHETYPE_BLUEPRINTS[archetypeKey], understanding);
     }
 
+    // Optional, capability-gated modules that lost a screen are left out of
+    // the book on purpose. Record what was dropped so the operator can see
+    // the gap instead of guessing why a chapter is missing.
+    for (const omission of guidebook.omittedModules || []) {
+      await recordFinding({
+        scanId,
+        severity: "warning",
+        kind: "optional_module_omitted",
+        url: redactUrl(siteContext.siteUrl),
+        message:
+          `Optional module "${omission.title}" (${omission.id}) captured ${omission.captured} of ${omission.planned} screens; ` +
+          `omitted from the guidebook: ${omission.missing.join(", ")}.`,
+        metadata: { module: omission.id, captured: omission.captured, planned: omission.planned, missing: omission.missing },
+      }).catch(() => undefined);
+    }
+
     await updateScan(scanId, { stage: "quality_review", progress });
     let qualityReport: GuideQualityReport;
     try {
