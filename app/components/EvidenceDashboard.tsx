@@ -48,9 +48,12 @@ export default function EvidenceDashboard({ snapshot, session, onReset, onSnapsh
     const needsElementorEntry =
       /elementor/i.test((snapshot.detectedComponents || []).join(" ")) ||
       /edit with elementor/i.test(markdownText);
-    const hasVisitSiteFigure = /!\[Figure[^]]*visit site/i.test(markdownText);
+    // The entry-path figures are the top admin bar (whose caption names the
+    // Visit Site shortcut) and the live-page Elementor shortcut. In
+    // JavaScript `[^]]` means "any character", so the class is `[^\]]`.
+    const hasVisitSiteFigure = /!\[Figure[^\]]*(visit site|top admin toolbar)/i.test(markdownText);
     const hasTopBarElementorFigure =
-      /!\[Figure[^]]*edit with elementor[^]]*shortcut/i.test(markdownText);
+      /!\[Figure[^\]]*edit with elementor[^\]]*shortcut/i.test(markdownText);
     const hasEntryFigures = hasVisitSiteFigure && (!needsElementorEntry || hasTopBarElementorFigure);
     const score = [
       hasGuidebook,

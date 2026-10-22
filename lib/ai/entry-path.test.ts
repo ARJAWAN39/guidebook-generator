@@ -98,4 +98,25 @@ describe("frontend entry-path backstop", () => {
     expect(report.warnings.some((w) => /without screenshots/i.test(w))).toBe(true);
     expect(report.warnings.some((w) => /visit site/i.test(w))).toBe(true);
   });
+
+  it("accepts the top admin bar and Elementor shortcut as the entry figures", async () => {
+    const report = await reviewGuidebookQuality(
+      {
+        title: "Handbook",
+        summary: "summary",
+        markdown: [
+          "# WEBSITE HANDBOOK",
+          "### 6.1 Method 1 (Step 1): Navigating from Dashboard to Live Website (\"Visit Site\")",
+          "![Figure 2.2 — WordPress Dashboard Top Admin Toolbar with Site Name and Visit Site](https://img/a.png)",
+          "![Figure 3.3 — Live Public Website with Edit with Elementor Shortcut](https://img/b.png)",
+        ].join("\n"),
+        stepsCount: 2,
+        readTimeMinutes: 1,
+        archetype: "brochure",
+        sections: [],
+      },
+      [],
+    );
+    expect(report.warnings.some((w) => /visit site/i.test(w))).toBe(false);
+  });
 });

@@ -90,7 +90,7 @@ export function buildDashboardToolbarStep(stepIndex: number): PlanStep {
     targetSelector: "#wpadminbar",
     highlightSelectors: ["#wpadminbar"],
     labels: ["Top Admin Toolbar"],
-    figureCaption: `Figure ${stepIndex} — WordPress Dashboard Top Admin Toolbar`,
+    figureCaption: `Figure ${stepIndex} — WordPress Dashboard Top Admin Toolbar with Site Name and Visit Site`,
     calloutNote:
       "The top bar is a shortcut strip, not a second menu. Use it to visit the live site or to log out.",
     preferPlanHighlights: true,
@@ -136,7 +136,7 @@ export function renderDashboardSection(args: DashboardRenderArgs): string {
   md +=
     renderScreenshot(
       stepToolbar,
-      "WordPress Dashboard Top Admin Toolbar",
+      "WordPress Dashboard Top Admin Toolbar with Site Name and Visit Site",
       "2.2",
     ) || missingNote;
 

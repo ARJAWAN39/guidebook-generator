@@ -51,7 +51,10 @@ function heuristicGuideReview(guidebook: GuidebookOutput, acceptedSteps: Execute
   }
   // Entry-path coverage: a guide teaching the Elementor entry path must show it.
   const teachesEntryPath = /entry method a: from the live website|method 1 \(step 1\)|navigating from dashboard to live website/i.test(guidebook.markdown);
-  const hasVisitSiteFigure = /!\[Figure[^]]*visit site/i.test(guidebook.markdown);
+  // The entry-path figure is the top admin bar, whose caption names the
+  // Visit Site shortcut. (In JavaScript `[^]]` is "any character", not
+  // "not ]", so the class must be written `[^\]]`.)
+  const hasVisitSiteFigure = /!\[Figure[^\]]*(visit site|top admin toolbar)/i.test(guidebook.markdown);
   if (teachesEntryPath && !hasVisitSiteFigure) {
     warnings.push("Guide teaches dashboard-to-site navigation but embeds no Visit Site screenshot; clients cannot see the entry path.");
   }
