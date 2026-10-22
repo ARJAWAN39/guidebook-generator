@@ -56,9 +56,11 @@ export function browserHeadless(): boolean {
   return process.env.HEADED !== "1";
 }
 
-export function crawlerConcurrency(): number {
-  const parsed = Number(process.env.SCAN_BROWSER_CONCURRENCY || "2");
-  return Number.isInteger(parsed) && parsed > 0 && parsed <= 4 ? parsed : 2;
-}
+/**
+ * The scan runs exactly one browser with one tab: every step navigates the
+ * same page in place, so the Elementor session, the login and the capture
+ * all share one renderer. There is deliberately no concurrency setting —
+ * two browsers would double the memory peak on a shared host.
+ */
 
 export const SCAN_QUEUE_NAME = "wordpress-evidence-scans";

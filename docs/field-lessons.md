@@ -460,3 +460,26 @@ restart to pick up code; web bakes code into its image, so it needs a rebuild.
   h1`, so the generic annotator drew zero boxes and the step was refused.
   The owner waits for the screen to render and then points at the heading,
   the main panel, or the admin menu entry for the page.
+
+## The swap on this host is not real (2026-10-22)
+
+- `/proc/swaps` lists `/dev/null` as a 1 GB swap partition; `swapon --show`
+  says "not a valid swap partition". There is no swap file on disk, no
+  `/swapfile`, no fstab entry and no swap unit — the platform hands the guest
+  a null swap sink and the kernel is told it has 1 GB of headroom.
+- `swapoff -a` fails with "Not superuser" and `vm.swappiness` is read-only
+  (`/proc/sys/vm/swappiness`, mode r--r--r--; a direct write is denied), so
+  neither the swap nor the swappiness can be changed from inside the guest.
+  Both are platform-level settings: ask whoever owns the VPS.
+- Consequence: the kernel evicts live pages into a hole when the host gets
+  tight, which is a plausible cause of the stalled renderer (see the entry
+  above). The scan is the heaviest thing on the box, so keep its footprint
+  small instead of relying on the kernel to sort it out.
+- The scan now: checks memory before it starts (`scan_preflight` finding),
+  caps the renderer heap (`--js-flags=--max-old-space-size=512`), switches off
+  the browser's background services, and records memory with the scan profile.
+  `scripts/pause-neighbour-stacks.sh` can pause other people's stacks for the
+  duration of a run, but only with an explicit allow-list.
+- `SCAN_BROWSER_CONCURRENCY` was dead: `crawlerConcurrency()` was never
+  called, and the scan has always run exactly one browser with one tab. The
+  setting is gone so nobody chases a phantom second Chromium.

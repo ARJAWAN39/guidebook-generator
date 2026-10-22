@@ -234,6 +234,28 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
       // corrupt seed: proceed cold, the scan still works
     }
 
+    // Pre-flight memory check: a scan is the heaviest thing this box runs
+    // (one browser, one tab, a full Elementor page). Know the headroom
+    // before the run instead of inferring it from a stalled screenshot.
+    {
+      const memory = memorySnapshot();
+      const headroomMb = memory.hostAvailableMb;
+      const pressure = headroomMb < 1024 ? "critical" : headroomMb < 2048 ? "tight" : "ok";
+      process.stdout.write(`[preflight] ${memorySummary(memory)} (headroom=${pressure})\n`);
+      await recordFinding({
+        scanId,
+        severity: pressure === "critical" ? "warning" : "info",
+        kind: "scan_preflight",
+        url: redactUrl(target.toString()),
+        message:
+          `Memory before the scan: ${memorySummary(memory)}. ` +
+          (pressure === "ok"
+            ? "Headroom is fine for a full run."
+            : `Headroom is ${pressure}; a stalled screenshot is likely if the page gets heavy.`),
+        metadata: { memory, pressure },
+      }).catch(() => undefined);
+    }
+
     // Launch Playwright Browser for DOM discovery & step execution
     const launchArgs = [
       `--host-resolver-rules=${chromiumHostResolverRule(target.hostname, pinnedAddress)}`,
@@ -241,6 +263,18 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
       "--no-sandbox",
       "--disable-setuid-sandbox",
       "--disable-gpu",
+      // Memory discipline: the host is a shared 8 GB box and a scan is the
+      // heaviest thing on it. Cap the renderer's heap so V8 collects instead
+      // of growing, and switch off the browser's background services (update
+      // checks, component updater, extension services) that we never use.
+      "--js-flags=--max-old-space-size=512",
+      "--disable-background-networking",
+      "--disable-component-extensions-with-background-pages",
+      "--disable-default-apps",
+      "--disable-extensions",
+      "--disable-sync",
+      "--mute-audio",
+      "--no-first-run",
     ];
     let context: BrowserContext;
     try {
