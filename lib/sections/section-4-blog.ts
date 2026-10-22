@@ -775,7 +775,7 @@ export function renderBlogSection(args: BlogRenderArgs): string {
   const byId = new Map(steps.map((s) => [s.step.id, s]));
   let md = `## 15. Blog Posts\n\n`;
   md += `Posts are dated articles for news, guides, and updates. Pages are for permanent content. If this site does not publish articles, skip this chapter.\n\n`;
-  md += `> The figures use a temporary empty draft. No article is published or changed.\n\n`;
+  md += `> Start with a blank draft when you practise. Nothing is visible to visitors until you click Publish, and your existing posts are not changed.\n\n`;
   const keys: BlogStepKey[] = ["all-posts", "add-post", "post-settings", "categories", "tags", "featured-image", "scheduling", "excerpt"];
   const fallbackLabels = ["All Posts", "Add Post", "Post Settings", "Categories", "Tags", "Featured Image", "Scheduling", "Post Excerpt"];
   for (let i = 0; i < keys.length; i++) {

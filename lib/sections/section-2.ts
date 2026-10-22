@@ -120,7 +120,7 @@ export function renderDashboardSection(args: DashboardRenderArgs): string {
   md += `2. **Posts** manages dated news articles and announcements.\n`;
   md += `3. **Media** stores images, logos, and PDF brochures.\n`;
   md += `4. **Pages** manages permanent pages such as Home, About, and Contact.\n`;
-  md += `5. **Appearance**, **Plugins**, **Users**, and **Settings** are support-only areas. Do not change them without Shinjiru's approval.\n\n`;
+  md += `5. **Appearance** and **Plugins** are support-only. **Users** and **Settings** are covered in Chapters 18 and 19: you may add Editors, Authors, Contributors, or Subscribers, update your own profile, and review site settings. Administrator changes, account deletion, site addresses, permalinks, membership, and policy publication need Shinjiru's approval.\n\n`;
   md +=
     renderScreenshot(
       stepSidebar,

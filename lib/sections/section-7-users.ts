@@ -776,7 +776,7 @@ export function renderUsersSection(args: UsersRenderArgs): string {
   const byId = new Map(steps.map((s) => [s.step.id, s]));
   let md = `## 18. Users & Roles\n\n`;
   md += `WordPress separates a person's login from their permissions. A user account is the identity that signs in; a role is the set of things that account may do. Give every person their own account and the smallest role that lets them do the job.\n\n`;
-  md += `> The figures stop before any account change. No user is created, edited, deleted, or assigned a new role. The Add User form is a read-only preview: it is shown empty and nothing is submitted.\n\n`;
+  md += `> Account changes take effect immediately. Review the username, email, display name, and role before you create or update an account. The Add User form starts empty; nothing is submitted until you complete it and click Add New User.\n\n`;
   md += `**Account versus role.** The account is the username, email address, and password. The role is the permission set attached to that account. Changing a role changes what the person can do immediately; it does not change their password or display name. Deleting an account is a separate, destructive action that also affects the content the person authored.\n\n`;
   md += `**Who should have access.** Give access only to people who need to work on the site. Use one account per person, never a shared login. Keep at least two trusted Administrators so a lost password cannot lock the site out. If a person leaves, remove their access on the same day.\n\n`;
   md += `**The roles at a glance.**\n\n`;

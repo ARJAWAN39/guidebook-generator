@@ -33,14 +33,14 @@ export function renderWelcomeSection(args: WelcomeRenderArgs): string {
   md += `- **Customer Messages** (if your site uses a contact form): Read and export inbound inquiries.\n\n`;
 
   md += `### 🚫 The "DO NOT TOUCH" Red List Matrix\n`;
-  md += `To protect your website from crashes or security vulnerabilities, non-technical staff must never modify the following areas:\n\n`;
+  md += `Users and Settings are not all-or-nothing. Chapter 18 explains the user tasks you may do, and Chapter 19 explains the settings you may review. The rows below are the parts that stay off-limits to non-technical staff:\n\n`;
   md += `| Restricted Area | Why It Is Dangerous | What To Do Instead |\n`;
   md += `| :--- | :--- | :--- |\n`;
   md += `| **Plugins Menu** | Adding, updating, or deleting plugins can crash the site or break layout styling. | Contact Shinjiru Support for plugin updates. |\n`;
   md += `| **Appearance -> Themes** | Changing themes resets page layouts, styling, and navigation headers. | Do not touch. Theme structure is pre-configured. |\n`;
-  md += `| **Settings -> Permalinks** | Changing URL structures breaks all Google search rankings and creates 404 errors. | Keep default permalink settings untouched. |\n`;
+  md += `| **Settings -> Site Address, Permalinks, or Privacy Policy publication** | Changing a site address or permalink structure can break every link and search result; publishing an unapproved policy creates legal exposure. | Review the screens in Chapter 19, keep the current URLs, and ask Shinjiru before making any of these changes. |\n`;
   md += `| **Custom Fields (ACF)** | Editing field definitions disconnects custom catalog data from page templates. | Fill in custom field data in individual posts only. |\n`;
-  md += `| **Users (Roles)** | Changing administrative roles can accidentally lock you out of the website. | Request user additions through Shinjiru support. |\n\n`;
+  md += `| **Users -> Administrator roles, account deletion, or another person's password** | These changes can lock you out, remove access, or expose an account. | Add Editors, Authors, Contributors, or Subscribers in Chapter 18; ask Shinjiru for Administrator changes, deletions, or password resets. |\n\n`;
 
   md += `### 🛡️ 8 Golden Rules of Safe Editing\n`;
   md += `1. **Always Preview First**: Never click *Update* or *Publish* without reviewing your changes in *Preview* mode.\n`;

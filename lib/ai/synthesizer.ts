@@ -5,7 +5,74 @@ import { detectWebsiteArchetype, ARCHETYPE_BLUEPRINTS } from "./archetypes";
 import type { SiteSystemUnderstanding } from "./system-understanding";
 import type { VisualReview } from "./visual-review";
 import type { GuideQualityReport } from "./quality-review";
-import { claimGuideSteps, guideSections } from "../sections/guide";
+import { claimGuideSteps, fullGuideEnabled, guideSections } from "../sections/guide";
+import { findCrawlerMetaLanguage } from "./copy-audit";
+
+/**
+ * A guidebook that is structurally incomplete must stop the scan, not ship a
+ * polished-looking PDF with missing figures or scanner-only language.
+ */
+export class GuidebookIntegrityError extends Error {
+  readonly code: string;
+
+  constructor(code: string, message: string) {
+    super(message);
+    this.name = "GuidebookIntegrityError";
+    this.code = code;
+  }
+}
+
+function assertReaderFacingCopy(markdown: string): void {
+  const findings = findCrawlerMetaLanguage(markdown);
+  if (findings.length > 0) {
+    throw new GuidebookIntegrityError(
+      "guidebook_copy_invalid",
+      `Guidebook copy mentions scanner-only details (${findings.join(", ")}). Rewrite the reader-facing text before delivery.`,
+    );
+  }
+}
+
+function assertEveryPlannedFigureCaptured(
+  plan: AutomationPlan,
+  selected: ExecutedStep[],
+  executed: ExecutedStep[],
+): void {
+  if (!fullGuideEnabled()) return;
+
+  const planned = plan.sections.flatMap((section) => section.steps);
+  if (planned.length === 0) return;
+
+  const selectedById = new Map(selected.map((step) => [step.step.id, step]));
+  const executedById = new Map(executed.map((step) => [step.step.id, step]));
+  const missing = planned.filter((step) => {
+    const chosen = selectedById.get(step.id);
+    if (chosen && (chosen.screenshotUrl || chosen.fullPageScreenshotUrl)) return false;
+    const captured = executedById.get(step.id);
+    return !captured || !(captured.screenshotUrl || captured.fullPageScreenshotUrl);
+  });
+
+  // A step may have a screenshot but still be dropped by the guide's
+  // deduplicator. That is a different kind of missing figure; report it too.
+  const dropped = planned.filter((step) => {
+    if (missing.some((m) => m.id === step.id)) return false;
+    return !selectedById.has(step.id);
+  });
+
+  const failures = [...missing, ...dropped];
+  if (failures.length === 0) return;
+
+  const reasons = failures.slice(0, 8).map((step) => {
+    const captured = executedById.get(step.id);
+    const reason = captured?.exclusionReason ? ` — ${captured.exclusionReason}` : "";
+    return `${step.sectionTitle} #${step.stepNumber} ${step.title} (${step.id})${reason}`;
+  });
+  const suffix = failures.length > reasons.length ? `; and ${failures.length - reasons.length} more` : "";
+  throw new GuidebookIntegrityError(
+    "guidebook_missing_figures",
+    `Guidebook incomplete: ${failures.length} of ${planned.length} planned figures have no usable screenshot. ` +
+      `Re-run the scan after fixing capture. Missing: ${reasons.join("; ")}${suffix}.`,
+  );
+}
 
 export interface ExecutedStep {
   step: PlanStep;
@@ -229,10 +296,13 @@ Generate the complete, publication-ready Master Website Handbook embedding all c
     );
   }
 
+  const safeMarkdown = sanitizeGuidebookMarkdown(markdown);
+  assertReaderFacingCopy(safeMarkdown);
+
   return {
     title: `Website Handbook for ${domain}`,
     summary: `Comprehensive master user guide for managing ${domain} (${blueprint.label}). Prompt: "${plan.prompt}"`,
-    markdown: sanitizeGuidebookMarkdown(markdown),
+    markdown: safeMarkdown,
     stepsCount: executedSteps.length,
     readTimeMinutes: Math.max(12, Math.ceil(markdown.split(/\s+/).length / 200)),
     archetype: blueprint.archetype,
@@ -405,7 +475,7 @@ export function missingPhotoSimpleReason(rawReason?: string): string {
 
 
 function synthesizeBeginnerGuidebook(
-  _plan: AutomationPlan,
+  plan: AutomationPlan,
   executedSteps: ExecutedStep[],
   context: SiteDiscoveryContext,
   blueprint: typeof ARCHETYPE_BLUEPRINTS[keyof typeof ARCHETYPE_BLUEPRINTS],
@@ -419,6 +489,7 @@ function synthesizeBeginnerGuidebook(
   // section-2's `${cleanUrl}/wp-admin/` link never doubles the path.
   const cleanUrl = context.siteUrl.replace(/\/+$/, "").replace(/\/wp-admin$/, "");
   const guideSteps = selectGuideSteps(executedSteps);
+  assertEveryPlannedFigureCaptured(plan, guideSteps, executedSteps);
   const usedStepIds = new Set<string>();
   const exampleFileStem = domain.replace(/[^a-z0-9]+/gi, "-").replace(/^-+|-+$/g, "").toLowerCase() || "website";
   const businessType = understanding?.businessType || blueprint.description || "WordPress website";
@@ -506,11 +577,13 @@ function synthesizeBeginnerGuidebook(
     .map((entry) => entry.title)
     .join(", ");
   const summary = `Client operations guidebook for ${domain}${renderedChapters ? `: ${renderedChapters}` : ""}.`;
+  const markdown = sanitizeGuidebookMarkdown(md);
+  assertReaderFacingCopy(markdown);
 
   return {
     title: `Website Operations Handbook for ${domain}`,
     summary,
-    markdown: sanitizeGuidebookMarkdown(md),
+    markdown,
     stepsCount: guideSteps.length,
     readTimeMinutes: Math.max(15, Math.ceil(md.split(/\s+/).length / 200)),
     archetype: blueprint.archetype,

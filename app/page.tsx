@@ -332,7 +332,7 @@ export default function Home() {
       <div style={{ maxWidth: 1200, width: "100%", margin: "0 auto", padding: "32px 24px 80px" }}>
         {/* Top User Session & Previous Scans Bar */}
         <div
-          className="glass-card"
+          className="glass-card user-session-bar"
           style={{
             display: "flex",
             flexWrap: "wrap",

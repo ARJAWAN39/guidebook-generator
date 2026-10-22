@@ -115,7 +115,7 @@ describe("Chapter 19 Settings & Site Health", () => {
     ).toBe(false);
   });
 
-  it("renders all nine figures with stable 19.x labels and read-only safety guidance", () => {
+  it("renders all nine figures with stable 19.x labels and safety guidance", () => {
     const steps = buildSettingsSteps(1).steps;
     const md = render(steps);
     expect(md).toContain("## 19. Settings & Site Health");
@@ -141,7 +141,10 @@ describe("Chapter 19 Settings & Site Health", () => {
     expect(md).toContain("Copy site info");
     expect(md).toContain("Info");
     expect(md).toContain("Shinjiru Technology");
-    expect(md).toContain("preview");
+    expect(md).toContain("**Review before you change.**");
+    expect(md).toContain("**Who can change what.**");
+    expect(md).toContain("**Users are separate.**");
+    expect(md).not.toContain("read-only preview");
     expect(md).not.toContain("Screenshot missing");
   });
 

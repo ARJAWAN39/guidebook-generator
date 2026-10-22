@@ -50,9 +50,9 @@ export const buildEl9Steps = (startIndex: number): { steps: PlanStep[]; nextInde
   const steps = [
     el9Step("open-history", i++, "History Button", "Click the History button [History Panel] in the top bar to open the edit log. It highlights while the panel is open.",
       "click", ['header button[aria-label="History"]'], ["History Panel"], "The History panel lists this session's actions and older revisions."),
-    el9Step("actions-tab", i++, "Actions Tab", "Read the Actions tab [Actions Tab]. It lists the changes made in this editing session, newest first; a fresh editor shows \"No History Yet.\" Do not click an entry during this tour.",
+    el9Step("actions-tab", i++, "Actions Tab", "Read the Actions tab [Actions Tab]. It lists the changes made in this editing session, newest first; a fresh editor shows \"No History Yet.\" Click an older action only if you intend to restore that state.",
       "screenshot", ["button.elementor-panel-navigation-tab"], ["Actions Tab"], "Actions is for stepping back; Revisions is for older saved versions."),
-    el9Step("revisions-tab", i++, "Revisions Tab", "Click Revisions [Revisions Tab] to browse saved versions from earlier edits. Look only — do not click a revision or Apply/Discard during this tour.",
+    el9Step("revisions-tab", i++, "Revisions Tab", "Click Revisions [Revisions Tab] to browse saved versions from earlier edits. To restore one, click the revision, review the changes, then click Apply. Discard closes the comparison without restoring anything.",
       "click", ["button.elementor-panel-navigation-tab"], ["Revisions Tab"], "Selecting a revision previews it; only Apply changes the page."),
   ];
   return { steps, nextIndex: i };

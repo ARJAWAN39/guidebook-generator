@@ -631,7 +631,7 @@ export function renderMediaSection(args: MediaRenderArgs): string {
   const byId = new Map(steps.map((s) => [s.step.id, s]));
   let md = `## 16. Media\n\n`;
   md += `The Media Library stores the images, videos, and documents used across the site. Upload a file once, then reuse it in pages, posts, and other content.\n\n`;
-  md += `> The figures show the library and uploader without uploading, editing, or deleting any file. The Attachment Details preview is opened only to show the controls; nothing is saved.\n\n`;
+  md += `> Uploading adds a file to the Media Library immediately. Editing or deleting it affects every page that uses it, so check where it appears before you change it.\n\n`;
   const keys: MediaStepKey[] = ["library", "add-media", "select-files", "view-switch", "search", "details", "edit-image"];
   const fallbackLabels = ["Media Library", "Add Media File", "Select Files", "Grid and List View", "Search Media", "Attachment Details", "Edit Image"];
   for (let i = 0; i < keys.length; i++) {

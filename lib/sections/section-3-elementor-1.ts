@@ -533,7 +533,7 @@ export function renderEditorOverview(args: El1RenderArgs): string {
   const { domain, steps, renderScreenshot, missingNote } = args;
   const byId = new Map(steps.map((s) => [s.step.id, s]));
   let md = `## 4. Elementor Editor Overview\n\n`;
-  md += `You are inside Elementor on ${domain}. This tour names every control: top bar, left panel, and canvas.\n\n`;
+  md += `You are inside Elementor on ${domain}. This chapter names every control: top bar, left panel, and canvas.\n\n`;
   const keys = ["add", "preview", "canvas"];
   for (let i = 0; i < keys.length; i++) {
     const step = byId.get(`el1-${keys[i]}`);

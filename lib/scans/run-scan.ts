@@ -34,6 +34,7 @@ import {
 } from "./security";
 import { DEFAULT_SCAN_LIMITS, EMPTY_PROGRESS, type CoverageReport, type ScanProgress } from "./types";
 import { SECTION_REGISTRY, sectionIdForPlanStep } from "../sections/registry";
+import { fullGuideEnabled } from "../sections/guide";
 import {
   annotateEl1Step,
   captureEl1Screenshot,
@@ -52,7 +53,13 @@ import {
 } from "../sections/section-3-entry";
 import { classifyStep } from "./step-dispatch";
 import { generateAutomationPlan, type AutomationPlan, type PlanStep, type SiteDiscoveryContext } from "../ai/planner";
-import { synthesizeGuidebook, synthesizeWithBlueprint, type ExecutedStep, type GuidebookOutput } from "../ai/synthesizer";
+import {
+  GuidebookIntegrityError,
+  synthesizeGuidebook,
+  synthesizeWithBlueprint,
+  type ExecutedStep,
+  type GuidebookOutput,
+} from "../ai/synthesizer";
 import { detectWebsiteArchetype, ARCHETYPE_BLUEPRINTS } from "../ai/archetypes";
 import { clearVisualAnnotations, injectVisualAnnotations, restoreAdminPageAfterScreenshot } from "./visual-annotator";
 import { extractWordPressPageState, analyzeLiveScreenWithAi, type AiScreenControl, type PageInteractiveState } from "../ai/browser-agent";
@@ -962,6 +969,11 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
             message: `${sectionTag} ${stepTag}: annotator drew zero boxes (labels: ${(annotationResult.labels || []).join(", ") || "none"})`,
             metadata: { section: sectionTag, stepNumber: stepNum, title: planStep.title },
           }).catch(() => undefined);
+          if (fullGuideEnabled()) {
+            throw new Error(
+              `Annotation produced zero boxes for "${planStep.title}" (${planStep.id}); refusing a figure with no pointer`,
+            );
+          }
         }
 
         // Keep planStep labels synchronized with what was actually rendered on the image
@@ -1750,6 +1762,9 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
     try {
       guidebook = await timed("synthesis", () => synthesizeGuidebook(plan, executedSteps, siteContext, understanding));
     } catch (e) {
+      // Missing figures and crawler-only copy are deterministic defects. A
+      // blueprint fallback would only hide them behind a different renderer.
+      if (e instanceof GuidebookIntegrityError) throw e;
       console.warn("synthesizeGuidebook error, using blueprint fallback:", e);
       const archetypeKey = detectWebsiteArchetype(siteContext.detectedComponents, siteContext.postTypes, siteContext.adminMenus);
       guidebook = synthesizeWithBlueprint(plan, executedSteps, siteContext, ARCHETYPE_BLUEPRINTS[archetypeKey], understanding);
@@ -1866,6 +1881,20 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
         status: "cancelled",
         stage: "complete",
         progress,
+        completed: true,
+      });
+      deleteSecretAtEnd = true;
+      return;
+    }
+
+    if (error instanceof GuidebookIntegrityError) {
+      const message = redactSensitiveText(error.message);
+      await updateScan(scanId, {
+        status: "failed",
+        stage: "synthesizing",
+        progress,
+        errorCode: error.code,
+        errorMessage: message.slice(0, 2_000),
         completed: true,
       });
       deleteSecretAtEnd = true;

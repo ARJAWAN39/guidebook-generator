@@ -11,6 +11,14 @@ import type { SectionModule } from "./types";
 
 export const EL5_SECTION_TITLE = "10. Update Buttons and Links";
 
+/** A missing panel control must fail the step, not silently ship a bad figure. */
+class El5FigureError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "El5FigureError";
+  }
+}
+
 function identityHaystack(step: PlanStep): string {
   return `${step.urlPath} ${step.title} ${step.targetSelector || ""} ${(step.labels || []).join(" ")} ${(step.highlightSelectors || []).join(" ")}`;
 }
@@ -136,8 +144,14 @@ export async function prepareEl5Step(page: Page, stepKey: string): Promise<void>
         const res: { via: string; label: string; doc: string } | { skipped: string[] } | { counts: string } | { evalError: string } | null = await frame.evaluate(() => {
         try {
         const CTA_WORDS = ["view", "product", "quote", "contact", "shop", "buy", "get", "learn", "more", "read", "sign", "start", "book", "call", "demo", "trial", "order", "price", "service"];
+        // Stay inside the page document. Header and footer templates are
+        // separate Elementor documents; a click there selects the wrong
+        // document (or nothing) and produces a misleading figure.
+        const pageRoot = (document.querySelector(
+          '.elementor-edit-area, [data-elementor-type="wp-page"], [data-elementor-type="page"], .elementor-section-wrap',
+        ) || document.body) as HTMLElement;
         // Your exact CTA shape first, broad net only as backup.
-        const els = document.querySelectorAll("a.elementor-button-link, a.elementor-button, .elementor-button a, .elementor-button, button.elementor-button, a.wp-element-button, .wp-block-button__link");
+        const els = pageRoot.querySelectorAll("a.elementor-button-link, a.elementor-button, .elementor-button a, .elementor-button, button.elementor-button, a.wp-element-button, .wp-block-button__link");
         const table: { text: string; href: string; score: number }[] = [];
         const skipped: string[] = [];
         let best: Element | null = null;
@@ -420,7 +434,12 @@ export async function prepareEl5Step(page: Page, stepKey: string): Promise<void>
             const top = document.elementFromPoint(p.x, p.y) as HTMLElement | null;
             if (!top) { pts.push({ x: p.x, y: p.y, coveredBy: "nothing" }); continue; }
             const host = top.closest("[data-element_type]") as HTMLElement | null;
-            const ok = host !== null && (host === heroEl || host.contains(heroEl) || heroEl.contains(host));
+            const overlay = top.closest(".elementor-element-overlay, .elementor-element") as HTMLElement | null;
+            const heroHost = heroEl.closest("[data-id]") as HTMLElement | null;
+            const overlayHost = overlay ? (overlay.closest("[data-id]") as HTMLElement | null) : null;
+            const ok =
+              (host !== null && (host === heroEl || host.contains(heroEl) || heroEl.contains(host))) ||
+              (heroHost !== null && overlayHost !== null && heroHost === overlayHost);
             pts.push({
               x: p.x, y: p.y,
               coveredBy: ok ? "" : ((top.tagName || "?") + "." + ((((top.className || "") as unknown as string).toString().split(" ")[0]) || "")).slice(0, 60),
@@ -441,6 +460,22 @@ export async function prepareEl5Step(page: Page, stepKey: string): Promise<void>
             await page.waitForTimeout(500).catch(() => undefined);
             const s = await readSel();
             process.stdout.write(`[section-3-elementor-5:prepare:${stepKey}] click #${i} selected=${s.type}/${s.widget} panel="${s.panel}"\n`);
+            if (s.widget.indexOf("button") !== -1) done = true;
+          }
+        }
+        if (!done) {
+          // The coordinate pass can miss when Elementor's overlay handles
+          // sit over the button. A locator click targets the marked anchor
+          // directly; force is safe here because the editor intercepts the
+          // click and selects the widget instead of following the href.
+          const marked = frame.locator('[data-el5btn="1"]').first();
+          if (await marked.count().catch(() => 0)) {
+            await marked.click({ timeout: 5000, force: true }).catch(() => undefined);
+            await page.waitForTimeout(700).catch(() => undefined);
+            const s = await readSel();
+            process.stdout.write(
+              `[section-3-elementor-5:prepare:${stepKey}] locator click selected=${s.type}/${s.widget} panel="${s.panel}"\n`,
+            );
             if (s.widget.indexOf("button") !== -1) done = true;
           }
         }
@@ -496,25 +531,46 @@ export async function prepareEl5Step(page: Page, stepKey: string): Promise<void>
         await page.waitForTimeout(300).catch(() => undefined);
       }
     }
+    if (stepKey === "edit-button-text" || stepKey === "set-button-url") {
+      // The panel must be showing the button's editor, not the Elements
+      // widget library. If selection opened only the canvas toolbar, click
+      // its Edit control once; then wait for the exact Content field.
+      const fieldSelector = stepKey === "edit-button-text"
+        ? "input[data-setting='text']"
+        : "input[data-setting='url'], input[placeholder*='URL' i]";
+      let controlVisible = await page.locator(fieldSelector).first().isVisible().catch(() => false);
+      if (!controlVisible) {
+        const editBtn = frame.locator(".elementor-editor-element-edit, [data-tooltip='Edit']").first();
+        if (await editBtn.isVisible().catch(() => false)) {
+          await editBtn.click({ timeout: 4000 }).catch(() => undefined);
+          await page.waitForTimeout(500).catch(() => undefined);
+        }
+      }
+      for (let t = 0; t < 15 && !controlVisible; t++) {
+        controlVisible = await page.locator(fieldSelector).first().isVisible().catch(() => false);
+        if (!controlVisible) await page.waitForTimeout(500).catch(() => undefined);
+      }
+      process.stdout.write(`[section-3-elementor-5:prepare:${stepKey}] control visible=${controlVisible}\n`);
+      if (!controlVisible) {
+        throw new El5FigureError(
+          `section-3-elementor-5: ${stepKey} did not expose its Content control after selecting the CTA button; no figure was taken`,
+        );
+      }
+    }
     if (stepKey === "edit-button-text") {
       const field = page.locator("input[data-setting='text']").first();
-      const visible = await field.isVisible().catch(() => false);
-      process.stdout.write(`[section-3-elementor-5:prepare:${stepKey}] label field visible=${visible}\n`);
-      if (visible) {
-        await field.fill("Guidebook Demo Button").catch(() => undefined);
-        await page.waitForTimeout(400).catch(() => undefined);
-      }
+      await field.scrollIntoViewIfNeeded().catch(() => undefined);
+      await field.fill("Guidebook Demo Button").catch(() => undefined);
+      await page.waitForTimeout(400).catch(() => undefined);
     }
     if (stepKey === "set-button-url") {
       const field = page.locator("input[data-setting='url'], input[placeholder*='URL' i]").first();
-      const visible = await field.isVisible().catch(() => false);
-      process.stdout.write(`[section-3-elementor-5:prepare:${stepKey}] link field visible=${visible}\n`);
-      if (visible) {
-        await field.fill("https://example.test/demo").catch(() => undefined);
-        await page.waitForTimeout(400).catch(() => undefined);
-      }
+      await field.scrollIntoViewIfNeeded().catch(() => undefined);
+      await field.fill("https://example.test/demo").catch(() => undefined);
+      await page.waitForTimeout(400).catch(() => undefined);
     }
-  } catch {
+  } catch (error) {
+    if (error instanceof El5FigureError) throw error;
     // Non-fatal.
   }
 }
@@ -574,9 +630,13 @@ async function frameButtonBox(page: Page): Promise<{ left: number; top: number; 
     // Bring the button into view first: a rect measured off-screen would
     // photograph as "no annotation".
     await frame.evaluate(() => {
-      const els = document.querySelectorAll("a.elementor-button, .elementor-button");
+      const root = (document.querySelector(
+        '.elementor-edit-area, [data-elementor-type="wp-page"], [data-elementor-type="page"], .elementor-section-wrap',
+      ) || document.body) as HTMLElement;
+      const els = root.querySelectorAll("a.elementor-button, .elementor-button");
       for (let i = 0; i < els.length; i++) {
         const h = els[i] as HTMLElement;
+        if (h.closest('header,footer,.elementor-location-header,.elementor-location-footer')) continue;
         const b = h.getBoundingClientRect();
         if (b.width > 40 && b.height > 10) {
           h.scrollIntoView({ block: "center", inline: "nearest" });
@@ -603,9 +663,13 @@ async function frameButtonBox(page: Page): Promise<{ left: number; top: number; 
   if (pm) return pm;
   if (!frame) return null;
   const r = await frame.evaluate(() => {
-    const els = document.querySelectorAll("a.elementor-button, .elementor-button");
+    const root = (document.querySelector(
+      '.elementor-edit-area, [data-elementor-type="wp-page"], [data-elementor-type="page"], .elementor-section-wrap',
+    ) || document.body) as HTMLElement;
+    const els = root.querySelectorAll("a.elementor-button, .elementor-button");
     for (let i = 0; i < els.length; i++) {
       const h = els[i] as HTMLElement;
+      if (h.closest('header,footer,.elementor-location-header,.elementor-location-footer')) continue;
       const b = h.getBoundingClientRect();
       if (b.width > 40 && b.height > 10) return { left: b.left, top: b.top, width: b.width, height: b.height };
     }

@@ -895,10 +895,10 @@ export function renderMenusSection(args: MenusRenderArgs): string {
   const keys = menuStepKeys(hasElementsKit);
   let md = `## 17. Menus\n\n`;
   md += `WordPress basics: a menu is a list of links, not a copy of your pages. The header, mobile menu, account menu, and footer can each use the same menu or a different one. Editing a menu changes navigation; it does not edit the page or post the link points to.\n\n`;
-  md += `> The figures stop before any change. No menu item is added, moved, removed, or saved. Opening an item and viewing Manage Locations are read-only previews.\n\n`;
+  md += `> Menu changes are not saved until you click Save Menu. Add, move, or remove one item at a time and check the menu location before saving.\n\n`;
   md += `**What a menu is.** A menu is an ordered list of links. A page or post is the destination. Changing a menu label does not rename the page; removing a menu item does not delete the page. The same page can appear in more than one menu, and one menu can feed several locations.\n\n`;
   md += `**The two tabs.** **Edit Menus** controls the links and their order. **Manage Locations** controls which menu is assigned to each place in the theme. They save separately: **Save Menu** on Edit Menus, **Save Changes** on Manage Locations.\n\n`;
-  md += `**Before you change anything.** Decide which menu and which location you are changing. Write down the current label and order if the change is important. Menus have no revision history like pages, so one small, checked change is safer than a batch of guesses. If the screen shows a **Select a menu to edit** dropdown, choose the menu first and click **Select**; the figures use the menu that is already open.\n\n`;
+  md += `**Before you change anything.** Decide which menu and which location you are changing. Write down the current label and order if the change is important. Menus have no revision history like pages, so one small, checked change is safer than a batch of guesses. If the screen shows a **Select a menu to edit** dropdown, choose the menu first and click **Select**; this chapter uses the menu that is already open.\n\n`;
 
   for (let i = 0; i < keys.length; i++) {
     const meta = MENUS_STEP_META.find((item) => item.key === keys[i]);

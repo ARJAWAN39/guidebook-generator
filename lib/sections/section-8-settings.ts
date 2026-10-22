@@ -150,7 +150,7 @@ const SETTINGS_STEP_META: SettingsStepMeta[] = [
     title: "Privacy Settings",
     heading: "Review Privacy Settings",
     instruction:
-      "Privacy Settings shows the current Privacy Policy page or offers to create a draft. Review which page is selected; do not publish a new policy page during a routine scan.",
+      "Privacy Settings shows the current Privacy Policy page or offers to create a draft. Review which page is selected; do not publish a new policy page until the owner has approved the wording.",
     selector: ".privacy-settings-body",
     label: "Privacy Settings",
     callout:
@@ -162,7 +162,7 @@ const SETTINGS_STEP_META: SettingsStepMeta[] = [
     title: "Site Health Status",
     heading: "Review Site Health Status",
     instruction:
-      "Site Health Status summarizes WordPress, PHP, security, and performance checks. Read critical issues first, then recommended improvements; do not press Run site health check again or Copy site info during this review.",
+      "Site Health Status summarizes WordPress, PHP, security, and performance checks. Read critical issues first, then recommended improvements; do not press Run site health check again or Copy site info unless support asks you to.",
     selector: ".health-check-body",
     label: "Site Health Status",
     callout:
@@ -393,6 +393,10 @@ async function goSettingsPage(page: Page, urlPath: string): Promise<boolean> {
   }
   await waitForSettingsStable(page);
   await cleanSettingsChrome(page);
+  if (!isSettingsPageUrl(page, urlPath)) {
+    process.stdout.write(`[section-8-settings] Navigation did not reach ${urlPath}; refusing the figure\n`);
+    return false;
+  }
   const ok = (await page.locator("#wpbody-content").count().catch(() => 0)) > 0;
   if (!ok) process.stdout.write(`[section-8-settings] Settings screen did not expose #wpbody-content (${urlPath})\n`);
   return ok;
@@ -404,8 +408,12 @@ async function goSettingsPage(page: Page, urlPath: string): Promise<boolean> {
  * With the scan's read-only POST block the marker still clears on gx (about
  * 10 seconds); a timeout is logged and the final available state is used.
  */
-async function waitForSiteHealthSettled(page: Page): Promise<void> {
-  await page.waitForSelector(".health-check-body", { state: "visible", timeout: 15000 }).catch(() => undefined);
+async function waitForSiteHealthSettled(page: Page): Promise<boolean> {
+  const panelVisible = await page
+    .waitForSelector(".health-check-body", { state: "visible", timeout: 15000 })
+    .then(() => true)
+    .catch(() => false);
+  if (!panelVisible) return false;
   const settled = await page.waitForFunction(() => {
     const body = document.querySelector(".health-check-body");
     if (!body) return false;
@@ -424,10 +432,12 @@ async function waitForSiteHealthSettled(page: Page): Promise<void> {
       };
     }).catch(() => ({ marker: false, header: "" }));
     process.stdout.write(
-      `[section-8-settings:site-health] loading did not clear (marker=${state.marker}, header="${state.header}"); using current status\n`,
+      `[section-8-settings:site-health] loading did not clear (marker=${state.marker}, header="${state.header}"); refusing the figure\n`,
     );
+    return false;
   }
   await page.waitForTimeout(900);
+  return true;
 }
 
 export async function prepareSettingsStep(page: Page, stepKey: string): Promise<void> {
@@ -446,22 +456,30 @@ export async function prepareSettingsStep(page: Page, stepKey: string): Promise<
   if (!meta) throw new Error(`section-8-settings: missing metadata for "${stepKey}"`);
 
   if (stepKey === "open") {
-    if (!(await goSettingsPage(page, meta.urlPath))) return;
+    if (!(await goSettingsPage(page, meta.urlPath))) {
+      throw new Error(`section-8-settings: Settings screen did not load (${meta.urlPath})`);
+    }
     await ensureAdminMenuUnfolded(page);
     const tagged = await tagSettingsTarget(page, meta.selector, stepKey);
-    if (!tagged) process.stdout.write(`[section-8-settings:prepare:${stepKey}] Settings menu link not found\n`);
+    if (!tagged) throw new Error(`section-8-settings: Settings menu link "${meta.selector}" not found`);
     await scrollSettingsTargetIntoView(page, stepKey);
     return;
   }
 
-  if (!(await goSettingsPage(page, meta.urlPath))) return;
+  if (!(await goSettingsPage(page, meta.urlPath))) {
+    throw new Error(`section-8-settings: Settings screen did not load (${meta.urlPath})`);
+  }
 
   if (stepKey === "site-health") {
-    await waitForSiteHealthSettled(page);
+    if (!(await waitForSiteHealthSettled(page))) {
+      throw new Error("section-8-settings: Site Health status was still loading; no figure was taken");
+    }
   }
 
   const tagged = await tagSettingsTarget(page, meta.selector, stepKey);
-  if (!tagged) process.stdout.write(`[section-8-settings:prepare:${stepKey}] Target "${meta.selector}" not found\n`);
+  if (!tagged) {
+    throw new Error(`section-8-settings: Target "${meta.selector}" not found on ${meta.urlPath}`);
+  }
   await scrollSettingsTargetIntoView(page, stepKey);
 }
 
@@ -697,11 +715,13 @@ export async function captureSettingsScreenshot(page: Page, mask?: Locator[]): P
     if (await locator.count().catch(() => 0)) masks.push(locator);
   }
 
-  // Writing Settings can carry a real mailbox login for Post via email. It
-  // is outside this chapter's target table, but masking the value keeps a
-  // directly rendered figure from publishing an address.
-  const mailLogin = page.locator("#mailserver_login:visible");
-  if (await mailLogin.count().catch(() => 0)) masks.push(mailLogin);
+  // Writing Settings can carry a real mailbox login and password for Post
+  // via email. They are outside this chapter's target table, but masking the
+  // values keeps a directly rendered figure from publishing a credential.
+  for (const selector of ["#mailserver_login:visible", "#mailserver_pass:visible"]) {
+    const locator = page.locator(selector);
+    if (await locator.count().catch(() => 0)) masks.push(locator);
+  }
 
   const attempts = [15000, 10000, 8000];
   for (let i = 0; i < attempts.length; i++) {
@@ -746,7 +766,7 @@ export function renderSettingsSection(args: SettingsRenderArgs): string {
   const byId = new Map(steps.map((s) => [s.step.id, s]));
   let md = `## 19. Settings & Site Health\n\n`;
   md += `Settings are the site-wide switches: they affect every page, every visitor, and sometimes every link. Unlike a page or a post, a setting is not tied to one piece of content. A change here can alter the homepage, sign-in, search results, comments, or the files WordPress creates from an upload.\n\n`;
-  md += `> The figures stop before any change. This is a read-only preview: no Save Changes button is pressed, no setting is toggled, no permalink structure is saved, no privacy page is created or published, no new Site Health check is started, and no site information is copied. Site Health refreshes itself when opened; the scan waits for that read-only status and captures only the Status tab.\n\n`;
+  md += `> **Review before you change.** The screens in this chapter are shown before any change. A setting is not saved until you click Save Changes. Some changes take effect across the whole site immediately after saving, so confirm the current value and the approved change first.\n\n`;
   md += `**The core screens at a glance.**\n\n`;
   md += `| Screen | What it controls |\n`;
   md += `| --- | --- |\n`;
@@ -758,6 +778,18 @@ export function renderSettingsSection(args: SettingsRenderArgs): string {
   md += `| **Permalink Settings** | The URL pattern for posts, pages, categories, and tags |\n`;
   md += `| **Privacy Settings** | Which page is the site's published Privacy Policy |\n`;
   md += `| **Site Health Status** | A diagnostic summary of WordPress, PHP, security, and performance checks |\n\n`;
+  md += `**Who can change what.** Use this table before you edit a field. If a change is not listed in the middle column, ask Shinjiru first.\n\n`;
+  md += `| Screen | You may change | Ask Shinjiru first |\n`;
+  md += `| --- | --- | --- |\n`;
+  md += `| **General Settings** | Site Title, Tagline, time zone, and date/time formats | WordPress Address, Site Address, Administration Email, and Membership |\n`;
+  md += `| **Writing Settings** | Default category and default post format | The Post via email mailbox credentials |\n`;
+  md += `| **Reading Settings** | Posts per page or feed length, if the owner agrees | The static homepage setting and search-engine visibility |\n`;
+  md += `| **Discussion Settings** | The comment policy approved by the owner | Closing comments or changing moderation site-wide |\n`;
+  md += `| **Media Settings** | Review the current sizes | Changing image sizes or regenerating thumbnails |\n`;
+  md += `| **Permalink Settings** | Review the current structure and warnings | Any change to the URL structure or rewrite rules |\n`;
+  md += `| **Privacy Settings** | Review the selected Privacy Policy page | Creating or publishing a policy page |\n`;
+  md += `| **Site Health Status** | Read the Status results | Running checks, installing fixes, or copying site information |\n\n`;
+  md += `**Users are separate.** Add or change Editors, Authors, Contributors, and Subscribers in Chapter 18. Only Shinjiru should change an Administrator role, delete an account, or reset another person's password.\n\n`;
   md += `**Before you change a setting.** Confirm what the setting affects and who approved the change. Change one setting at a time, note the old value, and take a screenshot if the value is hard to restore. Do not test a change on the live site during business hours. If the setting mentions URLs, permalinks, PHP, server software, or rewrite rules, ask the developer or host first.\n\n`;
 
   for (let i = 0; i < SETTINGS_STEP_META.length; i++) {
@@ -769,8 +801,8 @@ export function renderSettingsSection(args: SettingsRenderArgs): string {
   }
 
   md += `**The settings red list.** Do not change the **WordPress Address** or **Site Address** without the developer; either can lock you out of the admin or break every link. Do not change the **Permalink Structure** to "make URLs prettier" unless redirects are planned. Do not change the **Administration Email Address** to an inbox you cannot open. Do not enable **Anyone can register** unless the site owner has a plan for accounts, roles, and spam. Do not turn on **Discourage search engines** on a live site, or turn it off without telling the owner. Do not loosen comment moderation or publish a privacy policy just to clear a notice. Do not press **Create Draft Page** or publish a policy page without the owner's approved wording. Do not change the PHP version, install a plugin, or remove a theme because Site Health recommended it; those are separate maintenance decisions.\n\n`;
-  md += `**Permalinks and warnings.** The Permalink Settings screen may show a warning about **.htaccess**, rewrite rules, or a structure that WordPress could not update. Do not ignore it: a broken rewrite rule can make every page except the homepage return "404 Not Found". Keep the current structure, copy the exact warning for the developer or Shinjiru Technology support, and do not press Save Changes to see whether the warning clears. The scan preserves warning and error notices; it hides only routine success and information banners.\n\n`;
-  md += `**Site Health without the noise.** The **Status** tab groups results into critical issues, recommended improvements, and passed tests. Read the critical issues first, then the recommended items, and decide with the developer whether an item is safe to act on. A recommendation is not an instruction: a missing module, an inactive theme, or an older PHP version may be intentional for this site. The **Info** tab can contain server paths, database details, and account information. This chapter does not open or capture it. Do not press **Copy site info** and paste that report into a public document; share it only through the agreed private support channel.\n\n`;
+  md += `**Permalinks and warnings.** The Permalink Settings screen may show a warning about **.htaccess**, rewrite rules, or a structure that WordPress could not update. Do not ignore it: a broken rewrite rule can make every page except the homepage return "404 Not Found". Keep the current structure, copy the exact warning for the developer or Shinjiru Technology support, and do not press Save Changes to see whether the warning clears. Keep warning and error notices visible; hide only routine success messages if they obscure the fields.\n\n`;
+  md += `**Site Health without the noise.** The **Status** tab groups results into critical issues, recommended improvements, and passed tests. Read the critical issues first, then the recommended items, and decide with the developer whether an item is safe to act on. A recommendation is not an instruction: a missing module, an inactive theme, or an older PHP version may be intentional for this site. The **Info** tab can contain server paths, database details, and account information. This chapter stays on the **Status** tab and does not open the **Info** tab. Do not press **Copy site info** and paste that report into a public document; share it only through the agreed private support channel.\n\n`;
   md += `**Do's and don'ts.**\n\n`;
   md += `- Do review one screen at a time and write down what changed.\n`;
   md += `- Do keep the current permalink structure until redirects are ready.\n`;

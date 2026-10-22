@@ -57,7 +57,7 @@ export const buildEl3Steps = (startIndex: number): { steps: PlanStep[]; nextInde
       "click", ["#elementor-preview-iframe"], ["Hero Headline"], "The widget outline appears when selected."),
     el3Step("edit-text", i++, "Type the New Wording", "Type the replacement headline [Headline Text] directly on the canvas — no side panel needed.",
       "click", ["#elementor-preview-iframe"], ["Headline Text"], "Keep headlines under 8 words for impact."),
-    el3Step("confirm-change", i++, "Confirm the Change", "Click empty canvas space [Confirm Area] to apply. The headline keeps your wording.",
+    el3Step("confirm-change", i++, "Confirm the Change", "Click any blank area of the canvas [Confirm Area] to finish editing. The headline keeps your wording, but it is not live until you click Publish.",
       "click", ["#elementor-preview-iframe"], ["Confirm Area"], "Unsaved until Publish — nothing goes live yet."),
   ];
   return { steps, nextIndex: i };
@@ -139,22 +139,82 @@ async function largestFrameBox(
   return { left: box.left + off.left, top: box.top + off.top, width: box.width, height: box.height };
 }
 
-/** Update/Publish control in the top bar (main document, no iframe offset). */
-async function publishBox(
+/**
+ * A genuinely empty part of the Elementor canvas. Confirming edits means
+ * clicking blank canvas space, not Publish: box a clear area and never teach
+ * the client that the two actions are the same. The caller fails loudly when
+ * no clear area exists instead of falling back to the Publish control.
+ */
+async function emptyCanvasBox(
   page: Page,
 ): Promise<{ left: number; top: number; width: number; height: number } | null> {
-  const sels = [
-    "header button:has-text('Publish')",
-    "header button:has-text('Update')",
-    "#elementor-panel-saver-button-publish",
-  ];
-  for (const sel of sels) {
-    const r = await page.locator(sel).first().boundingBox().catch(() => null);
-    if (r && r.width > 10 && r.height > 10) {
-      return { left: r.x, top: r.y, width: r.width, height: r.height };
+  const frame = await editorFrame(page);
+  if (!frame) return null;
+  const box = await frame.evaluate(() => {
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const w = 150;
+    const h = 70;
+    const isCovered = (x: number, y: number): boolean => {
+      const el = document.elementFromPoint(x, y) as HTMLElement | null;
+      if (!el) return true;
+      if (
+        el.closest(
+          'a,button,input,textarea,select,label,h1,h2,h3,h4,h5,h6,p,li,img,svg,video,iframe,[contenteditable="true"],.elementor-button,.elementor-widget-heading,.elementor-widget-text-editor,.elementor-widget-image,.elementor-widget-button,.elementor-widget-icon',
+        )
+      ) {
+        return true;
+      }
+      if (
+        el.closest(
+          'header,footer,#wpadminbar,.elementor-location-header,.elementor-location-footer,.elementor-element-overlay',
+        )
+      ) {
+        return true;
+      }
+      return false;
+    };
+    const isClear = (left: number, top: number): boolean => {
+      const points = [
+        [left + 4, top + 4],
+        [left + w - 4, top + 4],
+        [left + 4, top + h - 4],
+        [left + w - 4, top + h - 4],
+        [left + w / 2, top + h / 2],
+        [left + w / 2, top + 4],
+        [left + w / 2, top + h - 4],
+        [left + 4, top + h / 2],
+        [left + w - 4, top + h / 2],
+      ];
+      return points.every(([x, y]) => !isCovered(x, y));
+    };
+    const candidates = [
+      { left: vw - w - 24, top: vh - h - 24 },
+      { left: 24, top: vh - h - 24 },
+      { left: vw - w - 24, top: Math.round(vh * 0.62) },
+      { left: 24, top: Math.round(vh * 0.62) },
+      { left: Math.round(vw / 2 - w / 2), top: vh - h - 24 },
+    ];
+    for (const c of candidates) {
+      if (c.left < 12 || c.top < 12 || c.left + w > vw - 12 || c.top + h > vh - 12) continue;
+      if (isClear(c.left, c.top)) return { left: c.left, top: c.top, width: w, height: h };
     }
-  }
-  return null;
+    for (let top = vh - h - 24; top >= 60; top -= 40) {
+      for (let left = vw - w - 24; left >= 24; left -= 40) {
+        if (isClear(left, top)) return { left, top, width: w, height: h };
+      }
+    }
+    return null;
+  }).catch(() => null);
+  if (!box) return null;
+  const off = await page.evaluate(() => {
+    const f = document.querySelector("#elementor-preview-iframe") as HTMLElement | null;
+    if (!f) return null;
+    const r = f.getBoundingClientRect();
+    return { left: r.left, top: r.top };
+  }).catch(() => null);
+  if (!off) return null;
+  return { left: box.left + off.left, top: box.top + off.top, width: box.width, height: box.height };
 }
 
 export async function waitForEl3Stable(page: Page): Promise<void> {
@@ -269,11 +329,11 @@ export async function annotateEl3Step(page: Page, stepKey: string): Promise<El3A
   };
   const label = labels[stepKey];
   if (!label) throw new Error(`section-3-elementor-3: unknown step "${stepKey}"`);
-  // Confirming means publishing: box the Update/Publish control (main
-  // document) instead of the heading, so this figure can never duplicate
-  // the select/edit shots even when typing had no effect.
+  // Confirming an inline edit means clicking blank canvas space, not
+  // publishing. Box a clear part of the canvas so this figure can never
+  // duplicate the select/edit shots or point at the Publish button.
   let box = stepKey === "confirm-change"
-    ? await publishBox(page).catch(() => null)
+    ? await emptyCanvasBox(page).catch(() => null)
     : null;
   if (!box) box = await largestFrameBox(page, "h1, h2, .elementor-heading-title");
   if (!box) return { count: 0, labels: [] };

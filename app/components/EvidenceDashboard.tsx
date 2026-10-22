@@ -50,7 +50,7 @@ export default function EvidenceDashboard({ snapshot, session, onReset, onSnapsh
       /edit with elementor/i.test(markdownText);
     const hasVisitSiteFigure = /!\[Figure[^]]*visit site/i.test(markdownText);
     const hasTopBarElementorFigure =
-      /!\[Figure[^]]*edit with elementor action shortcut/i.test(markdownText);
+      /!\[Figure[^]]*edit with elementor[^]]*shortcut/i.test(markdownText);
     const hasEntryFigures = hasVisitSiteFigure && (!needsElementorEntry || hasTopBarElementorFigure);
     const score = [
       hasGuidebook,
@@ -304,7 +304,7 @@ export default function EvidenceDashboard({ snapshot, session, onReset, onSnapsh
               <section className="guidebook-quality-panel">
                 <div>
                   <p className="document-kicker">Delivery Quality Review</p>
-                  <h2>{qualityReview.label} ({qualityReview.score}/5)</h2>
+                  <h2>{qualityReview.label} ({qualityReview.score}/{qualityReview.checks.length})</h2>
                   <p>
                     This checklist highlights whether the scan has enough evidence for a client handover.
                     Items marked for review should be re-scanned or manually checked before final delivery.

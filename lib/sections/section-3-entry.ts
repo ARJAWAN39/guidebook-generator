@@ -839,7 +839,7 @@ export function renderArrivalElementor(args: ArrivalElementorRenderArgs): string
       "Live Public Website with Edit with Elementor Shortcut",
       "3.3",
     ) || missingNote;
-  md += `You now know how to find a page and open it. The next chapter tours the editor so you can recognize the panel, canvas, and preview controls before making a change.\n\n`;
+  md += `You now know how to find a page and open it. The next chapter walks through the editor so you can recognize the panel, canvas, and preview controls before making a change.\n\n`;
   return md;
 }
 

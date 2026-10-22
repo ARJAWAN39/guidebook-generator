@@ -40,8 +40,8 @@ export const buildEl4Steps = (startIndex: number): { steps: PlanStep[]; nextInde
       "click", ["#elementor-preview-iframe"], ["Hero Image"], "The image toolbar appears above it."),
     el4Step("open-library", i++, "Open the Media Library", "To add a brand-new photo, use Upload files. If the photo is already on the site, click Media Library [Media Library] and pick it there.",
       "click", ["#elementor-preview-iframe"], ["Media Library"], "Pick from existing uploads first."),
-    el4Step("pick-image", i++, "Pick a Replacement", "Click any thumbnail [Replacement Photo] to choose it. Do not click Select — nothing saves until Publish.",
-      "click", ["#elementor-preview-iframe"], ["Replacement Photo"], "Reload discards the swap until you approve it."),
+    el4Step("pick-image", i++, "Pick a Replacement", "Click any thumbnail to choose it, then click Select [Select Button] to insert it. Nothing goes live until you click Publish.",
+      "click", ["#elementor-preview-iframe"], ["Select Button"], "Select inserts the photo in the editor; Publish is still required."),
   ];
   return { steps, nextIndex: i };
 };
@@ -455,7 +455,7 @@ export async function annotateEl4Step(page: Page, stepKey: string): Promise<El4A
   const labels: Record<string, string> = {
     "select-image": "Hero Image",
     "open-library": "Media Library",
-    "pick-image": "Replacement Photo",
+    "pick-image": "Select Button",
   };
   const label = labels[stepKey];
   if (!label) throw new Error(`section-3-elementor-4: unknown step "${stepKey}"`);
@@ -564,8 +564,8 @@ export async function annotateEl4Step(page: Page, stepKey: string): Promise<El4A
     }).catch(() => null);
     box = found as { left: number; top: number; width: number; height: number } | null;
   } else {
-    // Box the modal's Select button (shown, never clicked: nothing saves
-    // until Publish), then the chosen thumbnail as fallback.
+    // Box the modal's Select button (the action that inserts the chosen
+    // photo into the editor), then the chosen thumbnail as fallback.
     const found = await page.evaluate(() => {
       const visible = (h: Element) => {
         const el = h as HTMLElement;

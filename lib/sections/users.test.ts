@@ -121,7 +121,8 @@ describe("Chapter 18 Users & Roles", () => {
     expect(md).toContain("Application Password");
     expect(md).toContain("WooCommerce");
     expect(md).toContain("Shinjiru Technology");
-    expect(md).toContain("preview");
+    expect(md).toContain("Account changes take effect immediately");
+    expect(md).toContain("The Add User form starts empty");
     expect(md).not.toContain("Screenshot missing");
   });
 

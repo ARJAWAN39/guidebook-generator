@@ -805,6 +805,7 @@ button:disabled { opacity: .55; cursor: wait; transform: none !important; }
 
   /* Hide navigation, forms, buttons, tabs when printing */
   header,
+  .user-session-bar,
   .hero-section,
   .form-card,
   .result-actions,

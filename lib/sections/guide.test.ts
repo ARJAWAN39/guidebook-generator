@@ -144,6 +144,44 @@ describe("GUIDE_SECTIONS single source of truth", () => {
     expect(book.summary).toContain("Settings & Site Health");
   });
 
+  it("rejects a full guide when any planned figure has no screenshot", async () => {
+    await expect(
+      withFullGuide(async () => {
+        const plan = withGuideScope(() => generateDeterministicPlan("test", CTX));
+        const steps = plan.sections.flatMap((s) => s.steps);
+        const missingId = "settings-site-health";
+        const executed = steps
+          .filter((st) => st.id !== missingId)
+          .map((st) => ({
+            step: st,
+            success: true as const,
+            screenshotUrl: `https://img/${st.id}.png`,
+            pageTitle: st.title,
+            currentUrl: st.urlPath,
+            evidence: { buttons: [], headings: [], tableRows: [], tabs: [] as string[] },
+          }));
+        return synthesizeGuidebook(plan, executed, CTX);
+      }),
+    ).rejects.toMatchObject({
+      name: "GuidebookIntegrityError",
+      code: "guidebook_missing_figures",
+    });
+  });
+
+  it("points Chapter 8 at blank canvas space and Chapter 9 at Select", () => {
+    const byId = withFullGuide(() => {
+      const plan = withGuideScope(() => generateDeterministicPlan("test", CTX));
+      return new Map(plan.sections.flatMap((s) => s.steps).map((step) => [step.id, step]));
+    });
+    const confirm = byId.get("el3-confirm-change");
+    const pick = byId.get("el4-pick-image");
+    expect(confirm?.labels).toEqual(["Confirm Area"]);
+    expect(confirm?.instruction).toContain("blank area of the canv");
+    expect(confirm?.instruction).toContain("not live until you click Publish");
+    expect(pick?.labels).toEqual(["Select Button"]);
+    expect(pick?.instruction).toContain("click Select [Select Button]");
+  });
+
   it("renders the media chapter end to end with zero missing notes", async () => {
     const plan = withGuideScope(() => generateDeterministicPlan("test", CTX));
     const steps = plan.sections.flatMap((s) => s.steps);
