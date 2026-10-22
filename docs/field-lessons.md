@@ -483,3 +483,30 @@ restart to pick up code; web bakes code into its image, so it needs a rebuild.
 - `SCAN_BROWSER_CONCURRENCY` was dead: `crawlerConcurrency()` was never
   called, and the scan has always run exactly one browser with one tab. The
   setting is gone so nobody chases a phantom second Chromium.
+
+## Pausing our own stacks around a scan (2026-10-22)
+
+- `uptime-kuma` is ours (we built it) and may be paused for the length of a
+  scan: it holds 120-130 MB on a shared box and it is the service most
+  likely to be disturbed by a heavy scan anyway. `autoqc-staging` belongs to
+  another developer: never stopped, never allow-listed.
+- `scripts/pause-neighbour-stacks.sh` enforces that in code, not in a README:
+  any name starting with `autoqc` or `guidebook-gen` is refused even if it
+  is allow-listed, the pause needs `--yes`, and every pause carries a TTL
+  (`--ttl 90`) after which the script brings the container back itself. A
+  forgotten pause therefore cannot leave monitoring down.
+  ```
+  NEIGHBOUR_CONTAINERS="uptime-kuma" ./scripts/pause-neighbour-stacks.sh start --yes --ttl 90
+  # ... run the scan ...
+  ./scripts/pause-neighbour-stacks.sh stop
+  ```
+- The self-resume is a detached `nohup setsid` process, and the state file
+  (`/tmp/guidebook-paused-containers.tsv`) records the container, the expiry
+  and the resume PID. Two bugs found while testing it on the box: the
+  scheduled resume passed `--auto` but the script compared against `auto`,
+  so it killed its own process group before it could clear the state file.
+  The auto path now never signals its own PID or PPID.
+- The worker container has no Docker socket (only the web service has it, for
+  worker restarts), and it should stay that way: giving the scan runner
+  root-equivalent Docker access to a shared host to save 120 MB is the wrong
+  trade. The pause stays a deliberate manual step.
