@@ -2,7 +2,12 @@ import { describe, it, expect } from "vitest";
 import { generateDeterministicPlan } from "../ai/planner";
 import { synthesizeGuidebook } from "../ai/synthesizer";
 import { dedupeExecutedSteps } from "../ai/system-understanding";
-import { GUIDE_SECTIONS, claimGuideSteps, planGuideSteps } from "./guide";
+import {
+  FULL_GUIDE_SECTIONS,
+  claimGuideSteps,
+  guideSections,
+  planGuideSteps,
+} from "./guide";
 
 const CTX = {
   siteUrl: "https://guide.test/wp-admin",
@@ -23,9 +28,74 @@ function withGuideScope<T>(fn: () => T): T {
   }
 }
 
+function withFullGuide<T>(fn: () => T): T {
+  const prevFull = process.env.GUIDEBOOK_FULL_GUIDE;
+  const prevExtra = process.env.ELEMENTOR_TASKS_EXTRA;
+  process.env.GUIDEBOOK_FULL_GUIDE = "1";
+  process.env.ELEMENTOR_TASKS_EXTRA = "1";
+  try {
+    return fn();
+  } finally {
+    if (prevFull === undefined) delete process.env.GUIDEBOOK_FULL_GUIDE;
+    else process.env.GUIDEBOOK_FULL_GUIDE = prevFull;
+    if (prevExtra === undefined) delete process.env.ELEMENTOR_TASKS_EXTRA;
+    else process.env.ELEMENTOR_TASKS_EXTRA = prevExtra;
+  }
+}
+
 describe("GUIDE_SECTIONS single source of truth", () => {
   it("lists the called section files in reading order", () => {
-    expect(GUIDE_SECTIONS.map((e) => e.id)).toEqual(["section-5-media"]);
+    expect(guideSections().map((e) => e.id)).toEqual(["section-5-media"]);
+  });
+
+  it("lists all 19 chapters in reading order for the final guide", () => {
+    expect(FULL_GUIDE_SECTIONS.map((e) => e.id)).toEqual([
+      "welcome",
+      "section-2",
+      "section-3",
+      "section-3-elementor-1",
+      "section-3-elementor-10",
+      "section-3-elementor-2",
+      "section-3-elementor-11",
+      "section-3-elementor-3",
+      "section-3-elementor-4",
+      "section-3-elementor-5",
+      "section-3-elementor-6",
+      "section-3-elementor-7",
+      "section-3-elementor-8",
+      "section-3-elementor-9",
+      "section-4-blog",
+      "section-5-media",
+      "section-6-menus",
+      "section-7-users",
+      "section-8-settings",
+    ]);
+    expect(FULL_GUIDE_SECTIONS.filter((e) => e.renderGuide)).toHaveLength(19);
+  });
+
+  it("plans the complete book and claims every planned figure", () => {
+    const steps = planGuideSteps(CTX, () => undefined, FULL_GUIDE_SECTIONS);
+    // Chapter 5 plan-filters its tab/global explanation screens, leaving 82
+    // photographed steps across the 19 chapters.
+    expect(steps).toHaveLength(82);
+    expect(new Set(steps.map((step) => step.id)).size).toBe(82);
+    expect(steps[0].id).toBe("section-login-portal");
+    expect(steps[steps.length - 1].id).toBe("settings-site-health");
+    expect(steps[0].figureCaption).toMatch(/^Figure 1\b/);
+    expect(steps[steps.length - 1].figureCaption).toMatch(/^Figure 82\b/);
+
+    const executed = steps.map((st) => ({
+      step: st,
+      success: true as const,
+      screenshotUrl: `https://img/${st.id}.png`,
+      pageTitle: st.title,
+      currentUrl: st.urlPath,
+      evidence: { buttons: [], headings: [], tableRows: [], tabs: [] as string[] },
+    }));
+    const { taken } = claimGuideSteps(executed, FULL_GUIDE_SECTIONS);
+    const claimed = Object.values(taken).flatMap((keys) => Object.values(keys).flat());
+    expect(claimed).toHaveLength(82);
+    expect(new Set(claimed.map((step) => step.step.id)).size).toBe(82);
   });
 
   it("plans exactly the steps its own takes claim (plan and guide cannot drift)", () => {
@@ -40,7 +110,7 @@ describe("GUIDE_SECTIONS single source of truth", () => {
     }));
     // Every take key matches at least one planned step.
     const { taken } = claimGuideSteps(executed);
-    for (const entry of GUIDE_SECTIONS) {
+    for (const entry of guideSections()) {
       for (const take of entry.takes ?? []) {
         expect(
           taken[entry.id][take.key].length,
@@ -48,6 +118,30 @@ describe("GUIDE_SECTIONS single source of truth", () => {
         ).toBeGreaterThan(0);
       }
     }
+  });
+
+  it("renders all 19 chapters with zero missing figures", async () => {
+    const book = await withFullGuide(async () => {
+      const plan = withGuideScope(() => generateDeterministicPlan("test", CTX));
+      const steps = plan.sections.flatMap((s) => s.steps);
+      const executed = steps.map((st) => ({
+        step: st,
+        success: true as const,
+        screenshotUrl: `https://img/${st.id}.png`,
+        pageTitle: st.title,
+        currentUrl: st.urlPath,
+        evidence: { buttons: [], headings: [], tableRows: [], tabs: [] as string[] },
+      }));
+      return synthesizeGuidebook(plan, executed, CTX);
+    });
+    expect(book.sections).toHaveLength(19);
+    expect(book.markdown).toContain("## 1. Getting Started, Access & Safety");
+    expect(book.markdown).toContain("## 13. Save, Update, and Publish");
+    expect(book.markdown).toContain("## 16. Media");
+    expect(book.markdown).toContain("## 19. Settings & Site Health");
+    expect((book.markdown.match(/!\[Figure /g) ?? [])).toHaveLength(82);
+    expect(book.markdown).not.toContain("Screenshot missing");
+    expect(book.summary).toContain("Settings & Site Health");
   });
 
   it("renders the media chapter end to end with zero missing notes", async () => {

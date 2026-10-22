@@ -29,8 +29,8 @@ export function elementorTasksExtra(): boolean {
  *
  * Guide fields (takes/renderGuide/tocLine/guideTitle/planFilter) let the
  * combined guidebook call the file with zero per-section code elsewhere: to
- * show a section, list its module in GUIDE_SECTIONS (lib/sections/guide.ts)
- * and plan, takes, render, and TOC follow it.
+ * show a section, list its module in FULL_GUIDE_SECTIONS or the test list
+ * (lib/sections/guide.ts) and plan, takes, render, and TOC follow it.
  */
 export interface SectionModule {
   /** Stable id used in progress checkpoints, e.g. "dashboard". */

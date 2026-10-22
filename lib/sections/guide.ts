@@ -1,28 +1,90 @@
 import type { PlanStep, SiteDiscoveryContext } from "../ai/planner";
 import type { ExecutedStep } from "../ai/synthesizer";
-import type { SectionModule } from "./types";
+import { elementorTasksExtra, type SectionModule } from "./types";
+import { section1 } from "./section-1";
+import { section2 } from "./section-2";
+import { section3 } from "./section-3-entry";
+import { el1Section } from "./section-3-elementor-1";
+import { el10Section } from "./section-3-elementor-10";
+import { el2Section } from "./section-3-elementor-2";
+import { el11Section } from "./section-3-elementor-11";
+import { el3Section } from "./section-3-elementor-3";
+import { el4Section } from "./section-3-elementor-4";
+import { el5Section } from "./section-3-elementor-5";
+import { el6Section } from "./section-3-elementor-6";
+import { el7Section } from "./section-3-elementor-7";
+import { el8Section } from "./section-3-elementor-8";
+import { el9Section } from "./section-3-elementor-9";
+import { blogSection } from "./section-4-blog";
 import { mediaSection } from "./section-5-media";
+import { menusSection } from "./section-6-menus";
+import { usersSection } from "./section-7-users";
+import { settingsSection } from "./section-8-settings";
 
 /**
- * Single source of truth for the guide: to show a section file, list its
- * module here — plan steps, figure takes, render, and TOC follow it. Every
- * section-specific matcher, fallback, and filter lives in its own file
- * (see SectionModule guide fields); this file only runs the engine.
+ * Single source of truth for the guide: one ordered list drives the scan
+ * plan (via planGuideSteps), the figure takes + renders (via claimGuideSteps
+ * and the per-entry render closures), and the table of contents. Showing a
+ * section file = one entry here; nothing else needs to change.
+ *
+ * Chapter 19 completed the chapter-by-chapter build. Non-test runs now use
+ * the full 19-chapter book; tests default to the Media chapter so the
+ * per-section regression suites stay isolated. Set GUIDEBOOK_FULL_GUIDE=0
+ * (or 1) to force either mode for a local scan.
  */
-export const GUIDE_SECTIONS: SectionModule[] = [
+export const FULL_GUIDE_SECTIONS: SectionModule[] = [
+  section1,
+  section2,
+  section3,
+  el1Section,
+  el10Section,
+  el2Section,
+  el11Section,
+  el3Section,
+  el4Section,
+  el5Section,
+  el6Section,
+  el7Section,
+  el8Section,
+  el9Section,
+  blogSection,
   mediaSection,
+  menusSection,
+  usersSection,
+  settingsSection,
 ];
 
-export type { GuideTakeSpec, GuideRenderContext, GuideScreenshotRenderer } from "./types";
+const TEST_GUIDE_SECTIONS: SectionModule[] = [mediaSection];
+
+/**
+ * Full-book mode is the production default. Vitest runs with NODE_ENV=test
+ * and therefore keeps the isolated Media chapter unless a test opts in.
+ */
+export function fullGuideEnabled(): boolean {
+  if (process.env.GUIDEBOOK_FULL_GUIDE === "1") return true;
+  if (process.env.GUIDEBOOK_FULL_GUIDE === "0") return false;
+  return process.env.NODE_ENV !== "test";
+}
+
+export function guideSections(): SectionModule[] {
+  if (!fullGuideEnabled()) return TEST_GUIDE_SECTIONS;
+  if (!elementorTasksExtra()) {
+    throw new Error(
+      "Full guide requires ELEMENTOR_TASKS_EXTRA=1 so the Elementor editing chapters (el3–el11) have registered task owners.",
+    );
+  }
+  return FULL_GUIDE_SECTIONS;
+}
 
 /** Plan steps for the combined guide, in reading order, renumbered. */
 export function planGuideSteps(
   ctx: SiteDiscoveryContext,
   pointAtEditor: (steps: PlanStep[]) => void,
+  sections: SectionModule[] = guideSections(),
 ): PlanStep[] {
   let idx = 1;
   const steps: PlanStep[] = [];
-  for (const entry of GUIDE_SECTIONS) {
+  for (const entry of sections) {
     const built = entry.buildSteps(ctx, idx);
     let part = built.steps;
     if (entry.planFilter) part = entry.planFilter(part);
@@ -45,7 +107,10 @@ function describeStep(step: ExecutedStep): string {
  * Claim figure steps for every guide entry in order. Returns taken steps
  * per entry/key plus a claiming finder for render-time fallbacks.
  */
-export function claimGuideSteps(guideSteps: ExecutedStep[]): {
+export function claimGuideSteps(
+  guideSteps: ExecutedStep[],
+  sections: SectionModule[] = guideSections(),
+): {
   taken: Record<string, Record<string, ExecutedStep[]>>;
   find: (match: (step: ExecutedStep) => boolean) => ExecutedStep | undefined;
 } {
@@ -56,7 +121,7 @@ export function claimGuideSteps(guideSteps: ExecutedStep[]): {
     return hit;
   };
   const taken: Record<string, Record<string, ExecutedStep[]>> = {};
-  for (const entry of GUIDE_SECTIONS) {
+  for (const entry of sections) {
     taken[entry.id] = {};
     for (const take of entry.takes ?? []) {
       if (take.many) {

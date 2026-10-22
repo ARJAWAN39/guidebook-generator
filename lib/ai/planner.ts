@@ -19,7 +19,7 @@ import { buildEl8Steps } from "../sections/section-3-elementor-8";
 import { buildEl9Steps } from "../sections/section-3-elementor-9";
 import { buildEl10Steps } from "../sections/section-3-elementor-10";
 import { buildEl11Steps } from "../sections/section-3-elementor-11";
-import { GUIDE_SECTIONS, planGuideSteps } from "../sections/guide";
+import { guideSections, planGuideSteps } from "../sections/guide";
 export { pinDashboardHighlights };
 
 export interface PlanStep {
@@ -1077,15 +1077,16 @@ export function generateDeterministicPlan(
   }
 
   if (guidebookSectionScope() === "guide") {
-    // Full combined guide: steps come from GUIDE_SECTIONS (same list the
+    // Full combined guide: steps come from guideSections() (same list the
     // synthesizer renders), so plan and guide can never drift apart.
+    const sections = guideSections();
     const editorUrl = context.elementorUrl || undefined;
     const steps = planGuideSteps(context, (part) => {
       for (const st of part) {
         if (/^el\d+-/.test(st.id) && editorUrl) st.urlPath = editorUrl;
       }
-    });
-    const renderedChapters = GUIDE_SECTIONS.filter((entry) => entry.renderGuide)
+    }, sections);
+    const renderedChapters = sections.filter((entry) => entry.renderGuide)
       .map((entry) => entry.title)
       .join(", ");
     return {

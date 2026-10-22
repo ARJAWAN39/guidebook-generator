@@ -5,7 +5,7 @@ import { detectWebsiteArchetype, ARCHETYPE_BLUEPRINTS } from "./archetypes";
 import type { SiteSystemUnderstanding } from "./system-understanding";
 import type { VisualReview } from "./visual-review";
 import type { GuideQualityReport } from "./quality-review";
-import { GUIDE_SECTIONS, claimGuideSteps } from "../sections/guide";
+import { claimGuideSteps, guideSections } from "../sections/guide";
 
 export interface ExecutedStep {
   step: PlanStep;
@@ -411,7 +411,7 @@ function synthesizeBeginnerGuidebook(
   blueprint: typeof ARCHETYPE_BLUEPRINTS[keyof typeof ARCHETYPE_BLUEPRINTS],
   understanding?: SiteSystemUnderstanding,
 ): GuidebookOutput {
-  // Combined guide: takes + renders loop over GUIDE_SECTIONS (same list
+  // Combined guide: takes + renders loop over guideSections() (same list
   // the planner builds steps from), in reading order. No appendix:
   // unclaimed captures stay out of the guide.
   const domain = new URL(context.siteUrl).hostname.replace(/^www\./i, "");
@@ -462,9 +462,10 @@ function synthesizeBeginnerGuidebook(
     return out;
   };
 
-  const { taken, find } = claimGuideSteps(guideSteps);
+  const sections = guideSections();
+  const { taken, find } = claimGuideSteps(guideSteps, sections);
 
-  const beginnerSections = GUIDE_SECTIONS.filter((entry) => entry.renderGuide).map((entry) => {
+  const beginnerSections = sections.filter((entry) => entry.renderGuide).map((entry) => {
     if (entry.fixedStepsCount !== undefined) return { title: entry.guideTitle ?? entry.title, stepsCount: entry.fixedStepsCount };
     const steps = Object.values(taken[entry.id] ?? {}).flat();
     return {
@@ -481,7 +482,7 @@ function synthesizeBeginnerGuidebook(
   md += `---\n\n`;
 
   md += `## Table of Contents\n\n`;
-  md += GUIDE_SECTIONS.filter((entry) => entry.renderGuide && entry.tocLine)
+  md += sections.filter((entry) => entry.renderGuide && entry.tocLine)
     .map((entry) => entry.tocLine as string)
     .join("\n");
   md += `\n---\n\n`;
@@ -496,12 +497,12 @@ function synthesizeBeginnerGuidebook(
     detectedComponents: context.detectedComponents,
     adminMenus: context.adminMenus,
   };
-  for (const entry of GUIDE_SECTIONS) {
+  for (const entry of sections) {
     if (!entry.renderGuide) continue;
     md += entry.renderGuide(renderCtx, taken[entry.id] ?? {}, find);
   }
 
-  const renderedChapters = GUIDE_SECTIONS.filter((entry) => entry.renderGuide)
+  const renderedChapters = sections.filter((entry) => entry.renderGuide)
     .map((entry) => entry.title)
     .join(", ");
   const summary = `Client operations guidebook for ${domain}${renderedChapters ? `: ${renderedChapters}` : ""}.`;
