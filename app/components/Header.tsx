@@ -64,8 +64,12 @@ export default function Header({
         <div className="header-controls">
           {!user && (
             <>
-              <span className="header-status">Private workspace</span>
-              <button type="button" className="btn-primary header-signin" onClick={onSignIn}>
+              <nav className="marketing-nav" aria-label="Primary navigation">
+                <a href="#how-it-works">How it works</a>
+                <a href="#output">Output</a>
+                <a href="#security">Security</a>
+              </nav>
+              <button type="button" className="paper-button paper-button-ink header-signin" onClick={onSignIn}>
                 Sign in
               </button>
             </>

@@ -1,7 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Image from "next/image";
 import "./workspace.css";
+import guideOutputCapture from "../Figure41-FIXED.png";
+import editorStructureCapture from "../Figure52-FIXED.png";
+import workflowCapture from "../Figure32-LIVE3.png";
 import Header from "./components/Header";
 import LoadingScanner from "./components/LoadingScanner";
 import EvidenceDashboard from "./components/EvidenceDashboard";
@@ -341,6 +345,92 @@ export default function Home() {
     setError(null);
     void fetchUserScans();
   };
+
+  if (!session && !authUser) {
+    return (
+      <main className="marketing-shell" id="main">
+        <Header
+          user={null}
+          scanCount={0}
+          workerBusy={workerBusy}
+          onSignIn={() => setAuthModal(authNeedsSetup ? "setup" : "signin")}
+          onSignOut={() => void handleLogout()}
+          onOpenScans={() => setShowScansDrawer(false)}
+          onChangePassword={() => setAuthModal("change")}
+          onRegenerateRecovery={() => void handleRegenerateRecovery()}
+          onRestartWorker={() => void handleWorkerRestart(false)}
+        />
+
+        <section className="marketing-hero">
+          <div className="marketing-container hero-grid">
+            <div className="hero-copy">
+              <h1>The website is live.<br />Finish the handover.</h1>
+              <p>Guidebook captures real WordPress workflows and turns them into client-ready instructions.</p>
+              <div className="hero-actions">
+                <button type="button" className="paper-button paper-button-ink" onClick={() => setAuthModal(authNeedsSetup ? "setup" : "signin")}>Create a guidebook</button>
+                <a href="#how-it-works" className="text-link">See how it works</a>
+              </div>
+            </div>
+
+            <figure className="living-manual" aria-labelledby="living-manual-caption">
+              <div className="capture-sheet">
+                <div className="capture-image-wrap">
+                  <Image src={workflowCapture} alt="Live WordPress page with Edit with Elementor highlighted" sizes="(max-width: 900px) 82vw, 42vw" preload />
+                </div>
+                <p className="capture-caption">Live workflow capture</p>
+              </div>
+              <div className="evidence-spine" aria-hidden="true"><span>1</span><i /><span>2</span><i /><span>3</span></div>
+              <article className="guide-sheet">
+                <div className="guide-folio"><span>Guidebook</span><span>Page four</span></div>
+                <div className="guide-rule" />
+                <p className="guide-section-name">Editing the homepage</p>
+                <h2>Open the Structure panel</h2>
+                <p>Choose <strong>Structure</strong> in the top bar to see the page hierarchy and select the section you want to edit.</p>
+                <div className="guide-figure">
+                  <Image src={editorStructureCapture} alt="" sizes="(max-width: 900px) 70vw, 28vw" />
+                </div>
+                <p className="guide-caption">Figure four. The Structure panel in Elementor.</p>
+              </article>
+              <figcaption id="living-manual-caption" className="stage-caption">From real screen to usable instruction.</figcaption>
+            </figure>
+          </div>
+          <div className="marketing-container hero-footer-line"><span>Built for agencies, designers and web teams</span><span>Client handovers, documented properly</span></div>
+        </section>
+
+        <section className="process-section" id="how-it-works">
+          <div className="marketing-container">
+            <div className="process-heading"><h2>Your client sees the steps.<br />Not the struggle.</h2><p>The workflow stays grounded in the website you actually built.</p></div>
+            <ol className="process-flow">
+              <li><span>Choose the task</span><p>Describe what your client needs to manage.</p></li>
+              <li><span>Capture the workflow</span><p>Guidebook follows the real interface and records each step.</p></li>
+              <li><span>Deliver the guide</span><p>Review the instructions, correct figures and share the result.</p></li>
+            </ol>
+          </div>
+        </section>
+
+        <section className="output-section" id="output">
+          <div className="marketing-container output-grid">
+            <div className="output-copy"><h2>A finished website deserves a finished handover.</h2><p>Every instruction pairs plain language with evidence from the client’s own WordPress workspace.</p></div>
+            <div className="output-spread" aria-label="Example guidebook spread">
+              <div className="output-page output-page-left"><span>Website handbook</span><strong>Content<br />management</strong><small>Prepared for the site owner</small></div>
+              <div className="output-page output-page-right"><span>Editing pages</span><h3>Add a new page element</h3><Image src={guideOutputCapture} alt="Elementor Add Element control shown as guidebook evidence" sizes="(max-width: 900px) 70vw, 32vw" /><p>Choose Add Element, find the right widget and place it in the page structure.</p></div>
+            </div>
+          </div>
+        </section>
+
+        <section className="security-section" id="security">
+          <div className="marketing-container security-grid">
+            <h2>Read-only by design.</h2>
+            <div><p>Temporary access stays inside your private workspace. The capture engine is built to document workflows without changing the client website.</p><button type="button" className="paper-button paper-button-light" onClick={() => setAuthModal(authNeedsSetup ? "setup" : "signin")}>Create a guidebook</button></div>
+          </div>
+        </section>
+
+        <footer className="marketing-footer"><div className="marketing-container"><strong>Guidebook</strong><p>The final step of a professional website project.</p><button type="button" className="text-link" onClick={() => setAuthModal(authNeedsSetup ? "setup" : "signin")}>Sign in</button></div></footer>
+
+        <AuthModal open={authModal !== null} mode={authModal ?? "signin"} recoveryCode={pendingRecoveryCode} accountUsername={undefined} onClose={() => { setAuthModal(null); setPendingRecoveryCode(null); }} onModeChange={setAuthModal} onSuccess={handleAuthSuccess} />
+      </main>
+    );
+  }
 
   if (!session) {
     return (

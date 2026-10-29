@@ -3,14 +3,14 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "Guidebook Automation",
-  description: "Generate professional WordPress guidebooks from real workflow evidence.",
+  description: "Turn real WordPress workflows into clear, client-ready guidebooks.",
   metadataBase: new URL("https://guidebook.six.my"),
-  openGraph: { title: "Guidebook Automation", description: "Generate professional WordPress guidebooks from real workflow evidence.", type: "website" },
-  twitter: { card: "summary_large_image", title: "Guidebook Automation", description: "Generate professional WordPress guidebooks from real workflow evidence." },
+  openGraph: { title: "Guidebook Automation", description: "Turn real WordPress workflows into clear, client-ready guidebooks.", type: "website" },
+  twitter: { card: "summary_large_image", title: "Guidebook Automation", description: "Turn real WordPress workflows into clear, client-ready guidebooks." },
   robots: { index: false, follow: false },
 };
 
-export const viewport: Viewport = { themeColor: "#f4f4f1" };
+export const viewport: Viewport = { themeColor: "#f2eee8" };
 
 export default function RootLayout({
   children,
