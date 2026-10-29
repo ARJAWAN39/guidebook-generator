@@ -37,7 +37,10 @@ export async function GET(request: Request, { params }: { params: Promise<{ scan
     // Relative same-origin figure URLs. Next behind the staging proxy sees an
     // internal localhost origin, so baking request.url into image links breaks
     // the browser; relative links always resolve against the public app.
-    const apiUrl = (key: string): string => screenshotApiUrl(scanId, key);
+    // `<img>` cannot send this request's bearer token, so carry it on the URL
+    // for scans the viewer reaches by token rather than session ownership.
+    const token = bearerToken(request);
+    const apiUrl = (key: string): string => screenshotApiUrl(scanId, key, token || undefined);
     snapshot.screens = await Promise.all(
       snapshot.screens.map(async (screen) => {
         const screenshotKey = typeof screen.metadata.screenshotKey === "string" ? screen.metadata.screenshotKey : undefined;

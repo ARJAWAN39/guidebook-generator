@@ -13,7 +13,9 @@ function bearerToken(request: Request): string {
 }
 
 async function authorize(request: Request, scanId: string) {
-  const token = bearerToken(request);
+  // Figures are loaded by `<img>`, which cannot send a bearer header, so the
+  // access token may arrive as `?token=` on the URL built by screenshotApiUrl.
+  const token = bearerToken(request) || new URL(request.url).searchParams.get("token") || "";
   if (token) {
     await assertScanAccess(scanId, token);
     return;

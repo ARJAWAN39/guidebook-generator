@@ -6,9 +6,15 @@
  * Screens served via the snapshot API get same-origin URLs on every GET.
  */
 
-/** Same-origin URL serving one stored screenshot PNG/JPG/WebP. */
-export function screenshotApiUrl(scanId: string, key: string): string {
-  return `/api/scans/${scanId}/screens/${key}`;
+/**
+ * Same-origin URL serving one stored screenshot PNG/JPG/WebP. Figure URLs are
+ * loaded by `<img>`, which cannot send an Authorization header, so a viewer
+ * authenticated only by the scan's access token (no session cookie) passes it
+ * as `?token=` for the screens route to verify.
+ */
+export function screenshotApiUrl(scanId: string, key: string, token?: string): string {
+  const base = `/api/scans/${scanId}/screens/${key}`;
+  return token ? `${base}?token=${encodeURIComponent(token)}` : base;
 }
 
 /**
@@ -44,19 +50,21 @@ export function extractScreenshotKey(url: string, scanId: string): string | unde
 
 /**
  * Replaces every markdown image URL that points at one of this scan's stored
- * screenshots with the corresponding fresh URL from `keyToUrl`. URLs whose
- * key is unknown are left untouched.
+ * screenshots with the corresponding fresh URL from `keyToUrl`. Both signed
+ * absolute URLs (older guidebooks) and same-origin `/api/scans/...` URLs are
+ * recognized. URLs whose key is unknown are left untouched.
  */
 export function refreshGuidebookImageUrls(markdown: string, keyToUrl: Map<string, string>): string {
   if (!markdown || keyToUrl.size === 0) return markdown;
-  return markdown.replace(/(\]\()(https?:[^)\s]+)(\))/g, (match, open: string, url: string, close: string) => {
-    let key: string | undefined;
+  return markdown.replace(/(\]\()([^)\s]+)(\))/g, (match, open: string, url: string, close: string) => {
+    if (!/^(https?:)?\//i.test(url)) return match;
+    let path: string;
     try {
-      const path = decodeURIComponent(new URL(url).pathname);
-      key = path.match(/(scans\/[^/]+\/screens\/[^/?)+\s]+)$/)?.[1];
+      path = decodeURIComponent(new URL(url, "http://same-origin").pathname);
     } catch {
       return match;
     }
+    const key = path.match(/(scans\/[^/]+\/screens\/[^/?)+\s]+)$/)?.[1];
     if (!key) return match;
     const fresh = keyToUrl.get(key);
     return fresh ? `${open}${fresh}${close}` : match;
