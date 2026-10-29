@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import "./workspace.css";
 import Header from "./components/Header";
 import LoadingScanner from "./components/LoadingScanner";
 import EvidenceDashboard from "./components/EvidenceDashboard";
@@ -37,23 +38,23 @@ interface PublicPreset {
 
 const PROMPT_PRESETS = [
   {
-    label: "🏢 GX Six Administrator Manual",
+    label: "GX Six admin",
     text: "Generate a comprehensive customer manual for managing GX Six: covering logging in, editing pages with Elementor, media library uploads, and content management.",
   },
   {
-    label: "🌿 Earthen Chem Catalog Manual",
+    label: "Catalog management",
     text: "Generate a comprehensive customer manual for managing Earthen Chem: covering logging in, product catalogs, editing pages with Elementor, and media uploads.",
   },
   {
-    label: "🛍️ WooCommerce & Variable Products",
+    label: "WooCommerce products",
     text: "Create a step-by-step guide for creating and managing WooCommerce products, adding size/color attributes, configuring variation pricing, and setting inventory stock.",
   },
   {
-    label: "🎨 Elementor Visual Builder & Widgets",
+    label: "Elementor editing",
     text: "Create a guide for designing and updating pages using Elementor, adding container layouts, customizing typography and colors, and managing widget settings.",
   },
   {
-    label: "📝 Blog & Media Management",
+    label: "Blog and media",
     text: "Create a step-by-step guide for publishing new blog articles, selecting categories, assigning featured images, and uploading optimized media files.",
   },
 ];
@@ -341,8 +342,137 @@ export default function Home() {
     void fetchUserScans();
   };
 
+  if (!session) {
+    return (
+      <main className="workspace-shell">
+        <Header
+          user={authUser}
+          scanCount={userScans.length}
+          workerBusy={workerBusy}
+          onSignIn={() => setAuthModal(authNeedsSetup ? "setup" : "signin")}
+          onSignOut={() => void handleLogout()}
+          onOpenScans={() => setShowScansDrawer((open) => !open)}
+          onChangePassword={() => setAuthModal("change")}
+          onRegenerateRecovery={() => void handleRegenerateRecovery()}
+          onRestartWorker={() => void handleWorkerRestart(false)}
+        />
+        <div className="workspace-frame">
+          {(authNotice || workerMsg) && (
+            <div className="app-notice" role="status">
+              <span>{authNotice || workerMsg}</span>
+              <button type="button" aria-label="Dismiss notification" onClick={() => { setAuthNotice(null); setWorkerMsg(null); }}>
+                <span aria-hidden="true">×</span>
+              </button>
+            </div>
+          )}
+
+          {showScansDrawer && (
+            <section className="history-panel" aria-labelledby="history-title">
+              <div className="panel-heading">
+                <div><h2 id="history-title">Recent guidebooks</h2><p>Open an existing run or follow one in progress.</p></div>
+                <button type="button" className="icon-button" aria-label="Close recent guidebooks" onClick={() => setShowScansDrawer(false)}><span aria-hidden="true">×</span></button>
+              </div>
+              {userScans.length === 0 ? <p className="empty-copy">No guidebooks yet. Your first run will appear here.</p> : (
+                <div className="history-list">
+                  {userScans.map((item) => (
+                    <article className="history-item" key={item.id}>
+                      <div className="history-copy"><h3>{item.title || item.siteUrl}</h3><p>{new Date(item.createdAt).toLocaleDateString()} · {item.screensCount} screenshots</p></div>
+                      <div className="history-actions">
+                        <span className={`status-chip status-${item.status}`}>{item.status.replace("_", " ")}</span>
+                        <button type="button" className="text-button" onClick={() => openPastScan(item)}>{item.status === "completed" ? "View" : "Track"}</button>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              )}
+            </section>
+          )}
+
+          <div className="workspace-grid">
+            <aside className="workspace-context">
+              <div className="context-intro">
+                <h1>Turn a live workflow into a clear guidebook.</h1>
+                <p>Choose a WordPress site, describe the task, and capture each verified step.</p>
+              </div>
+              {authUser && (
+                <>
+                  <div className="target-picker">
+                    <div className="section-heading"><h2>Saved sites</h2><span>{presets.length}</span></div>
+                    <div className="target-list">
+                      {presets.map((site) => {
+                        const isSelected = presetId === site.id;
+                        return (
+                          <button key={site.id} type="button" onClick={() => applyPreset(site)} className={`target-option ${isSelected ? "selected" : ""}`} aria-pressed={isSelected}>
+                            <span className="target-monogram" aria-hidden="true">{site.name.charAt(0)}</span>
+                            <span className="target-copy"><strong>{site.name}</strong><small>{site.description}</small></span>
+                            <span className="selection-mark" aria-hidden="true">{isSelected ? "✓" : ""}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                  <div className="context-note">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.75 4.5 7v5.25c0 4.14 3.2 7.75 7.5 9 4.3-1.25 7.5-4.86 7.5-9V7L12 3.75Z"/><path d="m9.5 12 1.7 1.7 3.5-3.7"/></svg>
+                    <p>Credentials are encrypted for the run and never printed in the guidebook.</p>
+                  </div>
+                </>
+              )}
+            </aside>
+
+            <section className="workspace-canvas">
+              {authUser ? (
+                <form className="scan-form workbench-form" onSubmit={startScan}>
+                  <div className="form-heading"><div><h2>Create a guidebook</h2><p>Describe the outcome. We’ll map and capture the workflow.</p></div><span className="step-indicator">New run</span></div>
+                  <div className="form-body">
+                    <div className="prompt-field">
+                      <label className="field-label" htmlFor="guidebook-prompt">What should the guide explain?</label>
+                      <textarea id="guidebook-prompt" className="glass-input" rows={6} value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder="For example: Explain how editors create a product, add variations, update stock, and publish safely." required />
+                      <div className="template-list" aria-label="Prompt templates">
+                        {PROMPT_PRESETS.map((preset) => <button type="button" key={preset.label} className={prompt === preset.text ? "template-chip selected" : "template-chip"} onClick={() => setPrompt(preset.text)}>{preset.label}</button>)}
+                      </div>
+                    </div>
+                    <div className="form-divider" />
+                    <label className="field-label" htmlFor="site-url">WordPress site
+                      <input id="site-url" className="glass-input" type="url" value={siteUrl} onChange={(event) => setSiteUrl(event.target.value)} onFocus={() => setPresetId(null)} placeholder="https://guidebook.six.my/wp-admin" required />
+                    </label>
+                    <div className="credential-grid">
+                      <label className="field-label" htmlFor="wp-username">Username
+                        <input id="wp-username" className="glass-input" value={username} onChange={(event) => setUsername(event.target.value)} placeholder="WordPress username" autoComplete="username" data-1p-ignore="true" data-lpignore="true" required={!presetId} />
+                      </label>
+                      <label className="field-label" htmlFor="wp-password">Password
+                        <input id="wp-password" className="glass-input" type="password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder={presetId ? "Stored securely on the server" : "Temporary WordPress password"} autoComplete="current-password" data-1p-ignore="true" data-lpignore="true" required={!presetId} />
+                      </label>
+                    </div>
+                    <label className={`mode-toggle ${fastTestMode ? "selected" : ""}`} htmlFor="fastTestMode">
+                      <input type="checkbox" id="fastTestMode" checked={fastTestMode} onChange={(event) => setFastTestMode(event.target.checked)} />
+                      <span className="toggle-control" aria-hidden="true"><span /></span>
+                      <span><strong>Use cached evidence</strong><small>Generate a quick preview without recapturing the site.</small></span>
+                    </label>
+                    {error && <div className="error-banner">{error}</div>}
+                    <div className="form-actions">
+                      <p>{presetId ? "Saved access will be used for this site." : "Use a temporary account with only the permissions required."}</p>
+                      <button className="btn-primary primary-action" type="submit" disabled={submitting}>{submitting ? "Starting…" : fastTestMode ? "Generate preview" : "Start capture"}</button>
+                    </div>
+                  </div>
+                </form>
+              ) : (
+                <div className="signin-gate workbench-signin">
+                  <div className="signin-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg></div>
+                  <h2>Sign in to begin</h2>
+                  <p>Your guidebooks, screenshots, and running jobs stay linked to your private workspace.</p>
+                  <div className="signin-actions"><button type="button" className="btn-primary" onClick={() => setAuthModal(authNeedsSetup ? "setup" : "signin")}>{authNeedsSetup ? "Create owner account" : "Sign in"}</button>{authNeedsSetup && <button type="button" className="btn-secondary" onClick={() => setAuthModal("signin")}>Sign in instead</button>}</div>
+                </div>
+              )}
+            </section>
+          </div>
+          <AuthModal open={authModal !== null} mode={authModal ?? "signin"} recoveryCode={pendingRecoveryCode} accountUsername={authUser?.username} onClose={() => { setAuthModal(null); setPendingRecoveryCode(null); }} onModeChange={setAuthModal} onSuccess={handleAuthSuccess} />
+        </div>
+      </main>
+    );
+  }
+
   return (
-    <main style={{ minHeight: "100vh", display: "flex", flexDirection: "column", position: "relative" }}>
+    <main className="workspace-shell" style={{ minHeight: "100vh", display: "flex", flexDirection: "column", position: "relative" }}>
       <Header
         user={authUser}
         scanCount={userScans.length}
@@ -354,7 +484,7 @@ export default function Home() {
         onRegenerateRecovery={() => void handleRegenerateRecovery()}
         onRestartWorker={() => void handleWorkerRestart(false)}
       />
-      <div style={{ maxWidth: 1200, width: "100%", margin: "0 auto", padding: "32px 24px 80px" }}>
+      <div className="workspace-frame session-workspace">
         {(authNotice || workerMsg) && (
           <div className="app-notice" role="status">
             <span>{authNotice || workerMsg}</span>

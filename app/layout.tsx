@@ -10,7 +10,7 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-export const viewport: Viewport = { themeColor: "#070b16" };
+export const viewport: Viewport = { themeColor: "#f4f4f1" };
 
 export default function RootLayout({
   children,
