@@ -25,44 +25,15 @@ interface UserScanItem {
 
 const TERMINAL_STATUSES = new Set(["completed", "partial", "blocked", "failed", "cancelled"]);
 
-const PRESET_SITES = [
-  {
-    name: "GX Six",
-    description: "WordPress Core & Elementor Pro",
-    url: "https://gx.six.my/wp-admin",
-    username: "admin@gx",
-    password: "5A02LYsF8#xjh",
-    prompt: "Generate a comprehensive customer manual for managing GX Six: covering logging in, editing pages with Elementor, media library uploads, and content management.",
-    badge: "🌟 Recommended",
-  },
-  {
-    name: "Earthen Chem",
-    description: "WordPress Core & Elementor Catalog",
-    url: "https://earthenchem.six.my/wp-admin",
-    username: "admin@earthenchem",
-    password: "Q1YqTkNm$Oyoj",
-    prompt: "Generate a comprehensive customer manual for managing Earthen Chem: covering logging in, product catalogs, editing pages with Elementor, and media uploads.",
-    badge: "🧪 Production Site",
-  },
-  {
-    name: "Equip Materials",
-    description: "WordPress & Elementor Equipment Catalog",
-    url: "https://equipmaterials.six.my/wp-admin",
-    username: "admin@equipmaterials",
-    password: "Cbu4%W%oc&$L6",
-    prompt: "Generate a comprehensive customer manual for managing Equip Materials: covering logging in, editing pages with Elementor, product catalog maintenance, and media uploads.",
-    badge: "🏗️ Equipment Catalog",
-  },
-  {
-    name: "MAAA",
-    description: "WordPress & Elementor Client Site",
-    url: "https://maaa.six.my/wp-admin",
-    username: "admin@maaa",
-    password: "4QSHIk6Lr@Sq1",
-    prompt: "Generate a comprehensive customer manual for managing MAAA: covering logging in, editing pages with Elementor, media library uploads, and content management.",
-    badge: "🏢 Client Site",
-  },
-];
+interface PublicPreset {
+  id: string;
+  name: string;
+  description: string;
+  siteUrl: string;
+  prompt: string;
+  badge: string;
+  available: boolean;
+}
 
 const PROMPT_PRESETS = [
   {
@@ -88,10 +59,12 @@ const PROMPT_PRESETS = [
 ];
 
 export default function Home() {
-  const [siteUrl, setSiteUrl] = useState(PRESET_SITES[0].url);
-  const [username, setUsername] = useState(PRESET_SITES[0].username);
-  const [password, setPassword] = useState(PRESET_SITES[0].password);
-  const [prompt, setPrompt] = useState(PRESET_SITES[0].prompt);
+  const [presets, setPresets] = useState<PublicPreset[]>([]);
+  const [presetId, setPresetId] = useState<string | null>(null);
+  const [siteUrl, setSiteUrl] = useState("");
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [prompt, setPrompt] = useState("");
   const [fastTestMode, setFastTestMode] = useState(false);
   const [session, setSession] = useState<ScanSession | null>(null);
   const [snapshot, setSnapshot] = useState<ScanSnapshot | null>(null);
@@ -140,13 +113,31 @@ export default function Home() {
     }
   }, []);
 
+  const fetchPresets = useCallback(async () => {
+    try {
+      const response = await fetch("/api/presets", { cache: "no-store" });
+      if (!response.ok) return;
+      const data = (await response.json()) as { presets?: PublicPreset[] };
+      const available = (data.presets || []).filter((preset) => preset.available);
+      setPresets(available);
+      if (available[0]) {
+        setPresetId(available[0].id);
+        setSiteUrl(available[0].siteUrl);
+        setPrompt(available[0].prompt);
+      }
+    } catch {
+      // Presets are optional; manual entry remains available.
+    }
+  }, []);
+
   useEffect(() => {
     const timer = window.setTimeout(() => {
       void fetchAuthStatus();
       void fetchUserScans();
+      void fetchPresets();
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [fetchAuthStatus, fetchUserScans]);
+  }, [fetchAuthStatus, fetchUserScans, fetchPresets]);
 
   const loadSnapshot = useCallback(async (activeSession: ScanSession) => {
     const headers: Record<string, string> = {};
@@ -273,10 +264,11 @@ export default function Home() {
     }
   };
 
-  const applyPreset = (preset: (typeof PRESET_SITES)[0]) => {
-    setSiteUrl(preset.url);
-    setUsername(preset.username);
-    setPassword(preset.password);
+  const applyPreset = (preset: PublicPreset) => {
+    setPresetId(preset.id);
+    setSiteUrl(preset.siteUrl);
+    setUsername("");
+    setPassword("");
     setPrompt(preset.prompt);
   };
 
@@ -298,7 +290,7 @@ export default function Home() {
       const response = await fetch("/api/scans", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ siteUrl, username, password, prompt, fastTestMode }),
+        body: JSON.stringify({ presetId: presetId || undefined, siteUrl: presetId ? undefined : siteUrl, username: presetId ? undefined : username, password: presetId ? undefined : password, prompt, fastTestMode }),
       });
       const data = (await response.json().catch(() => ({}))) as { error?: string; scanId?: string; accessToken?: string };
       if (response.status === 401) {
@@ -487,11 +479,11 @@ export default function Home() {
                 ⚡ Quick Select Target Website & Credentials:
               </div>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: "14px" }}>
-                {PRESET_SITES.map((site) => {
-                  const isSelected = siteUrl === site.url && username === site.username;
+                {presets.map((site) => {
+                  const isSelected = presetId === site.id;
                   return (
                     <button
-                      key={site.name}
+                      key={site.id}
                       type="button"
                       onClick={() => applyPreset(site)}
                       className="glass-card"
@@ -512,7 +504,7 @@ export default function Home() {
                         {site.description}
                       </div>
                       <div style={{ fontSize: "0.78rem", color: "#94a3b8", fontFamily: "monospace" }}>
-                        User: {site.username}
+                        {isSelected ? "Using stored server credentials" : "Server-side credential vault"}
                       </div>
                     </button>
                   );
@@ -563,6 +555,7 @@ export default function Home() {
                     type="url"
                     value={siteUrl}
                     onChange={(event) => setSiteUrl(event.target.value)}
+                    onFocus={() => setPresetId(null)}
                     placeholder="https://gx.six.my/wp-admin"
                     required
                   />
@@ -576,7 +569,9 @@ export default function Home() {
                       onChange={(event) => setUsername(event.target.value)}
                       placeholder="admin@gx"
                       autoComplete="username"
-                      required
+                      data-1p-ignore="true"
+                      data-lpignore="true"
+                      required={!presetId}
                     />
                   </label>
                   <label className="field-label">
@@ -586,9 +581,11 @@ export default function Home() {
                       type="password"
                       value={password}
                       onChange={(event) => setPassword(event.target.value)}
-                      placeholder="5A02LYsF8#xjh"
+                      placeholder={presetId ? "Stored securely on the server" : "Temporary WordPress password"}
                       autoComplete="current-password"
-                      required
+                      data-1p-ignore="true"
+                      data-lpignore="true"
+                      required={!presetId}
                     />
                   </label>
                 </div>

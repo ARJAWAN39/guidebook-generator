@@ -16,9 +16,10 @@ export const DEFAULT_SCAN_LIMITS: ScanLimits = {
 };
 
 export const createScanSchema = z.object({
-  siteUrl: z.string().trim().url().max(2_048),
-  username: z.string().trim().min(1).max(320),
-  password: z.string().min(1).max(1_024),
+  presetId: z.string().trim().min(1).max(64).optional(),
+  siteUrl: z.string().trim().url().max(2_048).optional(),
+  username: z.string().trim().min(1).max(320).optional(),
+  password: z.string().min(1).max(1_024).optional(),
   prompt: z.string().trim().max(5_000).optional(),
   fastTestMode: z.boolean().optional(),
   limits: z

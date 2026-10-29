@@ -96,6 +96,11 @@ npm run check        # complete local release gate
 
 ## Security defaults
 
+Preset scan credentials are kept in server environment variables (`PRESET_*_PASSWORD`).
+The browser receives preset metadata only; it never receives preset usernames or passwords.
+Rotate the WordPress password at the source site first, then update the corresponding
+deployment secret and restart the web and worker services.
+
 - Registration closes after the first owner account is created.
 - Keep a new deployment private until that first owner account is created; the first-run registration page is intentionally the bootstrap path.
 - Production sessions use Secure, HTTP-only, SameSite Strict cookies.

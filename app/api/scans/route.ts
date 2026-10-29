@@ -20,6 +20,7 @@ import { synthesizeGuidebook, synthesizeWithBlueprint, type ExecutedStep, type G
 import { detectWebsiteArchetype, ARCHETYPE_BLUEPRINTS } from "@/lib/ai/archetypes";
 import type { AutomationPlan, SiteDiscoveryContext } from "@/lib/ai/planner";
 import { getRequestUser } from "@/lib/scans/session";
+import { resolvePreset } from "@/lib/presets";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -55,14 +56,24 @@ export async function POST(request: Request) {
       );
     }
 
-    const target = await assertPublicHttpUrl(normalizeSiteUrl(parsed.data.siteUrl));
+    const presetResolution = parsed.data.presetId ? resolvePreset(parsed.data.presetId) : undefined;
+    if (presetResolution && !presetResolution.ok) {
+      return NextResponse.json({ error: presetResolution.reason === "unconfigured" ? "This preset is not configured" : "Unknown preset" }, { status: 400 });
+    }
+    const resolvedSiteUrl = presetResolution?.ok ? presetResolution.preset.siteUrl : parsed.data.siteUrl;
+    const resolvedUsername = presetResolution?.ok ? presetResolution.preset.username : parsed.data.username;
+    const resolvedPassword = presetResolution?.ok ? presetResolution.password : parsed.data.password;
+    if (!resolvedSiteUrl || !resolvedUsername || !resolvedPassword) {
+      return NextResponse.json({ error: "Site URL, username, and password are required" }, { status: 400 });
+    }
+    const target = await assertPublicHttpUrl(normalizeSiteUrl(resolvedSiteUrl));
     const scanId = randomUUID();
     const accessToken = createAccessToken();
     const limits = { ...DEFAULT_SCAN_LIMITS, ...parsed.data.limits };
     let secretRef: string | undefined;
 
     try {
-      secretRef = await putCredentials(scanId, { username: parsed.data.username, password: parsed.data.password });
+      secretRef = await putCredentials(scanId, { username: resolvedUsername, password: resolvedPassword });
 
       // Fast Test Mode: If enabled, fast-track using previous verified screen evidence
       if (parsed.data.fastTestMode) {
