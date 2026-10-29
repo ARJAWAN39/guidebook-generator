@@ -123,6 +123,8 @@ CREATE TABLE IF NOT EXISTS user_sessions (
 );
 
 ALTER TABLE scans ADD COLUMN IF NOT EXISTS user_id uuid REFERENCES users(id) ON DELETE SET NULL;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS recovery_code_hash text;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS password_changed_at timestamptz;
 CREATE INDEX IF NOT EXISTS user_sessions_user_id_idx ON user_sessions(user_id);
 CREATE INDEX IF NOT EXISTS scans_user_id_idx ON scans(user_id);
 `;

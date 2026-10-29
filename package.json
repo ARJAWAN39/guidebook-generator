@@ -14,6 +14,7 @@
     "watch": "node scripts/watch.mjs",
     "capture:entry": "tsx scripts/capture-entry.ts",
     "db:migrate": "tsx scripts/migrate.ts",
+    "auth:reset": "tsx --env-file-if-exists=.env scripts/reset-password.ts",
     "postinstall": "npx playwright install chromium",
     "render-build": "npm install && npm run build"
   },

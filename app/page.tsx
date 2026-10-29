@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import Header from "./components/Header";
 import LoadingScanner from "./components/LoadingScanner";
 import EvidenceDashboard from "./components/EvidenceDashboard";
+import AuthModal, { type AuthMode, type AuthResult, type AuthUser } from "./components/AuthModal";
 import type { ScanSnapshot } from "@/lib/scans/types";
 
 interface ScanSession {
@@ -99,13 +100,11 @@ export default function Home() {
   const [error, setError] = useState<string | null>(null);
 
   // User Auth State
-  const [authUser, setAuthUser] = useState<{ id: string; username: string } | null>(null);
+  const [authUser, setAuthUser] = useState<AuthUser | null>(null);
   const [authNeedsSetup, setAuthNeedsSetup] = useState(false);
-  const [authUsername, setAuthUsername] = useState("");
-  const [authPassword, setAuthPassword] = useState("");
-  const [authIsRegister, setAuthIsRegister] = useState(false);
-  const [authSubmitting, setAuthSubmitting] = useState(false);
-  const [authError, setAuthError] = useState<string | null>(null);
+  const [authModal, setAuthModal] = useState<AuthMode | null>(null);
+  const [pendingRecoveryCode, setPendingRecoveryCode] = useState<string | null>(null);
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
   const [userScans, setUserScans] = useState<UserScanItem[]>([]);
   const [showScansDrawer, setShowScansDrawer] = useState(false);
   const [workerMsg, setWorkerMsg] = useState<string | null>(null);
@@ -118,6 +117,7 @@ export default function Home() {
         const data = await res.json();
         setAuthUser(data.user);
         setAuthNeedsSetup(Boolean(data.needsSetup));
+        if (data.needsSetup && !data.user) setAuthModal("setup");
       }
     } catch {
       // non-fatal
@@ -127,6 +127,10 @@ export default function Home() {
   const fetchUserScans = useCallback(async () => {
     try {
       const res = await fetch("/api/scans", { cache: "no-store" });
+      if (res.status === 401) {
+        setUserScans([]);
+        return;
+      }
       if (res.ok) {
         const data = await res.json();
         setUserScans(data.scans || []);
@@ -137,8 +141,11 @@ export default function Home() {
   }, []);
 
   useEffect(() => {
-    void fetchAuthStatus();
-    void fetchUserScans();
+    const timer = window.setTimeout(() => {
+      void fetchAuthStatus();
+      void fetchUserScans();
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [fetchAuthStatus, fetchUserScans]);
 
   const loadSnapshot = useCallback(async (activeSession: ScanSession) => {
@@ -191,37 +198,47 @@ export default function Home() {
     };
   }, [loadSnapshot, session]);
 
-  const handleAuthSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setAuthSubmitting(true);
-    setAuthError(null);
-    try {
-      const endpoint = authIsRegister || authNeedsSetup ? "/api/auth/register" : "/api/auth/login";
-      const res = await fetch(endpoint, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username: authUsername, password: authPassword }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Authentication failed");
-      setAuthUser(data.user);
-      setAuthPassword("");
-      void fetchUserScans();
-    } catch (err) {
-      setAuthError(err instanceof Error ? err.message : "Authentication error");
-    } finally {
-      setAuthSubmitting(false);
-    }
-  };
+  const handleAuthSuccess = useCallback(
+    (result: AuthResult) => {
+      if (result.user) {
+        setAuthUser(result.user);
+        // A successful login or bootstrap means an account exists.
+        setAuthNeedsSetup(false);
+        void fetchUserScans();
+      }
+      setAuthNotice(result.message);
+    },
+    [fetchUserScans],
+  );
 
   const handleLogout = async () => {
     try {
       await fetch("/api/auth/logout", { method: "POST" });
       setAuthUser(null);
+      setUserScans([]);
+      setShowScansDrawer(false);
+      setAuthNotice("Signed out.");
       void fetchAuthStatus();
-      void fetchUserScans();
     } catch {
       // non-fatal
+    }
+  };
+
+  const handleRegenerateRecovery = async () => {
+    setWorkerMsg(null);
+    try {
+      const res = await fetch("/api/auth/recovery", { method: "POST" });
+      const data = (await res.json().catch(() => ({}))) as { error?: string; recoveryCode?: string };
+      if (res.status === 401) {
+        setAuthUser(null);
+        setAuthModal("signin");
+        return;
+      }
+      if (!res.ok || !data.recoveryCode) throw new Error(data.error || "Could not generate a recovery code");
+      setPendingRecoveryCode(data.recoveryCode);
+      setAuthModal("signin");
+    } catch (reason) {
+      setWorkerMsg(reason instanceof Error ? reason.message : "Could not generate a recovery code");
     }
   };
 
@@ -283,9 +300,15 @@ export default function Home() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ siteUrl, username, password, prompt, fastTestMode }),
       });
-      const data = await response.json();
+      const data = (await response.json().catch(() => ({}))) as { error?: string; scanId?: string; accessToken?: string };
+      if (response.status === 401) {
+        setAuthUser(null);
+        setAuthModal("signin");
+        throw new Error("Your session expired. Sign in again to generate a guidebook.");
+      }
       if (!response.ok) throw new Error(data.error || "Unable to create scan");
-      const nextSession = { scanId: data.scanId, accessToken: data.accessToken };
+      if (!data.scanId) throw new Error("Unable to create scan");
+      const nextSession = { scanId: data.scanId, accessToken: data.accessToken || "" };
       window.sessionStorage.setItem("guidebook-active-scan", JSON.stringify(nextSession));
       setSession(nextSession);
       void fetchUserScans();
@@ -328,123 +351,33 @@ export default function Home() {
 
   return (
     <main style={{ minHeight: "100vh", display: "flex", flexDirection: "column", position: "relative" }}>
-      <Header />
+      <Header
+        user={authUser}
+        scanCount={userScans.length}
+        workerBusy={workerBusy}
+        onSignIn={() => setAuthModal(authNeedsSetup ? "setup" : "signin")}
+        onSignOut={() => void handleLogout()}
+        onOpenScans={() => setShowScansDrawer((open) => !open)}
+        onChangePassword={() => setAuthModal("change")}
+        onRegenerateRecovery={() => void handleRegenerateRecovery()}
+        onRestartWorker={() => void handleWorkerRestart(false)}
+      />
       <div style={{ maxWidth: 1200, width: "100%", margin: "0 auto", padding: "32px 24px 80px" }}>
-        {/* Top User Session & Previous Scans Bar */}
-        <div
-          className="glass-card user-session-bar"
-          style={{
-            display: "flex",
-            flexWrap: "wrap",
-            justifyContent: "space-between",
-            alignItems: "center",
-            padding: "12px 20px",
-            marginBottom: "28px",
-            gap: "12px",
-            background: "rgba(15, 23, 42, 0.6)",
-            border: "1px solid rgba(255, 255, 255, 0.08)",
-          }}
-        >
-          {authUser ? (
-            <div style={{ display: "flex", alignItems: "center", gap: "12px", flexWrap: "wrap" }}>
-              <span style={{ fontSize: "0.92rem", color: "#f8fafc" }}>
-                👤 Signed in as <strong>{authUser.username}</strong>
-              </span>
-              <button
-                type="button"
-                className="badge badge-indigo"
-                onClick={() => setShowScansDrawer(!showScansDrawer)}
-                style={{ cursor: "pointer", padding: "6px 12px", fontSize: "0.82rem" }}
-              >
-                📋 My Previous Scans ({userScans.length})
-              </button>
-            </div>
-          ) : (
-            <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap", width: "100%" }}>
-              <span style={{ fontSize: "0.88rem", color: "var(--text-muted)" }}>
-                {authNeedsSetup ? "👋 Create First Dashboard Account:" : "📱 Sign In to track & resume scans on phone:"}
-              </span>
-              <form onSubmit={handleAuthSubmit} style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
-                <input
-                  type="text"
-                  className="glass-input"
-                  placeholder="Username"
-                  value={authUsername}
-                  onChange={(e) => setAuthUsername(e.target.value)}
-                  style={{ padding: "6px 10px", fontSize: "0.85rem", width: "130px" }}
-                  required
-                />
-                <input
-                  type="password"
-                  className="glass-input"
-                  placeholder="Password"
-                  value={authPassword}
-                  onChange={(e) => setAuthPassword(e.target.value)}
-                  style={{ padding: "6px 10px", fontSize: "0.85rem", width: "130px" }}
-                  required
-                />
-                <button
-                  type="submit"
-                  className="btn-primary"
-                  disabled={authSubmitting}
-                  style={{ padding: "6px 14px", fontSize: "0.82rem" }}
-                >
-                  {authSubmitting ? "..." : authNeedsSetup || authIsRegister ? "Register" : "Sign In"}
-                </button>
-                {!authNeedsSetup && (
-                  <button
-                    type="button"
-                    onClick={() => setAuthIsRegister(!authIsRegister)}
-                    style={{ background: "none", border: "none", color: "#818cf8", fontSize: "0.8rem", cursor: "pointer" }}
-                  >
-                    {authIsRegister ? "Already have account? Sign In" : "Need account? Register"}
-                  </button>
-                )}
-              </form>
-              {authError && <span style={{ color: "#f87171", fontSize: "0.82rem" }}>{authError}</span>}
-            </div>
-          )}
-
-          {authUser && (
-            <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+        {(authNotice || workerMsg) && (
+          <div className="app-notice" role="status">
+            <span>{authNotice || workerMsg}</span>
             <button
               type="button"
-              onClick={() => void handleWorkerRestart(false)}
-              disabled={workerBusy}
-              title="Restart the scan worker (picks up new code). Interrupts running scans only with confirm."
-              style={{
-                background: "transparent",
-                border: "1px solid rgba(255, 255, 255, 0.15)",
-                color: "var(--text-muted)",
-                padding: "4px 10px",
-                borderRadius: "6px",
-                fontSize: "0.8rem",
-                cursor: workerBusy ? "wait" : "pointer",
+              aria-label="Dismiss notification"
+              onClick={() => {
+                setAuthNotice(null);
+                setWorkerMsg(null);
               }}
             >
-              {workerBusy ? "Restarting…" : "🔄 Restart Worker"}
+              ✕
             </button>
-            <button
-              type="button"
-              onClick={handleLogout}
-              style={{
-                background: "transparent",
-                border: "1px solid rgba(255, 255, 255, 0.15)",
-                color: "var(--text-muted)",
-                padding: "4px 10px",
-                borderRadius: "6px",
-                fontSize: "0.8rem",
-                cursor: "pointer",
-              }}
-            >
-              Sign Out
-            </button>
-            {workerMsg && (
-              <span style={{ fontSize: "0.8rem", color: "#fbbf24" }}>{workerMsg}</span>
-            )}
-            </div>
-          )}
-        </div>
+          </div>
+        )}
 
         {/* Previous Scans Drawer / List */}
         {showScansDrawer && (
@@ -546,6 +479,8 @@ export default function Home() {
               </p>
             </div>
 
+            {authUser ? (
+              <>
             {/* Quick 1-Click Preset Sites Selection */}
             <div style={{ width: "100%", maxWidth: 840 }}>
               <div style={{ fontSize: "0.85rem", color: "var(--text-muted)", marginBottom: "10px", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.05em" }}>
@@ -687,6 +622,33 @@ export default function Home() {
                 </button>
               </div>
             </form>
+              </>
+            ) : (
+              <div className="glass-card signin-gate">
+                <div className="signin-gate-icon" aria-hidden="true">
+                  🔒
+                </div>
+                <h2 style={{ fontSize: "1.6rem", marginBottom: 10 }}>Sign in to generate a guidebook</h2>
+                <p style={{ color: "var(--text-secondary)", fontSize: "0.98rem", lineHeight: 1.7, maxWidth: 560, margin: "0 auto 22px" }}>
+                  Scans run in the cloud and are tied to your account, so you can track progress and resume the same guidebook
+                  from any device.
+                </p>
+                <div style={{ display: "flex", gap: 12, justifyContent: "center", flexWrap: "wrap" }}>
+                  <button
+                    type="button"
+                    className="btn-primary"
+                    onClick={() => setAuthModal(authNeedsSetup ? "setup" : "signin")}
+                  >
+                    {authNeedsSetup ? "Create owner account" : "Sign in"}
+                  </button>
+                  {authNeedsSetup && (
+                    <button type="button" className="btn-secondary" onClick={() => setAuthModal("signin")}>
+                      Sign in instead
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
 
             <div className="feature-grid">
               {[
@@ -715,6 +677,19 @@ export default function Home() {
             <button className="btn-secondary" onClick={reset} style={{ marginTop: 20 }}>Start over</button>
           </div>
         )}
+
+        <AuthModal
+          open={authModal !== null}
+          mode={authModal ?? "signin"}
+          recoveryCode={pendingRecoveryCode}
+          accountUsername={authUser?.username}
+          onClose={() => {
+            setAuthModal(null);
+            setPendingRecoveryCode(null);
+          }}
+          onModeChange={setAuthModal}
+          onSuccess={handleAuthSuccess}
+        />
       </div>
     </main>
   );

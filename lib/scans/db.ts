@@ -638,13 +638,47 @@ export async function countUsers(): Promise<number> {
   return result.rows[0]?.count || 0;
 }
 
-export async function createUser(username: string, passwordHash: string): Promise<DashboardUser> {
+export async function createUser(
+  username: string,
+  passwordHash: string,
+  recoveryCodeHash?: string,
+): Promise<DashboardUser> {
   await ensureSchema();
   const result = await getPool().query(
-    "INSERT INTO users (username, password_hash) VALUES ($1, $2) RETURNING id, username",
-    [username.trim().toLowerCase(), passwordHash],
+    "INSERT INTO users (username, password_hash, recovery_code_hash) VALUES ($1, $2, $3) RETURNING id, username",
+    [username.trim().toLowerCase(), passwordHash, recoveryCodeHash || null],
   );
   return result.rows[0];
+}
+
+export async function createInitialUser(
+  username: string,
+  passwordHash: string,
+  recoveryCodeHash?: string,
+): Promise<DashboardUser> {
+  await ensureSchema();
+  const client = await getPool().connect();
+  try {
+    await client.query("BEGIN");
+    // Serialize bootstrap attempts across processes so two simultaneous
+    // requests cannot both create an owner account.
+    await client.query("SELECT pg_advisory_xact_lock(hashtext('guidebook-initial-user'))");
+    const count = await client.query("SELECT COUNT(*)::int AS count FROM users");
+    if ((count.rows[0]?.count || 0) > 0) {
+      throw new Error("registration_closed");
+    }
+    const result = await client.query(
+      "INSERT INTO users (username, password_hash, recovery_code_hash) VALUES ($1, $2, $3) RETURNING id, username",
+      [username.trim().toLowerCase(), passwordHash, recoveryCodeHash || null],
+    );
+    await client.query("COMMIT");
+    return result.rows[0];
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
+  }
 }
 
 export async function getUserByUsername(username: string): Promise<{ id: string; username: string; passwordHash: string } | undefined> {
@@ -682,6 +716,63 @@ export async function getSessionUser(tokenHash: string): Promise<DashboardUser |
 export async function deleteSession(tokenHash: string): Promise<void> {
   await ensureSchema();
   await getPool().query("DELETE FROM user_sessions WHERE token_hash = $1", [tokenHash]);
+}
+
+export async function getUserForReset(
+  username: string,
+): Promise<{ id: string; username: string; recoveryCodeHash?: string } | undefined> {
+  await ensureSchema();
+  const result = await getPool().query(
+    `SELECT id, username, recovery_code_hash AS "recoveryCodeHash"
+     FROM users WHERE LOWER(username) = LOWER($1)`,
+    [username.trim()],
+  );
+  return result.rows[0];
+}
+
+export async function setRecoveryCode(userId: string, recoveryCodeHash: string): Promise<void> {
+  await ensureSchema();
+  await getPool().query("UPDATE users SET recovery_code_hash = $2 WHERE id = $1", [userId, recoveryCodeHash]);
+}
+
+/**
+ * Replaces a password and revokes sessions in one transaction.
+ *
+ * Pass `keepSessionTokenHash` to keep the caller signed in on the current
+ * device while signing out every other session.
+ */
+export async function updatePassword(
+  userId: string,
+  passwordHash: string,
+  options: { recoveryCodeHash?: string; keepSessionTokenHash?: string } = {},
+): Promise<void> {
+  await ensureSchema();
+  const client = await getPool().connect();
+  try {
+    await client.query("BEGIN");
+    await client.query(
+      `UPDATE users
+       SET password_hash = $2,
+           password_changed_at = now(),
+           recovery_code_hash = COALESCE($3, recovery_code_hash)
+       WHERE id = $1`,
+      [userId, passwordHash, options.recoveryCodeHash ?? null],
+    );
+    if (options.keepSessionTokenHash) {
+      await client.query(
+        "DELETE FROM user_sessions WHERE user_id = $1 AND token_hash <> $2",
+        [userId, options.keepSessionTokenHash],
+      );
+    } else {
+      await client.query("DELETE FROM user_sessions WHERE user_id = $1", [userId]);
+    }
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
+  }
 }
 
 export async function getScanOwnerId(scanId: string): Promise<string | undefined> {
