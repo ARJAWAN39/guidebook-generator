@@ -1,8 +1,11 @@
 import type { PlanStep, SiteDiscoveryContext } from "../ai/planner";
 import type { ExecutedStep } from "../ai/synthesizer";
+import type { GuideSelection } from "../scans/types";
 import { elementorTasksExtra, type SectionModule } from "./types";
 import { detectCapabilities, type CapabilityId } from "./capabilities";
 import { OPTIONAL_GUIDE_SECTIONS } from "./optional";
+import { ecommerceSection } from "./optional/ecommerce";
+import { formsSection } from "./optional/forms";
 import { section1 } from "./section-1";
 import { section2 } from "./section-2";
 import { section3 } from "./section-3-entry";
@@ -19,7 +22,7 @@ import { el8Section } from "./section-3-elementor-8";
 import { el9Section } from "./section-3-elementor-9";
 import { blogSection } from "./section-4-blog";
 import { mediaSection } from "./section-5-media";
-import { menusSection } from "./section-6-menus";
+import { clientMenusSection, menusSection } from "./section-6-menus";
 import { usersSection } from "./section-7-users";
 import { settingsSection } from "./section-8-settings";
 
@@ -112,9 +115,68 @@ function withChapterNumber(module: SectionModule, chapterNumber: number): Sectio
  * a shop never gets a catalogue chapter, and a site without a backup plugin
  * never gets one either. Absent tools are omitted, not shown as gaps.
  */
+/**
+ * Client-safe essentials for Business / Informative sites (~10–15 pages).
+ * Excludes Settings (Writing/Reading/Permalinks), Users, Manage Locations,
+ * and advanced Elementor internals that clients should not touch.
+ */
+export const ESSENTIAL_GUIDE_SECTIONS: SectionModule[] = [
+  section1,
+  section2,
+  section3,
+  el3Section,
+  el4Section,
+  el5Section,
+  el8Section,
+  mediaSection,
+];
+
+function selectProfileSections(
+  selection: GuideSelection,
+  ctx?: SiteDiscoveryContext,
+  capabilities?: CapabilityId[],
+): SectionModule[] {
+  const addons = new Set(selection.addons || []);
+  const includeElAdv = addons.has("elementor_advanced");
+
+  const list: SectionModule[] = [section1, section2, section3];
+  if (includeElAdv) {
+    list.push(el1Section, el10Section, el2Section, el11Section);
+  }
+  list.push(el3Section, el4Section, el5Section);
+  if (includeElAdv) {
+    list.push(el6Section, el7Section);
+  }
+  list.push(el8Section);
+  if (includeElAdv) {
+    list.push(el9Section);
+  }
+  if (addons.has("blog")) {
+    list.push(blogSection);
+  }
+  list.push(mediaSection);
+  if (addons.has("menus")) {
+    list.push(clientMenusSection);
+  }
+  if (addons.has("users")) {
+    list.push(usersSection);
+  }
+  if (ctx) {
+    const detected = capabilities ?? detectCapabilities(ctx);
+    if (selection.profile === "ecommerce" && moduleEnabled(ecommerceSection, ctx, detected)) {
+      list.push(ecommerceSection);
+    }
+    if (moduleEnabled(formsSection, ctx, detected)) {
+      list.push(formsSection);
+    }
+  }
+  return list.map((module, index) => withChapterNumber(module, index + 1));
+}
+
 export function guideSections(
   ctx?: SiteDiscoveryContext,
   capabilities?: CapabilityId[],
+  selection?: GuideSelection,
 ): SectionModule[] {
   if (!fullGuideEnabled()) return TEST_GUIDE_SECTIONS;
   if (!elementorTasksExtra()) {
@@ -122,13 +184,21 @@ export function guideSections(
       "Full guide requires ELEMENTOR_TASKS_EXTRA=1 so the Elementor editing chapters (el3–el11) have registered task owners.",
     );
   }
+  if (selection && selection.profile !== "full") {
+    return selectProfileSections(selection, ctx, capabilities);
+  }
   if (!ctx) return FULL_GUIDE_SECTIONS;
-  const detected = capabilities ?? detectCapabilities(ctx);
-  const optional = OPTIONAL_GUIDE_SECTIONS.filter((module) => moduleEnabled(module, ctx, detected));
-  return [
-    ...FULL_GUIDE_SECTIONS,
-    ...optional.map((module, index) => withChapterNumber(module, FULL_GUIDE_SECTIONS.length + index + 1)),
-  ];
+  // Production keeps the 11-chapter core scope while Chapters 12–19 & optional plugin chapters
+  // are deferred; GUIDEBOOK_ENABLE_OPTIONAL=1 lets capability-gating tests exercise OPTIONAL_GUIDE_SECTIONS.
+  if (process.env.GUIDEBOOK_ENABLE_OPTIONAL === "1") {
+    const detected = capabilities ?? detectCapabilities(ctx);
+    const optional = OPTIONAL_GUIDE_SECTIONS.filter((module) => moduleEnabled(module, ctx, detected));
+    return [
+      ...FULL_GUIDE_SECTIONS,
+      ...optional.map((module, index) => withChapterNumber(module, FULL_GUIDE_SECTIONS.length + index + 1)),
+    ];
+  }
+  return [...FULL_GUIDE_SECTIONS];
 }
 
 /** Plan steps for the combined guide, in reading order, renumbered. */

@@ -65,7 +65,7 @@ export async function POST(request: Request) {
     );
 
     return NextResponse.json(
-      { ok: true, user: { id: user.id, username: user.username }, recoveryCode },
+      { ok: true, user: { id: user.id, username: user.username, role: user.role }, recoveryCode },
       {
         headers: {
           "Set-Cookie": sessionCookieHeader(token, persistent),

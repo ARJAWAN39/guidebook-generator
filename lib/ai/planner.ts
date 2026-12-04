@@ -21,6 +21,7 @@ import { buildEl10Steps } from "../sections/section-3-elementor-10";
 import { buildEl11Steps } from "../sections/section-3-elementor-11";
 import { guideSections, planGuideSteps } from "../sections/guide";
 import { detectCapabilities, type CapabilityId } from "../sections/capabilities";
+import type { GuideAddon, GuideProfile, GuideSelection } from "../scans/types";
 export { pinDashboardHighlights };
 
 export interface PlanStep {
@@ -69,11 +70,20 @@ export interface AutomationPlan {
    * produced it.
    */
   capabilities?: CapabilityId[];
+  /** Selected guidebook preset and optional chapters so regeneration matches the original scan. */
+  guideProfile?: GuideProfile;
+  guideAddons?: GuideAddon[];
   sections: Array<{
     title: string;
     description: string;
     steps: PlanStep[];
   }>;
+}
+
+export interface ElementorProfile {
+  layoutEngine: "containers" | "sections" | "unknown";
+  editorUi: "v2-topbar" | "classic-bottombar" | "unknown";
+  hasStickyHeader: boolean;
 }
 
 export interface SiteDiscoveryContext {
@@ -85,6 +95,7 @@ export interface SiteDiscoveryContext {
   postTypes: string[];
   taxonomies?: string[];
   elementorUrl?: string;
+  elementorProfile?: ElementorProfile;
 }
 
 export type GuidebookSectionScope = "welcome" | "section2" | "section3" | "elementor1" | "elementor-widgets" | "elementor-responsive" | "elementor-tasks" | "entry" | "guide" | "all";
@@ -116,7 +127,8 @@ export function guidebookSectionScope(): GuidebookSectionScope {
 
 export async function generateAutomationPlan(
   prompt: string,
-  context: SiteDiscoveryContext
+  context: SiteDiscoveryContext,
+  selection?: GuideSelection,
 ): Promise<AutomationPlan> {
   const scope = guidebookSectionScope();
   if (scope === "welcome") {
@@ -138,7 +150,7 @@ export async function generateAutomationPlan(
     }
   }
 
-  return generateDeterministicPlan(prompt, context);
+  return generateDeterministicPlan(prompt, context, selection);
 }
 
 async function generatePlanWithLlm(
@@ -402,7 +414,8 @@ export function ensureFrontendSteps(
 
 export function generateDeterministicPlan(
   prompt: string,
-  context: SiteDiscoveryContext
+  context: SiteDiscoveryContext,
+  selection?: GuideSelection,
 ): AutomationPlan {
   if (guidebookSectionScope() === "welcome") {
     return {
@@ -1094,7 +1107,7 @@ export function generateDeterministicPlan(
     // Full combined guide: steps come from guideSections(context) (same list
     // the synthesizer renders), so plan and guide can never drift apart.
     // Optional chapters are included only when the site has the plugin.
-    const sections = guideSections(context);
+    const sections = guideSections(context, undefined, selection);
     const editorUrl = context.elementorUrl || undefined;
     const steps = planGuideSteps(context, (part) => {
       for (const st of part) {
@@ -1110,6 +1123,7 @@ export function generateDeterministicPlan(
       summary: renderedChapters ? `Combined guide: ${renderedChapters}.` : "Combined guide.",
       targetAudience: "Client content managers",
       capabilities: detectCapabilities(context),
+      ...(selection ? { guideProfile: selection.profile, guideAddons: selection.addons } : {}),
       sections: [
         {
           title: "Website Operations Handbook",

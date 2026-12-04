@@ -18,10 +18,12 @@ export interface WelcomeRenderArgs {
   domain: string;
   businessType: string;
   exampleFileStem: string;
+  usersChapter?: number;
+  settingsChapter?: number;
 }
 
 export function renderWelcomeSection(args: WelcomeRenderArgs): string {
-  const { domain, exampleFileStem } = args;
+  const { domain, exampleFileStem, usersChapter, settingsChapter } = args;
   let md = `## 1. Getting Started, Access & Safety\n\n`;
   md += `### About This Handbook\n`;
   md += `This handbook is your step-by-step guide to managing **${domain}**, a WordPress website built with Elementor as the visual page builder. You do not need any technical background to use this guide. Every instruction names the exact menu, button, or panel to click — follow each step in order and your changes will go smoothly.\n\n`;
@@ -33,14 +35,26 @@ export function renderWelcomeSection(args: WelcomeRenderArgs): string {
   md += `- **Customer Messages** (if your site uses a contact form): Read and export inbound inquiries.\n\n`;
 
   md += `### 🚫 The "DO NOT TOUCH" Red List Matrix\n`;
-  md += `Users and Settings are not all-or-nothing. Chapter 18 explains the user tasks you may do, and Chapter 19 explains the settings you may review. The rows below are the parts that stay off-limits to non-technical staff:\n\n`;
+  if (usersChapter && settingsChapter) {
+    md += `Users and Settings are not all-or-nothing. Chapter ${usersChapter} explains the user tasks you may do, and Chapter ${settingsChapter} explains the settings you may review. The rows below are the parts that stay off-limits to non-technical staff:\n\n`;
+  } else {
+    md += `Routine page and content updates are safe, while core system configuration requires extra care. The rows below are the parts that stay off-limits to non-technical staff:\n\n`;
+  }
   md += `| Restricted Area | Why It Is Dangerous | What To Do Instead |\n`;
   md += `| :--- | :--- | :--- |\n`;
   md += `| **Plugins Menu** | Adding, updating, or deleting plugins can crash the site or break layout styling. | Contact Shinjiru Support for plugin updates. |\n`;
   md += `| **Appearance -> Themes** | Changing themes resets page layouts, styling, and navigation headers. | Do not touch. Theme structure is pre-configured. |\n`;
-  md += `| **Settings -> Site Address, Permalinks, or Privacy Policy publication** | Changing a site address or permalink structure can break every link and search result; publishing an unapproved policy creates legal exposure. | Review the screens in Chapter 19, keep the current URLs, and ask Shinjiru before making any of these changes. |\n`;
+  md += `| **Settings -> Site Address, Permalinks, or Privacy Policy publication** | Changing a site address or permalink structure can break every link and search result; publishing an unapproved policy creates legal exposure. | ${
+    settingsChapter
+      ? `Review the screens in Chapter ${settingsChapter}, keep the current URLs, and ask Shinjiru before making any of these changes.`
+      : `Keep the current URLs and ask Shinjiru Support before changing site addresses, permalinks, or policies.`
+  } |\n`;
   md += `| **Custom Fields (ACF)** | Editing field definitions disconnects custom catalog data from page templates. | Fill in custom field data in individual posts only. |\n`;
-  md += `| **Users -> Administrator roles, account deletion, or another person's password** | These changes can lock you out, remove access, or expose an account. | Add Editors, Authors, Contributors, or Subscribers in Chapter 18; ask Shinjiru for Administrator changes, deletions, or password resets. |\n\n`;
+  md += `| **Users -> Administrator roles, account deletion, or another person's password** | These changes can lock you out, remove access, or expose an account. | ${
+    usersChapter
+      ? `Add Editors, Authors, Contributors, or Subscribers in Chapter ${usersChapter}; ask Shinjiru for Administrator changes, deletions, or password resets.`
+      : `Ask Shinjiru Support for new user accounts, Administrator role changes, deletions, or password resets.`
+  } |\n\n`;
 
   md += `### 🛡️ 8 Golden Rules of Safe Editing\n`;
   md += `1. **Always Preview First**: Never click *Update* or *Publish* without reviewing your changes in *Preview* mode.\n`;
@@ -211,6 +225,8 @@ export const section1: SectionModule = {
       domain: ctx.domain,
       businessType: ctx.businessType,
       exampleFileStem: ctx.exampleFileStem,
+      usersChapter: ctx.chapterByKey?.users,
+      settingsChapter: ctx.chapterByKey?.settings,
     });
     const login = renderLoginSection({
       cleanUrl: ctx.cleanUrl,

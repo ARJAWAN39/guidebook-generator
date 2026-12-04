@@ -2,6 +2,7 @@ import type { Locator, Page } from "playwright";
 import type { PlanStep, SiteDiscoveryContext } from "../ai/planner";
 import type { ExecutedStep } from "../ai/synthesizer";
 import type { SectionModule } from "./types";
+import { closeFloatingStructurePanel, dismissBlockingModals, ensureEditorBootedFast } from "./editor-recovery";
 
 /**
  * Section 3 Elementor 8 — Save, Update, and Publish
@@ -56,22 +57,8 @@ export const buildEl8Steps = (startIndex: number): { steps: PlanStep[]; nextInde
 };
 
 export async function waitForEl8Stable(page: Page): Promise<void> {
-  try {
-    // Wait for edit mode plus real canvas elements (the editor never wraps
-    // elements in ".elementor-element-wrapper"; see el6/el7 field notes).
-    await page.waitForFunction(
-      () => {
-        const f = document.querySelector("#elementor-preview-iframe") as HTMLIFrameElement | null;
-        const d = f ? f.contentDocument : null;
-        if (!d) return false;
-        return !!d.querySelector(".elementor-edit-mode") && d.querySelectorAll(".elementor-element").length > 5;
-      },
-      { timeout: 20000 },
-    ).catch(() => undefined);
-    await page.waitForTimeout(400);
-  } catch {
-    // Non-fatal.
-  }
+  await ensureEditorBootedFast(page, 15000);
+  await page.waitForTimeout(250);
 }
 
 interface El8Box {
@@ -127,7 +114,7 @@ async function el8ClearAnnotations(page: Page): Promise<void> {
 async function el8TagMainButton(page: Page, tag: string): Promise<string | null> {
   return page.evaluate((t: string) => {
     const groups = [
-      document.querySelectorAll("header button, .elementor-app-bar button"),
+      document.querySelectorAll("header button, .elementor-app-bar button, #elementor-panel-saver-button-publish"),
       document.querySelectorAll("button"),
     ];
     for (let g = 0; g < groups.length; g++) {
@@ -152,7 +139,9 @@ async function el8TagMainButton(page: Page, tag: string): Promise<string | null>
 /** Tag the Save Options arrow; return true when visible. */
 async function el8TagSaveOptions(page: Page, tag: string): Promise<boolean> {
   return page.evaluate((t: string) => {
-    const buttons = document.querySelectorAll('button[aria-label="Save Options"], .elementor-app-bar button[aria-label="Save Options"]');
+    const buttons = document.querySelectorAll(
+      'button[aria-label="Save Options"], .elementor-app-bar button[aria-label="Save Options"], #elementor-panel-saver-button-save-options',
+    );
     for (let i = 0; i < buttons.length; i++) {
       const el = buttons[i] as HTMLElement;
       const cs = window.getComputedStyle(el);
@@ -189,7 +178,7 @@ async function el8TagSaveDraft(page: Page, tag: string): Promise<string | null> 
 async function el8OpenMenu(page: Page): Promise<{ menu: El8Box; item: El8Box; text: string } | null> {
   await page.keyboard.press("Escape").catch(() => undefined);
   await page.waitForTimeout(220);
-  const arrow = page.locator('button[aria-label="Save Options"]').first();
+  const arrow = page.locator('button[aria-label="Save Options"], #elementor-panel-saver-button-save-options').first();
   if (!(await arrow.isVisible().catch(() => false))) return null;
   await arrow.click({ timeout: 5000 }).catch(() => undefined);
   for (let i = 0; i < 12; i++) {
@@ -200,13 +189,40 @@ async function el8OpenMenu(page: Page): Promise<{ menu: El8Box; item: El8Box; te
   return null;
 }
 
+/** Wait up to 12s for Elementor's Publish/Update button spinner (autosave/loading) to clear. */
+async function el8WaitForPublishSettled(page: Page): Promise<void> {
+  for (let i = 0; i < 24; i++) {
+    const ready = await page
+      .evaluate(() => {
+        const btns = document.querySelectorAll("header button, .elementor-app-bar button, #elementor-panel-saver-button-publish");
+        for (let k = 0; k < btns.length; k++) {
+          const el = btns[k] as HTMLElement;
+          if (el.getAttribute("role") === "menuitem") continue;
+          const text = (el.innerText || "").replace(/\s+/g, " ").trim();
+          if (!/^(publish|update)$/i.test(text)) continue;
+          const hasSpinner = !!el.querySelector(".MuiCircularProgress-root, [role='progressbar'], .eicon-loading");
+          if (hasSpinner) return false;
+          const r = el.getBoundingClientRect();
+          if (r.width >= 20 && r.height >= 10) return true;
+        }
+        return false;
+      })
+      .catch(() => false);
+    if (ready) return;
+    await page.waitForTimeout(500).catch(() => undefined);
+  }
+}
+
 export async function prepareEl8Step(page: Page, stepKey: string): Promise<void> {
   await waitForEl8Stable(page);
+  await closeFloatingStructurePanel(page, `el8:${stepKey}`);
+  await dismissBlockingModals(page, `el8:${stepKey}`);
   await page.keyboard.press("Escape").catch(() => undefined);
   await page.waitForTimeout(220);
   await el8ClearTargets(page);
 
   if (stepKey === "publish-states") {
+    await el8WaitForPublishSettled(page);
     const text = await el8TagMainButton(page, stepKey);
     if (!text) {
       process.stdout.write(`[section-3-elementor-8:prepare:${stepKey}] Publish/Update button not found\n`);
@@ -228,6 +244,7 @@ export async function prepareEl8Step(page: Page, stepKey: string): Promise<void>
   }
 
   if (stepKey === "save-options") {
+    await el8WaitForPublishSettled(page);
     const tagged = await el8TagSaveOptions(page, stepKey);
     if (!tagged) {
       process.stdout.write(`[section-3-elementor-8:prepare:${stepKey}] Save Options arrow not found\n`);

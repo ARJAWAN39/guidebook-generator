@@ -24,6 +24,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { chromium } from "playwright";
 import { authenticateWordPress } from "../lib/scans/authenticate";
+import { browserHeadless } from "../lib/scans/config";
 import { installBrowserGuards } from "../lib/scans/browser-guards";
 import {
   chromiumHostResolverRule,
@@ -90,7 +91,7 @@ async function run(): Promise<void> {
   const auth = await authenticateWordPress(target, { username: username as string, password: password as string }, pinnedAddress);
 
   const browser = await chromium.launch({
-    headless: true,
+    headless: browserHeadless(),
     args: [`--host-resolver-rules=${chromiumHostResolverRule(target.hostname, pinnedAddress)}`],
   });
   try {

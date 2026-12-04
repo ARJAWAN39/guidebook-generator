@@ -156,6 +156,14 @@ describe("Chapter 19 Settings & Site Health", () => {
     expect(md).not.toContain("Figure 19.7 —");
   });
 
+  it("omits 19.9 Site Health cleanly when unavailable without a missing-screenshot note", () => {
+    const steps = buildSettingsSteps(1).steps.filter((step) => step.id !== "settings-site-health");
+    const md = render(steps);
+    expect(md).toContain("### 19.8 Review Privacy Settings");
+    expect(md).not.toContain("### 19.9 Review Site Health Status");
+    expect(md).not.toContain("Screenshot missing.");
+  });
+
   it("builds from the requested start index for a combined guide", () => {
     const built = settingsSection.buildSteps(CTX, 11);
     expect(built.nextIndex).toBe(20);

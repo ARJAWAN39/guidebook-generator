@@ -6,7 +6,7 @@ import {
   createScanRecord,
   deleteScanRecord,
   findLatestCompletedScan,
-  getScanSnapshot,
+  getScanSnapshot, recordAuditEvent,
   getUserScans,
   updateScan,
 } from "@/lib/scans/db";
@@ -19,6 +19,7 @@ import { createScanSchema, DEFAULT_SCAN_LIMITS } from "@/lib/scans/types";
 import { synthesizeGuidebook, synthesizeWithBlueprint, type ExecutedStep, type GuidebookOutput } from "@/lib/ai/synthesizer";
 import { detectWebsiteArchetype, ARCHETYPE_BLUEPRINTS } from "@/lib/ai/archetypes";
 import type { AutomationPlan, SiteDiscoveryContext } from "@/lib/ai/planner";
+import { hasCapability } from "@/lib/scans/rbac";
 import { getRequestUser } from "@/lib/scans/session";
 import { resolvePreset } from "@/lib/presets";
 
@@ -28,7 +29,8 @@ export const dynamic = "force-dynamic";
 export async function GET(request: Request) {
   try {
     const authUser = await getRequestUser(request);
-    const scans = await getUserScans(authUser?.id);
+    if (!authUser) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    const scans = await getUserScans(authUser.role === "developer" || authUser.role === "admin" ? undefined : authUser.id);
     return NextResponse.json({ scans });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unable to list scans";
@@ -48,6 +50,7 @@ export async function POST(request: Request) {
 
   try {
     const authUser = await getRequestUser(request);
+    if (!authUser) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     const parsed = createScanSchema.safeParse(await request.json());
     if (!parsed.success) {
       return NextResponse.json(
@@ -63,21 +66,41 @@ export async function POST(request: Request) {
     const resolvedSiteUrl = presetResolution?.ok ? presetResolution.preset.siteUrl : parsed.data.siteUrl;
     const resolvedUsername = presetResolution?.ok ? presetResolution.preset.username : parsed.data.username;
     const resolvedPassword = presetResolution?.ok ? presetResolution.password : parsed.data.password;
-    if (!resolvedSiteUrl || !resolvedUsername || !resolvedPassword) {
-      return NextResponse.json({ error: "Site URL, username, and password are required" }, { status: 400 });
+    const resolvedApiKey = parsed.data.apiKey;
+
+    const hasPasswordAuth = Boolean(resolvedSiteUrl && resolvedUsername && resolvedPassword);
+    const hasBridgeAuth = Boolean(resolvedSiteUrl && resolvedApiKey);
+
+    if (!hasPasswordAuth && !hasBridgeAuth) {
+      return NextResponse.json({ error: "Either Site URL + Bridge API Key OR Site URL + Username + Password are required" }, { status: 400 });
     }
-    const target = await assertPublicHttpUrl(normalizeSiteUrl(resolvedSiteUrl));
+    if (parsed.data.fastTestMode && !hasCapability(authUser, "scan.fast_clone")) {
+      return NextResponse.json({ error: "Existing-evidence preview requires Administrator or Developer access" }, { status: 403 });
+    }
+    const target = await assertPublicHttpUrl(normalizeSiteUrl(resolvedSiteUrl!));
     const scanId = randomUUID();
     const accessToken = createAccessToken();
-    const limits = { ...DEFAULT_SCAN_LIMITS, ...parsed.data.limits };
+    const limits = {
+      ...DEFAULT_SCAN_LIMITS,
+      ...parsed.data.limits,
+      guideProfile: parsed.data.guideProfile ?? "informative",
+      guideAddons: parsed.data.guideAddons ?? [],
+    };
     let secretRef: string | undefined;
 
     try {
-      secretRef = await putCredentials(scanId, { username: resolvedUsername, password: resolvedPassword });
+      secretRef = await putCredentials(scanId, {
+        username: resolvedUsername,
+        password: resolvedPassword,
+        apiKey: resolvedApiKey,
+      });
 
       // Fast Test Mode: If enabled, fast-track using previous verified screen evidence
       if (parsed.data.fastTestMode) {
-        const cachedScanId = await findLatestCompletedScan(target.origin);
+        const cachedScanId = await findLatestCompletedScan(
+          target.origin,
+          hasCapability(authUser, "scan.read.all") ? undefined : authUser.id,
+        );
         if (cachedScanId) {
           const cachedSnapshot = await getScanSnapshot(cachedScanId);
           if (cachedSnapshot && cachedSnapshot.screens.length > 0) {
@@ -90,7 +113,7 @@ export async function POST(request: Request) {
               limits,
               secretRef,
               expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1_000),
-              userId: authUser?.id,
+              userId: authUser.id,
             });
 
             await updateScan(scanId, {
@@ -184,10 +207,11 @@ export async function POST(request: Request) {
               completed: true,
             });
 
+            await recordAuditEvent({ actor: authUser, action: "scan.created_from_existing_evidence", targetType: "scan", targetId: scanId, metadata: { siteUrl: target.toString() } });
+
             return NextResponse.json(
               {
                 scanId,
-                accessToken,
                 statusUrl: `/api/scans/${scanId}`,
                 expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1_000).toISOString(),
               },
@@ -207,9 +231,10 @@ export async function POST(request: Request) {
         limits,
         secretRef,
         expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1_000),
-        userId: authUser?.id,
+        userId: authUser.id,
       });
       await enqueueScan(scanId);
+      await recordAuditEvent({ actor: authUser, action: "scan.created", targetType: "scan", targetId: scanId, metadata: { siteUrl: target.toString() } });
     } catch (error) {
       if (secretRef) await deleteArtifact(secretRef).catch(() => undefined);
       await deleteScanRecord(scanId).catch(() => undefined);
@@ -219,7 +244,6 @@ export async function POST(request: Request) {
     return NextResponse.json(
       {
         scanId,
-        accessToken,
         statusUrl: `/api/scans/${scanId}`,
         expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1_000).toISOString(),
       },

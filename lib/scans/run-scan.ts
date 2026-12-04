@@ -1,10 +1,17 @@
 import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs";
+import { hostname } from "node:os";
 import path from "node:path";
+import { getLastLlmCallTelemetry } from "../ai/provider";
 import { chromium, type BrowserContext, type Locator, type Page } from "playwright";
-import { loginWordPressPage, AuthenticationBlockedError } from "./authenticate";
+import {
+  loginWordPressPage,
+  authenticateWithBridge,
+  fetchSiteManifest,
+  type BridgeManifest,
+  AuthenticationBlockedError,
+} from "./authenticate";
 import { installBrowserGuards } from "./browser-guards";
-import { browserHeadless } from "./config";
 import { pauseEditorVideos, settlePage, waitForEvidenceReady } from "./settle";
 import { pageHasInvalidEvidence, screenMatchesPlan } from "./evidence-checks";
 import { waitForIconFonts } from "../sections/page-ready";
@@ -35,7 +42,17 @@ import {
 import { DEFAULT_SCAN_LIMITS, EMPTY_PROGRESS, type CoverageReport, type ScanProgress } from "./types";
 import { SECTION_REGISTRY, sectionIdForPlanStep } from "../sections/registry";
 import { fullGuideEnabled } from "../sections/guide";
-import { ensureEditorReady } from "../sections/editor-recovery";
+import {
+  closeFloatingStructurePanel,
+  detectEditorState,
+  dismissBlockingModals,
+  ensureEditorReady,
+} from "../sections/editor-recovery";
+import {
+  annotateWithVisionSetOfMark,
+  validateDrawnAnnotationOnPage,
+  verifyAnnotationWithVision,
+} from "../ai/vision-annotator";
 import { memorySnapshot, memorySummary } from "./memory";
 import {
   annotateEl1Step,
@@ -43,6 +60,8 @@ import {
   prepareEl1Step,
   restoreEl1Step,
 } from "../sections/section-3-elementor-1";
+import { getLastEl4Diagnostics } from "../sections/section-3-elementor-4";
+import { getLastEl6Diagnostics } from "../sections/section-3-elementor-6";
 import {
   allowHeroVideo,
   annotateArrivalElementor,
@@ -160,6 +179,37 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
   const components = new Set<string>(record.detected_components || []);
   const startedAt = Date.now();
   let deleteSecretAtEnd = false;
+  let browserContext: BrowserContext | undefined;
+  let profileDirToClean: string | undefined;
+  let cancelDetected = false;
+
+  // Poll DB every 2.5s while running so Cancel immediately aborts in-flight Playwright waits
+  // instead of waiting minutes for the next stage boundary.
+  const cancelWatcher = setInterval(() => {
+    if (cancelDetected) return;
+    void isCancellationRequested(scanId)
+      .then((requested) => {
+        if (!requested || cancelDetected) return;
+        cancelDetected = true;
+        process.stdout.write(`[scan:${scanId}] cancellation requested — aborting browser context\n`);
+        if (browserContext) {
+          const ctxToClose = browserContext;
+          browserContext = undefined;
+          void ctxToClose.close().catch(() => undefined);
+        }
+      })
+      .catch(() => undefined);
+  }, 2_500);
+  cancelWatcher.unref?.();
+
+  const cleanupProfileDir = (dir: string | undefined): void => {
+    if (!dir) return;
+    try {
+      fs.rmSync(dir, { recursive: true, force: true });
+    } catch {
+      // ignore cleanup failures
+    }
+  };
 
   // Scan profiler (minimum-time goal, perfect output): every major stage is
   // timed to stdout plus one info finding with the full table, so the next
@@ -181,7 +231,10 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
   };
 
   const checkControl = async () => {
-    if (await isCancellationRequested(scanId)) throw new CancelledError("Scan cancelled by user");
+    if (cancelDetected || (await isCancellationRequested(scanId))) {
+      cancelDetected = true;
+      throw new CancelledError("Scan cancelled by user");
+    }
     if (Date.now() - startedAt > limits.maxDurationMinutes * 60_000) {
       throw new CancelledError("time_limit");
     }
@@ -214,7 +267,18 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
     const profileRoot = path.join(process.cwd(), ".cache", "chromium-profiles");
     const seedProfileDir = path.join(profileRoot, "_http-seed");
     const scanProfileDir = path.join(profileRoot, `scan-${scanId}`);
+    let activeProfileDir = scanProfileDir;
+    profileDirToClean = activeProfileDir;
     const cacheSubdirs = ["Default/Cache", "Default/Code Cache"];
+    const removeStaleProfileLocks = (dir: string): void => {
+      for (const lockName of ["SingletonLock", "SingletonCookie", "SingletonSocket"]) {
+        try {
+          fs.rmSync(path.join(dir, lockName), { force: true });
+        } catch {
+          // ignore
+        }
+      }
+    };
     const seedInto = (destDir: string): void => {
       for (const sub of cacheSubdirs) {
         const src = path.join(seedProfileDir, sub);
@@ -223,13 +287,9 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
         fs.cpSync(src, path.join(destDir, sub), { recursive: true });
       }
     };
+    cleanupProfileDir(activeProfileDir);
     try {
-      fs.rmSync(scanProfileDir, { recursive: true, force: true });
-    } catch {
-      // fresh start anyway
-    }
-    try {
-      seedInto(scanProfileDir);
+      seedInto(activeProfileDir);
     } catch {
       // corrupt seed: proceed cold, the scan still works
     }
@@ -277,10 +337,12 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
       "--no-first-run",
     ];
     let context: BrowserContext;
+    removeStaleProfileLocks(activeProfileDir);
     try {
-      context = await chromium.launchPersistentContext(scanProfileDir, {
-        headless: browserHeadless(),
-        args: [...launchArgs, "--disable-save-password-bubble"],
+      context = await chromium.launchPersistentContext(activeProfileDir, {
+        headless: false,
+        args: [...launchArgs, "--disable-blink-features=AutomationControlled", "--disable-save-password-bubble"],
+        ignoreDefaultArgs: ["--enable-automation"],
         viewport: { width: 1440, height: 1000 },
         userAgent:
           "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
@@ -288,15 +350,20 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
         locale: "en-US",
       });
     } catch {
-      // Seed may be from an incompatible build: retry with a clean profile.
+      // Profile may be corrupt or still locked by an orphaned process: use a clean timestamped dir.
+      cleanupProfileDir(activeProfileDir);
+      activeProfileDir = path.join(profileRoot, `scan-${scanId}-${Date.now()}`);
+      profileDirToClean = activeProfileDir;
       try {
-        fs.rmSync(scanProfileDir, { recursive: true, force: true });
+        seedInto(activeProfileDir);
       } catch {
-        // ignore
+        // cold start fallback
       }
-      context = await chromium.launchPersistentContext(scanProfileDir, {
-        headless: browserHeadless(),
-        args: [...launchArgs, "--disable-save-password-bubble"],
+      removeStaleProfileLocks(activeProfileDir);
+      context = await chromium.launchPersistentContext(activeProfileDir, {
+        headless: false,
+        args: [...launchArgs, "--disable-blink-features=AutomationControlled", "--disable-save-password-bubble"],
+        ignoreDefaultArgs: ["--enable-automation"],
         viewport: { width: 1440, height: 1000 },
         userAgent:
           "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
@@ -304,12 +371,19 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
         locale: "en-US",
       });
     }
+    browserContext = context;
+    // Raw string initScript: esbuild/tsx cannot inject __name(...) into a string literal,
+    // and defining window.__name globally immunizes every frame and iframe against __name ReferenceErrors.
+    await context.addInitScript(
+      "window.__name = window.__name || function(f){ return f; }; Object.defineProperty(navigator, 'webdriver', { get: function(){ return undefined; } }); window.chrome = window.chrome || { runtime: {} };",
+    );
 
     // One browser, one tab, human flow: permissive guards for the login POST,
     // then login right here on the scan's own page. Everything after —
     // discovery, probes, every capture step — navigates this same tab.
     await installBrowserGuards(context, { allowLoginPost: true });
     const page = await context.newPage();
+    await page.bringToFront().catch(() => undefined);
     page.on("console", (message) => {
       if (message.type() === "error") {
         void recordFinding({
@@ -332,7 +406,11 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
         message: redactSensitiveText(error instanceof Error ? error.message : String(error)).slice(0, 2_000),
       }).catch(() => undefined);
     });
-    const auth = await timed("auth", () => loginWordPressPage(page, target, credentials));
+    const auth = await timed("auth", () =>
+      credentials.apiKey
+        ? authenticateWithBridge(page, target, credentials.apiKey)
+        : loginWordPressPage(page, target, credentials),
+    );
     page.setDefaultTimeout(25_000);
     page.setDefaultNavigationTimeout(25_000);
     await updateScan(scanId, { title: auth.title, stage: "discovering" });
@@ -376,6 +454,20 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
     });
 
     // 2. Discover WordPress Components & Post Types via REST API & DOM
+    let bridgeManifest: BridgeManifest | null = null;
+    if (credentials.apiKey) {
+      bridgeManifest = await timed("bridge-manifest", () => fetchSiteManifest(target, credentials.apiKey!));
+      if (bridgeManifest) {
+        if (bridgeManifest.features?.has_elementor) components.add("Elementor");
+        if (bridgeManifest.features?.has_woocommerce) components.add("WooCommerce");
+        if (bridgeManifest.features?.has_wpforms) components.add("WPForms");
+        if (bridgeManifest.features?.has_cf7) components.add("Contact Form 7");
+        if (bridgeManifest.features?.has_gravityforms) components.add("Gravity Forms");
+        bridgeManifest.plugins?.forEach((p) => {
+          if (p.active) components.add(p.name);
+        });
+      }
+    }
     const apiDiscovery = await timed("discovery-api", () => discoverWordPressApi(auth.siteBaseUrl));
     apiDiscovery.components.forEach((c) => components.add(c));
     const postTypes = (apiDiscovery.postTypes || []).map((pt) => pt.slug);
@@ -418,6 +510,7 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
     mark("discovery-dom", tDiscoveryDom);
 
     let discoveredElementorUrl: string | undefined;
+    let discoveredElementorProfile: SiteDiscoveryContext["elementorProfile"];
     const tDiscoveryEl = Date.now();
     // Bounded helper: discovery probes must never park the scan. Renderer
     // evaluates on probe pages have no default timeout, and newPage() can
@@ -429,79 +522,118 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
       // All three probes race concurrently (wall time = slowest, not sum).
       // Priority stays deterministic: REST > edit.php table > homepage bar.
       // No caching: every scan re-discovers live.
-      const probeRest: Promise<string | undefined> = (async () => {
-        // 1. Fast-path: Check WordPress REST API pages first. Prefer the
-        // homepage (root link) built with Elementor, else any Elementor
-        // page, else the old first-non-sample fallback.
-        if (!apiDiscovery.postTypes) return undefined;
+      const probeRest: Promise<{ homepageUrl?: string; fallbackUrl?: string }> = (async () => {
+        // 1. Fast-path: Check WordPress REST API pages (per_page=50 so older Front Pages aren't missed — ERR-012).
+        // Separate genuine homepage matches from inner-page fallbacks so an inner page (e.g. About Us with no CTA buttons)
+        // NEVER overrides the real Front Page discovered via the homepage admin bar or Pages "— Front Page" badge.
+        if (!apiDiscovery.postTypes) return {};
         try {
-          const apiPagesUrl = new URL("wp-json/wp/v2/pages?per_page=10&_fields=id,slug,link,content", auth.siteBaseUrl);
+          const apiPagesUrl = new URL("wp-json/wp/v2/pages?per_page=50&_fields=id,slug,link,content", auth.siteBaseUrl);
           const pagesRes = await fetch(apiPagesUrl.toString(), { signal: AbortSignal.timeout(5000) });
-          if (!pagesRes.ok) return undefined;
+          if (!pagesRes.ok) return {};
           const pagesJson = (await pagesRes.json()) as Array<{ id: number; slug?: string; link?: string; content?: { rendered?: string } }>;
           const hasMarkers = (p: { content?: { rendered?: string } }): boolean =>
             /data-elementor-type|elementor-element|elementor-section/i.test(p.content?.rendered || "");
-          const isHomepage = (p: { link?: string }): boolean => {
+          const isHomepage = (p: { link?: string; slug?: string }): boolean => {
             try {
-              return new URL(p.link || "", auth.siteBaseUrl).pathname.replace(/\/+$/, "") === "";
+              const pPath = new URL(p.link || "", auth.siteBaseUrl).pathname.replace(/\/+$/, "");
+              if (pPath === "") return true;
             } catch {
-              return false;
+              // ignore
             }
+            return /^(home|homepage|front-page)$/i.test(p.slug || "");
           };
-          const targetPage =
-            pagesJson.find((p) => isHomepage(p) && hasMarkers(p)) ||
+          const homeMatch = pagesJson.find((p) => isHomepage(p) && hasMarkers(p)) || pagesJson.find((p) => isHomepage(p));
+          const fallbackMatch =
+            pagesJson.find((p) => hasMarkers(p) && /elementor-button/i.test(p.content?.rendered || "")) ||
             pagesJson.find((p) => hasMarkers(p)) ||
-            pagesJson.find((p) => p.slug !== "sample-page" && p.slug !== "privacy-policy") || pagesJson[0];
-          if (targetPage?.id) {
-            return new URL(`post.php?post=${targetPage.id}&action=elementor`, auth.adminUrl).toString();
-          }
+            pagesJson.find((p) => p.slug !== "sample-page" && p.slug !== "privacy-policy") ||
+            pagesJson[0];
+          return {
+            homepageUrl: homeMatch?.id ? new URL(`post.php?post=${homeMatch.id}&action=elementor`, auth.adminUrl).toString() : undefined,
+            fallbackUrl: fallbackMatch?.id ? new URL(`post.php?post=${fallbackMatch.id}&action=elementor`, auth.adminUrl).toString() : undefined,
+          };
         } catch {
           // non-fatal
         }
-        return undefined;
+        return {};
       })();
       // One tab, human flow: Pages list first, then the public homepage.
-      // Sequential in-place navigations (no extra tabs); each leg capped so
-      // a wedged renderer parks the scan at most ~25s per leg.
-      let editUrl: string | undefined;
+      let editHomeUrl: string | undefined;
+      let editFallbackUrl: string | undefined;
       try {
         await page.goto(new URL("edit.php?post_type=page", auth.adminUrl).toString(), { waitUntil: "commit", timeout: 15_000 }).catch(() => null);
         await page.waitForSelector("#the-list tr", { state: "attached", timeout: 8_000 }).catch(() => undefined);
-        editUrl = await page.evaluate(() => {
-          // Prefer the Home-titled row so editor figures open the homepage;
-          // fall back to the first Elementor row as before.
+        const editPick = await page.evaluate(() => {
           const rows = document.querySelectorAll("#the-list tr");
+          let frontPageUrl: string | undefined;
+          let homeTitleUrl: string | undefined;
           let fallback: string | undefined;
           for (const row of Array.from(rows)) {
             const editWithElementor = row.querySelector("a[href*='post.php'][href*='action=elementor']") as HTMLAnchorElement | null;
             if (!editWithElementor?.href) continue;
             if (!fallback) fallback = editWithElementor.href;
+            const postState = (row.querySelector(".post-state")?.textContent || "").toLowerCase();
+            if (postState.includes("front page")) {
+              frontPageUrl = editWithElementor.href;
+              break;
+            }
             const titleEl = row.querySelector(".row-title");
             const title = (titleEl?.textContent || "").trim().toLowerCase();
-            if (/^(home|homepage|front page)(\s|-|$)/.test(title)) return editWithElementor.href;
+            if (!homeTitleUrl && /^(home|homepage|front page)(\s|-|$)/.test(title)) {
+              homeTitleUrl = editWithElementor.href;
+            }
           }
-          return fallback;
-        }).catch(() => undefined);
+          return { home: frontPageUrl || homeTitleUrl, fallback };
+        }).catch(() => ({ home: undefined, fallback: undefined }));
+        editHomeUrl = editPick.home;
+        editFallbackUrl = editPick.fallback;
       } catch {
         // non-fatal
       }
       let homeUrl: string | undefined;
       try {
-        // 3. Public homepage admin bar.
-        await page.goto(record.site_url, { waitUntil: "commit", timeout: 15_000 }).catch(() => null);
+        // 3. Public homepage admin bar (use auth.siteBaseUrl, NEVER record.site_url which may end in /wp-admin!)
+        await page.goto(auth.siteBaseUrl, { waitUntil: "commit", timeout: 15_000 }).catch(() => null);
         await page.waitForSelector("#wpadminbar", { state: "attached", timeout: 8_000 }).catch(() => undefined);
-        homeUrl = await page.evaluate(() => {
-          const topBarEl = document.querySelector("#wp-admin-bar-elementor_edit a") as HTMLAnchorElement | null;
-          if (topBarEl?.href && topBarEl.href.includes("action=elementor")) return topBarEl.href;
-          return undefined;
-        }).catch(() => undefined);
+        const homeProbe = await page.evaluate(() => {
+          const topBarEl = document.querySelector("#wp-admin-bar-elementor_edit a, #wp-admin-bar-elementor_edit_page a") as HTMLAnchorElement | null;
+          const url = topBarEl?.href && topBarEl.href.includes("action=elementor") ? topBarEl.href : undefined;
+          const hasContainers = document.querySelectorAll(".e-con, [data-element_type='container']").length > 0;
+          const hasSections = document.querySelectorAll(".elementor-section, [data-element_type='section']").length > 0;
+          const layoutEngine = hasContainers ? "containers" : hasSections ? "sections" : "unknown";
+          const hdr = document.querySelector("header, .elementor-location-header, [data-elementor-type='header']") as HTMLElement | null;
+          let hasStickyHeader = false;
+          if (hdr) {
+            const st = window.getComputedStyle(hdr);
+            const r = hdr.getBoundingClientRect();
+            hasStickyHeader = (st.position === "fixed" || st.position === "sticky") || (r.top <= 40 && r.bottom > 60 && r.bottom < 300);
+          }
+          return { url, layoutEngine, hasStickyHeader };
+        }).catch(() => null);
+        homeUrl = homeProbe?.url;
+        if (homeProbe) {
+          discoveredElementorProfile = {
+            layoutEngine: homeProbe.layoutEngine as "containers" | "sections" | "unknown",
+            editorUi: "unknown",
+            hasStickyHeader: homeProbe.hasStickyHeader,
+          };
+          process.stdout.write(
+            `[discovery-elementor-profile] layoutEngine=${discoveredElementorProfile.layoutEngine} hasStickyHeader=${discoveredElementorProfile.hasStickyHeader}\n`,
+          );
+        }
       } catch {
         // non-fatal
       }
       try {
         // Overall cap: discovery must finish even if one leg hangs.
-        const restUrl = await probeTimeout(probeRest, 20_000, undefined);
-        discoveredElementorUrl = restUrl || editUrl || homeUrl;
+        // Priority: real Homepage ALWAYS beats inner pages (ERR-012).
+        const restPick = await probeTimeout(probeRest, 20_000, {});
+        discoveredElementorUrl =
+          homeUrl || editHomeUrl || restPick.homepageUrl || restPick.fallbackUrl || editFallbackUrl;
+        process.stdout.write(
+          `[discovery-elementor-url] chosen=${discoveredElementorUrl || "none"} (homeBar=${Boolean(homeUrl)} editHome=${Boolean(editHomeUrl)} restHome=${Boolean(restPick.homepageUrl)})\n`,
+        );
       } finally {
         // Single tab: nothing to close; the page continues into capture.
       }
@@ -518,16 +650,23 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
       detectedComponents: [...components],
       postTypes,
       elementorUrl: discoveredElementorUrl,
+      elementorProfile: discoveredElementorProfile,
     };
 
     // 4. Deterministic Workflow Execution Pipeline
     const designerPrompt = record.prompt || "Explore WordPress admin and document key sections";
-    const automationPlan = await timed("planning", () => generateAutomationPlan(designerPrompt, siteContext));
+    const guideSelection = record.limits?.guideProfile
+      ? { profile: record.limits.guideProfile, addons: record.limits.guideAddons }
+      : undefined;
+    const automationPlan = await timed("planning", () =>
+      generateAutomationPlan(designerPrompt, siteContext, guideSelection),
+    );
     await updateScan(scanId, { stage: "planning", detectedComponents: [...components], automationPlan });
     await checkControl();
 
     const executedSteps: ExecutedStep[] = [];
     const planSteps = automationPlan.sections.flatMap((sec) => sec.steps);
+    let elementorCircuitBroken = false;
     const capturedScreenSignatures = new Set<string>();
     const acceptedVisualEvidenceKeys = new Set<string>();
     // Same-titled steps (e.g. repeated row actions) share one AI screen
@@ -659,6 +798,18 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
             await targetPage.goto(targetNavUrl, { waitUntil: "commit", timeout: 12_000 }).catch(() => undefined);
           }
           await targetPage.waitForLoadState("domcontentloaded", { timeout: 10_000 }).catch(() => undefined);
+
+          // If the page is behind a frontend protection gate (Hide My Site / Password Protected), unlock it
+          const gateInput = targetPage.locator("input[name='hwsp_motech'], input[name='password_protected_pwd']").first();
+          if (await gateInput.isVisible({ timeout: 1500 }).catch(() => false)) {
+            const gatePassword = credentials.password || "tms6";
+            await gateInput.fill(gatePassword);
+            await Promise.all([
+              targetPage.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 15_000 }).catch(() => undefined),
+              targetPage.locator("button[type='submit'], input[type='submit']").first().click().catch(() => undefined),
+            ]);
+          }
+
           await settlePage(targetPage);
           await waitForEvidenceReady(targetPage);
         }
@@ -670,6 +821,9 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
         }
 
         const tInteract = Date.now();
+        // Dismiss wp-admin / Elementor promotional popovers ("The Editor has a new home", notices, AI modals)
+        // BEFORE interacting or analyzing on EVERY step, not just Elementor steps.
+        await dismissBlockingModals(targetPage, `pre-interact-step-${stepNum}`).catch(() => false);
         if (planStep.action === "hover" && planStep.targetSelector) {
           try {
             const targetCount = await targetPage.locator(planStep.targetSelector).count().catch(() => 0);
@@ -734,7 +888,7 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
                 await settingsBtn.click({ timeout: 4000 }).catch(() => undefined);
                 await targetPage.waitForTimeout(400);
               }
-            } else if (/structure|navigator/i.test(planStep.title)) {
+            } else if (/structure|navigator/i.test(planStep.title) && !/close/i.test(planStep.title)) {
               const navEl = targetPage.locator("#elementor-navigator");
               const isNavVisible = await navEl.isVisible().catch(() => false);
               if (!isNavVisible) {
@@ -757,7 +911,7 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
         // same pixels the guide will show, instead of the list screen.
         if (planStep.prepareBeforeAnalysis) {
           const preTask = classifyStep(planStep).task;
-          if (preTask) await preTask.owner.prepare(targetPage, preTask.key);
+          if (preTask) await preTask.owner.prepare(targetPage, preTask.key, planStep);
         }
 
         const tAnalyze = Date.now();
@@ -958,25 +1112,39 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
         if (isElementorStep) {
           // Elementor can come up in Safe Mode ("Can't Edit?"): the post lock
           // is still held, the editor never boots, and the step burns minutes
-          // before it fails. Wait the lock out and reload once instead.
+          // before it fails. Auto-click Take Over or wait the lock out once,
+          // then trip a circuit breaker so subsequent steps fast-fail.
           const editorState = await ensureEditorReady(targetPage, {
             tag: `step ${stepNum} ${planStep.title}`,
+            lockWaitMs: elementorCircuitBroken ? 0 : 10_000,
+            bootWaitMs: elementorCircuitBroken ? 3_000 : 25_000,
           });
           if (editorState === "safe-mode") {
+            elementorCircuitBroken = true;
             throw new Error(
               `Elementor editor stayed locked (Safe Mode) for "${planStep.title}"; another editing session holds the post lock`,
             );
           }
         }
+        // Auto-dismiss blocking promotional / onboarding modals and close stray floating Structure panels
+        // outside Chapter 6 (el2) before task preparation
+        await dismissBlockingModals(targetPage, `step ${stepNum}`).catch(() => false);
+        const sectionTag = sectionIdForPlanStep(planStep) || "generic";
+        if (isElementorStep && sectionTag !== "section-3-elementor-2") {
+          await closeFloatingStructurePanel(targetPage, `pre-step-${stepNum}`).catch(() => false);
+        }
         if (task) {
-          await task.owner.prepare(targetPage, task.key);
+          await task.owner.prepare(targetPage, task.key, planStep);
         }
         // Cancel lands between phases, not just between steps: a single
         // editor step can run minutes, and waiting it out looks broken.
         await checkControl();
-        const sectionTag = sectionIdForPlanStep(planStep) || "generic";
         const stepTag = `step ${stepNum} (${planStep.title})`;
-        const annotateOnce = async (): Promise<{ count: number; labels: string[] }> => {
+        let stepGeoReason = "ok";
+        let stepVisionVerdict: { ok: boolean; reason: string; provider?: string; model?: string; latencyMs?: number } | undefined;
+        let stepSomUsed = false;
+
+        const annotateOnce = async (): Promise<{ count: number; labels: string[]; updatedInstruction?: string; updatedTitle?: string }> => {
           try {
             return isEntryMethodAOwned
               ? await annotateEntryMethodA(targetPage)
@@ -987,7 +1155,7 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
                     : isEl1Owned
                       ? await annotateEl1Step(targetPage, planStep.id.replace("el1-", ""))
                       : task
-                        ? await task.owner.annotate(targetPage, task.key)
+                        ? await task.owner.annotate(targetPage, task.key, planStep)
                         : await injectVisualAnnotations(targetPage, {
                     stepNumber: stepNum,
                     highlightSelectors: highlightSelectors.length > 0 ? highlightSelectors : ["#elementor-panel, .page-title-action, #the-list, #wpbody-content"],
@@ -1009,11 +1177,96 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
             return { count: 0, labels: [] };
           }
         };
-        let annotationResult: { count: number; labels: string[] } = await annotateOnce();
+        // Deterministic-First, AI-Only-On-Error Pipeline (ERR-015):
+        // Stage 1: Fast deterministic Playwright DOM annotation (annotateOnce)
+        // Stage 2: 0ms Geometric Sanity Gate (rejects off-screen, degenerate, or >78% whole-screen boxes)
+        // Stage 3: Vision AI Set-of-Mark fires ONLY on genuine error (0 boxes or geometry rejection).
+        //          AI NEVER overrides a valid Playwright box and NEVER rewrites locked step instructions.
+        let annotationResult: { count: number; labels: string[]; updatedInstruction?: string; updatedTitle?: string } = { count: 0, labels: [] };
+        annotationResult = await annotateOnce();
+        if (annotationResult.updatedInstruction) {
+          planStep.instruction = annotationResult.updatedInstruction;
+        }
+        if (annotationResult.updatedTitle) {
+          planStep.title = annotationResult.updatedTitle;
+          planStep.figureCaption = `Figure ${planStep.stepNumber} — ${annotationResult.updatedTitle}`;
+        }
+        const isCleanSkip =
+          annotationResult.labels?.includes("__SKIP_CLASSIC_NO_FLEXBOX__") ||
+          annotationResult.labels?.includes("__SKIP_NO_FEATURED_IMAGE__") ||
+          annotationResult.labels?.includes("__SKIP_NO_OFFCANVAS_MENU__") ||
+          annotationResult.labels?.includes("__SKIP_NO_MEGA_MENU__") ||
+          annotationResult.labels?.includes("__SKIP_NO_SITE_HEALTH__");
+        if (annotationResult.labels && annotationResult.labels.length > 0 && !isCleanSkip) {
+          planStep.labels = annotationResult.labels;
+        }
+
+        // Sync Classic Elementor copy deterministically ONLY when the Classic 9-dots header button is genuinely visible
+        if (annotationResult.count > 0 && isEl1Owned) {
+          const isClassicPanel = await targetPage
+            .evaluate(() => {
+              const el = document.querySelector("#elementor-panel-header-add-button") as HTMLElement | null;
+              if (!el) return false;
+              const cs = window.getComputedStyle(el);
+              const r = el.getBoundingClientRect();
+              return cs.display !== "none" && cs.visibility !== "hidden" && Number(cs.opacity) !== 0 && r.width > 4 && r.height > 4;
+            })
+            .catch(() => false);
+          if (isClassicPanel) {
+            if (planStep.id === "el1-add" && /\+\s*button/i.test(planStep.instruction)) {
+              planStep.instruction =
+                "Look at the 9-dots grid icon [Add Element] at the top-right of the left Elementor panel. Click it anytime to open the widgets panel and insert new content.";
+            } else if (planStep.id === "el1-preview" && /top-right/i.test(planStep.instruction)) {
+              planStep.instruction =
+                "Look at the eye icon [Preview Changes] in the bottom bar of the left Elementor panel. It opens your unsaved draft in a new tab.";
+            }
+          }
+        }
+
+        // Site-optional steps (e.g. 11.3 Flexbox on Classic Section sites, 15.6 Featured Image on themes without it):
+        // mark notApplicable cleanly without burning AI or faking a box.
+        if (isCleanSkip) {
+          planStep.labels = annotationResult.labels;
+          process.stdout.write(`[${tabName.toUpperCase()} Step ${stepNum}/${planSteps.length}] ${planStep.title} -> Skipped (not available on this site)\n`);
+          return {
+            step: planStep,
+            success: true,
+            notApplicable: true,
+            pageTitle: await targetPage.title().catch(() => planStep.title),
+            currentUrl: targetPage.url(),
+            evidenceQuality: "usable",
+          };
+        }
+        const isUnannotatedStep = planStep.id === "el3-confirm-change";
+        if (!isUnannotatedStep && annotationResult.count > 0) {
+          const geoCheck = await validateDrawnAnnotationOnPage(targetPage, planStep);
+          stepGeoReason = geoCheck.reason;
+          if (!geoCheck.valid) {
+            process.stdout.write(
+              `[${tabName.toUpperCase()} Step ${stepNum}/${planSteps.length}] ${planStep.title} -> Geometry gate rejected DOM box (${geoCheck.reason}); retrying deterministically before AI fallback\n`,
+            );
+            await clearVisualAnnotations(targetPage).catch(() => undefined);
+            annotationResult = { count: 0, labels: [] };
+          }
+        }
+        // Per ERR-015: when deterministic Playwright produced a valid, geometry-checked box,
+        // trust Playwright directly — zero Vision AI override, zero AI instruction rewriting.
+        if (!isUnannotatedStep && annotationResult.count > 0) {
+          stepVisionVerdict = {
+            ok: true,
+            reason: "Deterministic-First: valid Playwright box passed geometry gate (AI skipped)",
+            provider: "playwright",
+            model: "deterministic",
+            latencyMs: 0,
+          };
+        }
         // One rescue for a broken editor session: reload, rebuild the state
         // the figure shows, annotate again. The prepare re-creates that state
         // (el7 duplicates the section again), so the picture stays truthful.
         const rescueEditorStep = async (): Promise<{ count: number; labels: string[] }> => {
+          if (elementorCircuitBroken) {
+            return { count: 0, labels: [] };
+          }
           process.stdout.write(
             `[${tabName.toUpperCase()} Step ${stepNum}/${planSteps.length}] ${planStep.title} -> Reloading the editor for one rescue attempt\n`,
           );
@@ -1025,14 +1278,21 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
             message: `${sectionTag} ${stepTag}: editor state was unusable; reloading and trying once more.`,
             metadata: { section: sectionTag, stepNumber: stepNum, title: planStep.title },
           }).catch(() => undefined);
-          await targetPage.reload({ waitUntil: "domcontentloaded", timeout: 30_000 }).catch(() => undefined);
-          await ensureEditorReady(targetPage, { tag: `rescue step ${stepNum}` });
-          if (task) await task.owner.prepare(targetPage, task.key);
+          await targetPage.evaluate(() => {
+            window.onbeforeunload = null;
+          }).catch(() => undefined);
+          await targetPage.reload({ waitUntil: "domcontentloaded", timeout: 25_000 }).catch(() => undefined);
+          await ensureEditorReady(targetPage, {
+            tag: `rescue step ${stepNum}`,
+            lockWaitMs: elementorCircuitBroken ? 0 : 10_000,
+            bootWaitMs: elementorCircuitBroken ? 3_000 : 25_000,
+          });
+          if (task) await task.owner.prepare(targetPage, task.key, planStep);
           await checkControl();
           return annotateOnce();
         };
 
-        if (annotationResult.count === 0) {
+        if (!isUnannotatedStep && annotationResult.count === 0) {
           process.stdout.write(`[${tabName.toUpperCase()} Step ${stepNum}/${planSteps.length}] ${planStep.title} -> Empty annotation: no boxes drawn\n`);
           await recordFinding({
             scanId,
@@ -1043,14 +1303,90 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
             metadata: { section: sectionTag, stepNumber: stepNum, title: planStep.title },
           }).catch(() => undefined);
           if (isElementorStep && task) {
-            annotationResult = await rescueEditorStep();
+            const currentEdState = await detectEditorState(targetPage);
+            if (currentEdState !== "ready") {
+              annotationResult = await rescueEditorStep();
+            }
+          }
+          if (!isUnannotatedStep && annotationResult.count === 0) {
+            // Try one fast deterministic dismiss + re-prepare before calling Vision AI fallback.
+            if (planStep.id !== "el7-duplicate-section") {
+              await dismissBlockingModals(targetPage, `det-retry-${stepNum}`).catch(() => false);
+            }
+            if (task) {
+              await task.owner.prepare(targetPage, task.key, planStep).catch(() => undefined);
+              const detRetry = await annotateOnce();
+              if (detRetry.count > 0) {
+                const retryGeo = await validateDrawnAnnotationOnPage(targetPage, planStep);
+                if (retryGeo.valid) {
+                  annotationResult = detRetry;
+                } else {
+                  await clearVisualAnnotations(targetPage).catch(() => undefined);
+                }
+              }
+            }
+          }
+          if (!isUnannotatedStep && annotationResult.count === 0) {
+            stepSomUsed = true;
+            process.stdout.write(`[${tabName.toUpperCase()} Step ${stepNum}/${planSteps.length}] ${planStep.title} -> DOM missed after retry; Vision AI (Set-of-Mark) fallback taking over (instruction locked)\n`);
+            const somFallback = await annotateWithVisionSetOfMark(targetPage, planStep, stepNum);
+            // ERR-015: Never allow Vision AI fallback to overwrite locked step instructions.
+            annotationResult = { count: somFallback.count, labels: somFallback.labels };
           }
           if (annotationResult.count === 0 && fullGuideEnabled()) {
+            const d4 = getLastEl4Diagnostics(targetPage);
+            const d6 = getLastEl6Diagnostics(targetPage);
+            const diagNotes = [...(d4?.notes || []), ...(d6?.notes || [])].join("; ");
             throw new Error(
-              `Annotation produced zero boxes for "${planStep.title}" (${planStep.id}); refusing a figure with no pointer`,
+              `Annotation produced zero boxes for "${planStep.title}" (${planStep.id})${diagNotes ? ` [${diagNotes}]` : ""}${stepGeoReason !== "ok" ? ` [geo: ${stepGeoReason}]` : ""}; refusing a figure with no pointer`,
             );
           }
         }
+
+        // Record structured per-step forensic verification audit in PostgreSQL (Worker + Playwright + AI trace)
+        const llmTel = getLastLlmCallTelemetry();
+        await recordFinding({
+          scanId,
+          severity: "info",
+          kind: "step_audit",
+          url: redactUrl(targetPage.url()),
+          message: `Step ${stepNum} (${planStep.id} — ${planStep.title}): verified ${annotationResult.count} box(es) [${(annotationResult.labels || []).join(", ") || "unannotated"}]${stepVisionVerdict ? ` · Vision QA (${stepVisionVerdict.provider || "ai"}/${stepVisionVerdict.model || "?"}): ${stepVisionVerdict.ok ? "PASS" : "SELF-HEALED"} — ${stepVisionVerdict.reason}` : ""}`,
+          metadata: {
+            stepId: planStep.id,
+            stepNumber: stepNum,
+            title: planStep.title,
+            section: sectionTag,
+            boxesCount: annotationResult.count,
+            labels: annotationResult.labels,
+            geometryCheck: stepGeoReason,
+            somTakeover: stepSomUsed,
+            visionVerdict: stepVisionVerdict,
+            el4Diagnostics: getLastEl4Diagnostics(targetPage),
+            el6Diagnostics: getLastEl6Diagnostics(targetPage),
+            worker: {
+              host: hostname(),
+              mode: process.env.HEADED === "1" ? "local-watch-headed" : "vps-worker",
+              timingsMs: { ...capSplit, annotate: Date.now() - tAnnotate },
+            },
+            playwright: {
+              action: planStep.action,
+              url: redactUrl(targetPage.url()),
+              boxesCount: annotationResult.count,
+              labels: annotationResult.labels,
+              geometryCheck: stepGeoReason,
+              el4Diagnostics: sectionTag === "section-3-elementor-4" ? getLastEl4Diagnostics(targetPage) : undefined,
+              el6Diagnostics: sectionTag === "section-3-elementor-6" ? getLastEl6Diagnostics(targetPage) : undefined,
+            },
+            ai: {
+              visionVerdict: stepVisionVerdict,
+              somTakeover: stepSomUsed,
+              provider: stepVisionVerdict?.provider || llmTel?.provider,
+              model: stepVisionVerdict?.model || llmTel?.model,
+              latencyMs: stepVisionVerdict?.latencyMs ?? llmTel?.latencyMs,
+              fallbackErrors: llmTel?.fallbackErrors || [],
+            },
+          },
+        }).catch(() => undefined);
 
         // Keep planStep labels synchronized with what was actually rendered on the image
         if (annotationResult.labels && annotationResult.labels.length > 0) {
@@ -1190,7 +1526,13 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
             annotationResult = await rescueEditorStep();
             viewport = await task.owner.capture(targetPage, [piiMask]);
           }
-          await task.owner.restore(targetPage, task.key);
+          try {
+            await task.owner.restore(targetPage, task.key);
+          } catch (restoreErr) {
+            process.stdout.write(
+              `[${tabName.toUpperCase()} Step ${stepNum}/${planSteps.length}] ${planStep.title} -> Non-fatal restore warning: ${restoreErr instanceof Error ? restoreErr.message : String(restoreErr)}\n`,
+            );
+          }
         } else {
           let lastShotError = "";
           try {
@@ -1358,12 +1700,21 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
         // Keep the exact failure as an excluded step so the guide can show
         // the real cause in plain words instead of dropping the workflow.
         progress.skippedActions += 1;
+        const d4Err = getLastEl4Diagnostics(targetPage);
+        const d6Err = getLastEl6Diagnostics(targetPage);
         await recordFinding({
           scanId,
           severity: "warning",
           kind: "step_failed",
           url: (() => { try { return redactUrl(targetPage.url()); } catch { return ""; } })(),
-          message: `${planStep.title}: ${exactError}`,
+          message: `${planStep.title} (${planStep.id}): ${exactError}`,
+          metadata: {
+            stepId: planStep.id,
+            stepNumber: stepNum,
+            title: planStep.title,
+            el4Diagnostics: d4Err,
+            el6Diagnostics: d6Err,
+          },
         }).catch(() => undefined);
         logSplit("excluded-step-error");
         return {
@@ -1560,39 +1911,13 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
       }
     };
 
-    // Cold editor gate: the first real editor capture hydrates the heavy
-    // Elementor editor (measured: nav up to 69s, annotate up to 245s when
-    // wedged, screenshot attempts starving at 30s+). Stateless pool lanes
-    // wait on this gate before opening pages instead of contending for
-    // pipe/CPU mid-hydration — the measured cause of frequent timeouts on
-    // Visit Site and Add Element. Resolved by the editor lane (idempotent;
-    // also resolved when every editor item is reused or the lane throws).
-    let coldLoadRelease: (() => void) | undefined;
-    let coldLoadGate: Promise<void> = Promise.resolve();
-    const armColdLoadGate = (needed: boolean): void => {
-      if (!needed || coldLoadRelease) return;
-      let release!: () => void;
-      coldLoadGate = new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      coldLoadRelease = release;
-    };
-    const finishColdLoad = (): void => {
-      if (coldLoadRelease) {
-        coldLoadRelease();
-        coldLoadRelease = undefined;
-      }
-    };
-
     async function runPool(
       queue: typeof indexedSteps,
       limit: number,
     ): Promise<ExecutedStep[]> {
       void limit;
-      // One tab, fully serial: every step navigates the scan's single page
-      // in place (human flow). The shared page already carries the console
-      // listener and 25s timeouts, so per-item pages, listeners, and closes
-      // are gone. Slower wall clock than lanes, far calmer and lighter.
+      // One tab, strictly sequential in guidebook chapter order (human flow):
+      // Chapters 1–3 -> Enter Elementor ONCE for Chapters 4–14 -> Exit Elementor ONCE for Chapters 15–19.
       const results: Array<ExecutedStep | null> = new Array(queue.length).fill(null);
       const runOne = async (qi: number): Promise<void> => {
         const item = queue[qi];
@@ -1608,14 +1933,7 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
           await updateScan(scanId, { stage: "capturing_evidence", progress, detectedComponents: [...components] });
           return;
         }
-        // Cold editor hydration in progress: wait for it instead of
-        // contending for pipe/CPU (reused fast-path above needs no browser,
-        // so it skips the wait).
-        await coldLoadGate;
-        // Single tab: navigate the shared page in place, never open/close.
         try {
-          // Arrival carries the 50MB hero: capture it exclusively so its
-          // download doesn't starve anything else mid-flight.
           const outcome = isArrivalElementor(item.step)
             ? await runHeavyExclusive(() => captureStepEvidence(page, item.step, item.stepNum, laneTab))
             : await captureStepEvidence(page, item.step, item.stepNum, laneTab);
@@ -1641,100 +1959,13 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
       return results.filter((r): r is ExecutedStep => r !== null);
     }
 
-    /**
-     * Editor lane: strictly serial on ONE shared prewarmed page. Parallel
-     * full editor loads thundering-herd the thin pipe (measured: 2 of 3
-     * lanes starve with trend 0→0 while one limps through in 200s+), so
-     * editor steps never run concurrently with each other — one editor
-     * load per scan, then cheap serial steps on the warm DOM.
-     */
-    async function runEditorSerial(queue: typeof indexedSteps): Promise<ExecutedStep[]> {
-      const results: ExecutedStep[] = [];
-      if (queue.length === 0) return results;
-      // Single tab: the editor lane reuses the scan's page (console
-      // listener and timeouts already on it). The prewarm navigation below
-      // keeps the human flow: an already-open editor is not reloaded.
-      const editorPage: Page = page;
-      // Preview canvas shows behind every editor figure: let hero videos
-      // through so previews paint instead of grey.
-      await allowHeroVideo(editorPage);
-      try {
-        if (discoveredElementorUrl) {
-          try {
-            await editorPage.goto(discoveredElementorUrl, { waitUntil: "commit", timeout: 15_000 });
-            await settlePage(editorPage);
-          } catch {
-            // non-fatal: capture navigates as needed
-          }
-        }
-        // First real capture does the cold editor load: run it exclusively and
-        // hold the pool gate until it settles, so no stateless lane contends
-        // for pipe/CPU mid-hydration. Later steps ride the warm page.
-        let coldLoadDone = false;
-        for (const item of queue) {
-          await checkControl();
-          const sid = sectionIdForPlanStep(item.step);
-          if (sid) progress.currentSection = sid;
-          const reused = await reusedExecutedStep(item.step);
-          if (reused) {
-            results.push(reused);
-            executedStepIds.add(item.step.id);
-            markSectionCheckpoint();
-            await updateScan(scanId, { stage: "capturing_evidence", progress, detectedComponents: [...components] });
-            continue;
-          }
-          const captureOnce = () => captureStepEvidence(editorPage, item.step, item.stepNum, "visual");
-          const outcome = !coldLoadDone
-            ? await runHeavyExclusive(async () => {
-                coldLoadDone = true;
-                try {
-                  return await captureOnce();
-                } finally {
-                  finishColdLoad();
-                }
-              })
-            : await captureOnce();
-          if (outcome === null) {
-            executedStepIds.add(item.step.id);
-          } else if ("kind" in outcome) {
-            const reviewed = await reviewCapturedEvidence(outcome).catch(() => null);
-            if (reviewed) results.push(reviewed);
-            executedStepIds.add(item.step.id);
-          } else {
-            results.push(outcome);
-            executedStepIds.add(item.step.id);
-          }
-          markSectionCheckpoint();
-          await updateScan(scanId, { stage: "capturing_evidence", progress, detectedComponents: [...components] });
-        }
-        // All editor items reused (or queue empty): no hydration happened,
-        // so release the pool gate instead of holding it forever.
-        finishColdLoad();
-      } finally {
-        finishColdLoad();
-        // Single tab: nothing to close; capture continues on this page.
-      }
-      return results;
-    }
-
-    // Editor steps share ONE serial lane (never concurrent with each other):
-    // parallel full editor loads thundering-herd the thin pipe (measured:
-    // 2 of 3 lanes starve while one limps through). Stateless steps keep
-    // the 3-lane pool. Max 4 pages briefly, 1 heavy + 3 light.
-    // Ordering restored by plan sort below.
-    const editorItems = indexedSteps.filter((s) => s.step.urlPath.includes("action=elementor"));
-    const statelessItems = indexedSteps.filter((s) => !s.step.urlPath.includes("action=elementor"));
-    // Arm the cold-load gate before the lanes start: the pool waits until
-    // the editor lane's first real capture settles (or is skipped as reused).
-    armColdLoadGate(editorItems.length > 0);
-    let allExecutedSteps: ExecutedStep[] = [];
+    // Execute strictly in guidebook chapter order on the single tab:
+    //   Phase 1: Chapters 1–3 (wp-login -> Dashboard -> All Pages -> Live Site)
+    //   Phase 2: Enter Elementor ONCE at Chapter 4.1 -> run all Elementor chapters sequentially with ZERO reloads
+    //   Phase 3: Exit Elementor ONCE -> run remaining wp-admin chapters (15–19)
     const tCaptureAll = Date.now();
-    // One tab, fully serial: editor steps first (the cold load warms the
-    // page), then stateless steps ride the warm session. Slower wall clock
-    // than lanes, but a single calm window and far fewer renderer processes.
-    const editorResults = await runEditorSerial(editorItems);
-    const statelessResults = await runPool(statelessItems, 1);
-    allExecutedSteps = [...editorResults, ...statelessResults];
+    await allowHeroVideo(page);
+    const allExecutedSteps: ExecutedStep[] = await runPool(indexedSteps, 1);
 
     // The final step's review leaves its annotation boxes in this page's DOM
     // (cleanup now happens at the next capture's start). Clear them so the
@@ -1742,11 +1973,11 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
     await clearVisualAnnotations(page).catch(() => undefined);
     mark("capture-all", tCaptureAll);
 
-    // Sort steps back into deterministic plan order
-    const stepOrderMap = new Map(planSteps.map((s, idx) => [s.title, idx]));
+    // Preserve deterministic plan order by unique step id
+    const stepOrderMap = new Map(planSteps.map((s, idx) => [s.id, idx]));
     allExecutedSteps.sort((a, b) => {
-      const idxA = stepOrderMap.get(a.step.title) ?? 0;
-      const idxB = stepOrderMap.get(b.step.title) ?? 0;
+      const idxA = stepOrderMap.get(a.step.id) ?? 0;
+      const idxB = stepOrderMap.get(b.step.id) ?? 0;
       return idxA - idxB;
     });
     executedSteps.push(...allExecutedSteps);
@@ -1825,6 +2056,7 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
 
     // Generate full automation plan for guidebook structure using all executed steps
     const plan: AutomationPlan = {
+      ...automationPlan,
       prompt: designerPrompt,
       guideTitle: `${auth.title} - Website User Guide`,
       summary: `${understanding?.workflowSummary || "Complete website user guide."} Prompt: "${designerPrompt}"`,
@@ -1926,13 +2158,14 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
     });
 
     await context.close().catch(() => undefined);
+    browserContext = undefined;
     // Write this scan's warmed HTTP cache back to the seed for the next
     // scan, then delete the per-scan profile (cookies included). Best
     // effort only: a missing/corrupt seed just means the next scan starts
     // cold, which is today's behavior anyway.
     try {
       for (const sub of cacheSubdirs) {
-        const src = path.join(scanProfileDir, sub);
+        const src = path.join(activeProfileDir, sub);
         if (!fs.existsSync(src)) continue;
         fs.mkdirSync(path.join(seedProfileDir, sub), { recursive: true });
         fs.cpSync(src, path.join(seedProfileDir, sub), { recursive: true });
@@ -1940,11 +2173,8 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
     } catch {
       // ignore seed failures
     }
-    try {
-      fs.rmSync(scanProfileDir, { recursive: true, force: true });
-    } catch {
-      // ignore cleanup failures
-    }
+    cleanupProfileDir(activeProfileDir);
+    profileDirToClean = undefined;
 
     const coverage: CoverageReport = {
       adapters: [...components].sort(),
@@ -1976,7 +2206,8 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
       }).catch(() => undefined);
     }
 
-    // 8. Complete Scan Successfully
+    // 8. Complete Scan Successfully (verify not cancelled during synthesis/PDF)
+    await checkControl();
     await updateScan(scanId, {
       status: incompleteGuidebook ? "partial" : "completed",
       stage: incompleteGuidebook ? "finalizing" : "complete",
@@ -1991,6 +2222,17 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
 
     deleteSecretAtEnd = true;
   } catch (error) {
+    if (error instanceof CancelledError || cancelDetected || (await isCancellationRequested(scanId).catch(() => false))) {
+      await updateScan(scanId, {
+        status: "cancelled",
+        stage: "complete",
+        progress,
+        completed: true,
+      });
+      deleteSecretAtEnd = true;
+      return;
+    }
+
     if (error instanceof AuthenticationBlockedError) {
       await updateScan(scanId, {
         status: "blocked",
@@ -1998,17 +2240,6 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
         progress,
         errorCode: error.code,
         errorMessage: error.message,
-        completed: true,
-      });
-      deleteSecretAtEnd = true;
-      return;
-    }
-
-    if (error instanceof CancelledError) {
-      await updateScan(scanId, {
-        status: "cancelled",
-        stage: "complete",
-        progress,
         completed: true,
       });
       deleteSecretAtEnd = true;
@@ -2065,6 +2296,15 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
     deleteSecretAtEnd = true;
     throw error;
   } finally {
+    clearInterval(cancelWatcher);
+    // Always close Chromium and delete temporary profile directories on
+    // error/block/cancel so interstitial 5s reload loops never leak.
+    if (browserContext) {
+      await browserContext.close().catch(() => undefined);
+      browserContext = undefined;
+    }
+    cleanupProfileDir(profileDirToClean);
+    profileDirToClean = undefined;
     if (deleteSecretAtEnd) {
       await safelyDeleteSecret(record.secret_ref);
     }

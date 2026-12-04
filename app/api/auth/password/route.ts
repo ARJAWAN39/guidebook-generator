@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getUserByUsername, updatePassword } from "@/lib/scans/db";
+import { getUserByUsername, recordAuditEvent, updatePassword } from "@/lib/scans/db";
 import { hashAccessToken, hashPassword, verifyPassword } from "@/lib/scans/crypto";
 import { getRequestUser, readSessionToken } from "@/lib/scans/session";
 import { checkRateLimit } from "@/lib/scans/rate-limit";
@@ -52,6 +52,13 @@ export async function POST(request: Request) {
     const sessionToken = readSessionToken(request);
     await updatePassword(authUser.id, passwordHash, {
       keepSessionTokenHash: sessionToken ? hashAccessToken(sessionToken) : undefined,
+    });
+    await recordAuditEvent({
+      actor: authUser,
+      action: "auth.password_changed",
+      targetType: "user",
+      targetId: authUser.id,
+      metadata: { username: authUser.username, otherSessionsRevoked: true },
     });
 
     return NextResponse.json({ ok: true });

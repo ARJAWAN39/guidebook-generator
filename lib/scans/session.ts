@@ -1,5 +1,6 @@
 import { getScanOwnerId, getSessionUser, type DashboardUser } from "./db";
 import { hashAccessToken } from "./crypto";
+import { hasCapability } from "./rbac";
 
 export const SESSION_COOKIE = "guidebook_session";
 export const SESSION_TTL_SECONDS = 30 * 24 * 60 * 60; // 30 days when "remember me" is on
@@ -55,6 +56,7 @@ export async function ownsScan(request: Request, scanId: string): Promise<boolea
   try {
     const user = await getRequestUser(request);
     if (!user) return false;
+    if (hasCapability(user, "scan.read.all")) return true;
     return (await getScanOwnerId(scanId)) === user.id;
   } catch {
     return false;

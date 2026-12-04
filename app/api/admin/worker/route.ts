@@ -1,7 +1,8 @@
 import http from "node:http";
 import { NextResponse } from "next/server";
-import { countRunningScans } from "@/lib/scans/db";
+import { countRunningScans, recordAuditEvent } from "@/lib/scans/db";
 import { getRequestUser } from "@/lib/scans/session";
+import { hasCapability } from "@/lib/scans/rbac";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -33,7 +34,7 @@ async function workerState(): Promise<{ running: boolean; status: string; starte
 
 export async function GET(request: Request) {
   const user = await getRequestUser(request);
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!hasCapability(user, "worker.read")) return NextResponse.json({ error: "Developer access required" }, { status: 403 });
   try {
     return NextResponse.json({ ...(await workerState()), container: WORKER_CONTAINER });
   } catch (error) {
@@ -48,7 +49,7 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   const user = await getRequestUser(request);
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!user || !hasCapability(user, "worker.restart")) return NextResponse.json({ error: "Developer access required" }, { status: 403 });
   let force = false;
   try {
     const payload = (await request.json()) as { force?: boolean };
@@ -71,6 +72,13 @@ export async function POST(request: Request) {
     if (status !== 204) {
       return NextResponse.json({ error: `Docker refused the restart (status ${status})` }, { status: 502 });
     }
+    await recordAuditEvent({
+      actor: user,
+      action: force ? "worker.force_restarted" : "worker.restarted",
+      targetType: "worker",
+      targetId: WORKER_CONTAINER,
+      metadata: { interruptedRunningScans: running },
+    });
     return NextResponse.json({ ok: true, container: WORKER_CONTAINER, restartedAt: new Date().toISOString() });
   } catch (error) {
     const detail = error instanceof Error ? error.message : "Docker unavailable";

@@ -2,6 +2,7 @@ import type { Locator, Page } from "playwright";
 import type { PlanStep, SiteDiscoveryContext } from "../ai/planner";
 import type { ExecutedStep } from "../ai/synthesizer";
 import type { SectionModule } from "./types";
+import { dismissBlockingModals } from "./editor-recovery";
 
 /**
  * Section 4 Blog — posts, categories, tags, featured image, scheduling,
@@ -456,8 +457,10 @@ export async function prepareBlogStep(page: Page, stepKey: string): Promise<void
       process.stdout.write(`[section-4-blog:prepare:${stepKey}] All Posts screen did not settle\n`);
       return;
     }
+    await dismissBlockingModals(page, `blog:${stepKey}`);
     await ensureAdminMenuUnfolded(page);
-    const tagged = await tagBlogTarget(page, "#menu-posts .wp-submenu a[href='edit.php']", stepKey, "All Posts");
+    let tagged = await tagBlogTarget(page, "#menu-posts .wp-submenu a[href='edit.php']", stepKey, "All Posts");
+    if (!tagged) tagged = await tagBlogTarget(page, "#menu-posts a.menu-top", stepKey);
     if (!tagged) process.stdout.write(`[section-4-blog:prepare:${stepKey}] All Posts menu item not found\n`);
     return;
   }
@@ -467,6 +470,7 @@ export async function prepareBlogStep(page: Page, stepKey: string): Promise<void
       process.stdout.write(`[section-4-blog:prepare:${stepKey}] All Posts screen did not settle\n`);
       return;
     }
+    await dismissBlockingModals(page, `blog:${stepKey}`);
     const tagged = await tagBlogTarget(page, "a.page-title-action", stepKey);
     if (!tagged) process.stdout.write(`[section-4-blog:prepare:${stepKey}] Add Post button not found\n`);
     return;
@@ -479,11 +483,25 @@ export async function prepareBlogStep(page: Page, stepKey: string): Promise<void
   const id = await ensureBlogDraft(page);
   if (!id) return;
   await blogWaitForEditor(page);
+  // Dismiss Gutenberg "Welcome to the block editor" modal or admin pointers before interacting.
+  await dismissBlockingModals(page, `blog:${stepKey}`);
 
   if (stepKey === "post-settings") {
     await setPostSidebarOpen(page, false);
     await cleanBlogEditorChrome(page);
-    const tagged = await tagBlogTarget(page, 'button[aria-label="Settings"]', stepKey);
+    const settingsSelectors = [
+      'button[aria-label="Settings"]',
+      'button[aria-label*="Settings" i]',
+      'button[aria-label*="Toggle settings" i]',
+      '.interface-pinned-items button',
+      'button.edit-post-header__settings',
+      '.editor-header__settings button',
+    ];
+    let tagged = false;
+    for (const sel of settingsSelectors) {
+      tagged = await tagBlogTarget(page, sel, stepKey);
+      if (tagged) break;
+    }
     if (!tagged) process.stdout.write(`[section-4-blog:prepare:${stepKey}] exact Settings button not found\n`);
     return;
   }
@@ -510,14 +528,23 @@ export async function prepareBlogStep(page: Page, stepKey: string): Promise<void
 
   if (stepKey === "featured-image") {
     await scrollPostSidebar(page, false);
-    const tagged = await tagBlogTarget(page, "button.editor-post-featured-image__toggle", stepKey);
-    if (!tagged) process.stdout.write(`[section-4-blog:prepare:${stepKey}] Set featured image button not found\n`);
+    let tagged = await tagBlogTarget(page, "button.editor-post-featured-image__toggle, .editor-post-featured-image button", stepKey);
+    if (!tagged) {
+      await setPanelOpen(page, "Featured image", true);
+      await scrollPanelIntoView(page, "Featured image");
+      tagged = await tagBlogTarget(page, "button.editor-post-featured-image__toggle, .editor-post-featured-image button", stepKey);
+    }
+    if (!tagged) {
+      // Only match an exact "Featured image" panel toggle — NEVER fall back to Categories or other panels (ERR-016).
+      tagged = await tagBlogTarget(page, "button.components-panel__body-toggle", stepKey, "Featured image");
+    }
+    if (!tagged) process.stdout.write(`[section-4-blog:prepare:${stepKey}] No Featured image control on this site; will skip 15.6 cleanly\n`);
     return;
   }
 
   if (stepKey === "scheduling") {
     await scrollPostSidebar(page, false);
-    const tagged = await tagBlogTarget(page, "button.editor-post-schedule__dialog-toggle", stepKey);
+    const tagged = await tagBlogTarget(page, "button.editor-post-schedule__dialog-toggle, button.edit-post-post-schedule__toggle", stepKey);
     if (!tagged) {
       process.stdout.write(`[section-4-blog:prepare:${stepKey}] Publish timing control not found\n`);
     } else {
@@ -529,7 +556,11 @@ export async function prepareBlogStep(page: Page, stepKey: string): Promise<void
 
   if (stepKey === "excerpt") {
     await scrollPostSidebar(page, false);
-    const tagged = await tagBlogTarget(page, ".editor-post-excerpt__dropdown button", stepKey);
+    let tagged = await tagBlogTarget(page, ".editor-post-excerpt__dropdown button", stepKey);
+    if (!tagged) {
+      await scrollPanelIntoView(page, "Excerpt");
+      tagged = await tagBlogTarget(page, "button.components-panel__body-toggle", stepKey, "Excerpt");
+    }
     if (!tagged) process.stdout.write(`[section-4-blog:prepare:${stepKey}] Excerpt control not found\n`);
     return;
   }
@@ -592,6 +623,10 @@ export async function annotateBlogStep(page: Page, stepKey: string): Promise<Blo
   await clearBlogAnnotations(page);
   const hit = await blogMeasure(page, stepKey);
   if (!hit) {
+    if (stepKey === "featured-image") {
+      process.stdout.write(`[section-4-blog:annotate:${stepKey}] site has no Featured image option; skipping step cleanly\n`);
+      return { count: 0, labels: ["__SKIP_NO_FEATURED_IMAGE__"] };
+    }
     process.stdout.write(`[section-4-blog:annotate:${stepKey}] target stamp missing or hidden\n`);
     return { count: 0, labels: [] };
   }
@@ -778,14 +813,34 @@ export function renderBlogSection(args: BlogRenderArgs): string {
   md += `> Start with a blank draft when you practise. Nothing is visible to visitors until you click Publish, and your existing posts are not changed.\n\n`;
   const keys: BlogStepKey[] = ["all-posts", "add-post", "post-settings", "categories", "tags", "featured-image", "scheduling", "excerpt"];
   const fallbackLabels = ["All Posts", "Add Post", "Post Settings", "Categories", "Tags", "Featured Image", "Scheduling", "Post Excerpt"];
+  const hasOtherEditorShots = Boolean(
+    byId.get("blog-scheduling")?.screenshotUrl ||
+      byId.get("blog-excerpt")?.screenshotUrl ||
+      byId.get("blog-categories")?.screenshotUrl,
+  );
+  let renderedFeaturedImage = false;
+  let subIdx = 1;
   for (let i = 0; i < keys.length; i++) {
     const step = byId.get(`blog-${keys[i]}`);
+    if (
+      keys[i] === "featured-image" &&
+      (step?.notApplicable ||
+        step?.step.labels?.includes("__SKIP_NO_FEATURED_IMAGE__") ||
+        ((!step || !step.screenshotUrl) && hasOtherEditorShots))
+    ) {
+      continue;
+    }
+    if (keys[i] === "featured-image") renderedFeaturedImage = true;
     const label = step?.step.labels?.join(" + ") || fallbackLabels[i];
-    md += `### 15.${i + 1} ${label}\n`;
+    const num = `15.${subIdx++}`;
+    md += `### ${num} ${label}\n`;
     md += `${step?.step.instruction || ""}\n\n`;
-    md += renderScreenshot(step, step?.step.title || label, `15.${i + 1}`) || missingNote;
+    md += renderScreenshot(step, step?.step.title || label, num) || missingNote;
   }
-  md += `\n**Before you publish.** Preview the post first and check the title, text, featured image, category, tags, and excerpt. Click **Save draft** if you need to stop and finish later. When everything is ready, click **Publish**, then open the live post and check it as a visitor. If a change does not appear on the live site, purge the cache in **LiteSpeed Cache → Purge All** (or your caching plugin) and reload the page.\n`;
+  const checkItems = renderedFeaturedImage
+    ? "title, text, featured image, category, tags, and excerpt"
+    : "title, text, category, tags, and excerpt";
+  md += `\n**Before you publish.** Preview the post first and check the ${checkItems}. Click **Save draft** if you need to stop and finish later. When everything is ready, click **Publish**, then open the live post and check it as a visitor. If a change does not appear on the live site, purge the cache in **LiteSpeed Cache → Purge All** (or your caching plugin) and reload the page.\n`;
   return md;
 }
 

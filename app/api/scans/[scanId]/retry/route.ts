@@ -6,11 +6,11 @@ import {
   cloneScanScreens,
   createScanRecord,
   getScanSnapshot,
+  recordAuditEvent,
 } from "@/lib/scans/db";
 import { deleteArtifact, putCredentials } from "@/lib/scans/object-store";
 import { enqueueScan } from "@/lib/scans/queue";
-import { assertScanAccess } from "@/lib/scans/db";
-import { ownsScan } from "@/lib/scans/session";
+import { getRequestUser, ownsScan } from "@/lib/scans/session";
 import { DEFAULT_SCAN_LIMITS } from "@/lib/scans/types";
 
 export const runtime = "nodejs";
@@ -21,11 +21,6 @@ const retrySchema = z.object({
   password: z.string().min(1).max(1_024),
 });
 
-function bearerToken(request: Request): string {
-  const authorization = request.headers.get("authorization") || "";
-  return authorization.startsWith("Bearer ") ? authorization.slice(7) : "";
-}
-
 /**
  * Section retry: clones the failed scan's captured screens into a fresh scan
  * and re-runs only the steps with missing evidence. The worker skips any plan
@@ -34,11 +29,9 @@ function bearerToken(request: Request): string {
  */
 export async function POST(request: Request, { params }: { params: Promise<{ scanId: string }> }) {
   const { scanId } = await params;
+  const actor = await getRequestUser(request);
   try {
-    const token = bearerToken(request);
-    if (token) {
-      await assertScanAccess(scanId, token);
-    } else if (!(await ownsScan(request, scanId))) {
+    if (!actor || !(await ownsScan(request, scanId))) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
   } catch {
@@ -77,16 +70,21 @@ export async function POST(request: Request, { params }: { params: Promise<{ sca
         siteUrl: snapshot.siteUrl,
         siteOrigin: new URL(snapshot.siteUrl).origin,
         prompt: snapshot.prompt || "",
-        limits: { ...DEFAULT_SCAN_LIMITS },
+        limits: {
+          ...DEFAULT_SCAN_LIMITS,
+          ...(snapshot.limits?.guideProfile ? { guideProfile: snapshot.limits.guideProfile } : {}),
+          ...(snapshot.limits?.guideAddons ? { guideAddons: snapshot.limits.guideAddons } : {}),
+        },
         secretRef,
         expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1_000),
+        userId: actor.id,
       });
       const reused = await cloneScanScreens(scanId, newScanId);
       await enqueueScan(newScanId);
+      await recordAuditEvent({ actor, action: "scan.retried", targetType: "scan", targetId: newScanId, metadata: { resumedFrom: scanId, reusedScreens: reused } });
       return NextResponse.json(
         {
           scanId: newScanId,
-          accessToken,
           statusUrl: `/api/scans/${newScanId}`,
           resumedFrom: scanId,
           reusedScreens: reused,

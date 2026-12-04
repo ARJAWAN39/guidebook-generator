@@ -2,13 +2,13 @@
 
 import React, { useState } from "react";
 import type { AutomationPlan } from "@/lib/ai/planner";
-import type { DiscoveredScreen } from "@/lib/scans/types";
+import type { DiscoveredScreen, ScanFindingEntry } from "@/lib/scans/types";
 
 interface RecapturePanelProps {
   scanId: string;
-  accessToken: string;
   plan?: AutomationPlan;
   screens: DiscoveredScreen[];
+  findings?: ScanFindingEntry[];
   onRefreshed?: () => Promise<void> | void;
 }
 
@@ -22,10 +22,8 @@ function screenForStep(screens: DiscoveredScreen[], title: string): DiscoveredSc
   );
 }
 
-async function fetchSnapshot(scanId: string, token: string): Promise<DiscoveredScreen[]> {
-  const headers: Record<string, string> = {};
-  if (token) headers["Authorization"] = `Bearer ${token}`;
-  const res = await fetch(`/api/scans/${scanId}`, { headers });
+async function fetchSnapshot(scanId: string): Promise<DiscoveredScreen[]> {
+  const res = await fetch(`/api/scans/${scanId}`);
   if (!res.ok) return [];
   const data = await res.json().catch(() => null);
   const snap = data?.snapshot || data;
@@ -34,10 +32,23 @@ async function fetchSnapshot(scanId: string, token: string): Promise<DiscoveredS
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
-export default function RecapturePanel({ scanId, accessToken, plan, screens, onRefreshed }: RecapturePanelProps) {
+export default function RecapturePanel({ scanId, plan, screens, findings, onRefreshed }: RecapturePanelProps) {
   const steps = plan?.sections.flatMap((sec) => sec.steps) || [];
   const [states, setStates] = useState<Record<string, RowState>>({});
   const [notes, setNotes] = useState<Record<string, string>>({});
+
+  const diagnosticForStep = (stepId: string, title: string): string | undefined => {
+    if (!findings || findings.length === 0) return undefined;
+    const hit = findings.find(
+      (f) =>
+        (f.kind === "step_failed" || f.kind === "annotation_failed" || f.kind === "recapture_failed" || f.kind === "empty_annotation") &&
+        (f.metadata?.stepId === stepId ||
+          String(f.metadata?.title || "").toLowerCase() === title.toLowerCase() ||
+          f.message.includes(`(${stepId})`) ||
+          f.message.toLowerCase().startsWith(title.toLowerCase())),
+    );
+    return hit?.message;
+  };
   const setRow = (id: string, patch: Partial<{ state: RowState; note: string }>): void => {
     if (patch.state) setStates((prev) => ({ ...prev, [id]: patch.state as RowState }));
     if (patch.note !== undefined) setNotes((prev) => ({ ...prev, [id]: patch.note as string }));
@@ -46,11 +57,9 @@ export default function RecapturePanel({ scanId, accessToken, plan, screens, onR
   const runRecapture = async (stepId: string, title: string): Promise<void> => {
     setRow(stepId, { state: "working", note: "Queued — capturing figure…" });
     try {
-      const headers: Record<string, string> = { "Content-Type": "application/json" };
-      if (accessToken) headers["Authorization"] = `Bearer ${accessToken}`;
       const res = await fetch(`/api/scans/${scanId}/recapture`, {
         method: "POST",
-        headers,
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ stepId }),
       });
       const data = await res.json().catch(() => null);
@@ -61,7 +70,7 @@ export default function RecapturePanel({ scanId, accessToken, plan, screens, onR
       let landed = false;
       for (let attempt = 0; attempt < 45 && !landed; attempt++) {
         await sleep(8000);
-        const fresh = await fetchSnapshot(scanId, accessToken);
+        const fresh = await fetchSnapshot(scanId);
         if (screenForStep(fresh, title)) {
           landed = true;
           break;
@@ -70,7 +79,7 @@ export default function RecapturePanel({ scanId, accessToken, plan, screens, onR
       }
       if (!landed) throw new Error("Timed out waiting for the new figure (check scan findings).");
       setRow(stepId, { note: "Figure captured — rebuilding guide…" });
-      const resynth = await fetch(`/api/scans/${scanId}/resynthesize`, { method: "POST", headers });
+      const resynth = await fetch(`/api/scans/${scanId}/resynthesize`, { method: "POST", headers: { "Content-Type": "application/json" } });
       if (!resynth.ok) throw new Error("Figure captured, but guide rebuild failed — use Re-generate.");
       await onRefreshed?.();
       setRow(stepId, { state: "done", note: "Done — figure is in the guide." });
@@ -81,15 +90,15 @@ export default function RecapturePanel({ scanId, accessToken, plan, screens, onR
 
   if (steps.length === 0) {
     return (
-      <div className="glass-card" style={{ padding: "24px" }}>
-        <p style={{ fontSize: "0.85rem", color: "var(--text-muted)" }}>No planned steps on this scan.</p>
+      <div className="repair-empty">
+        <p>No planned steps on this scan.</p>
       </div>
     );
   }
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-      <p style={{ fontSize: "0.85rem", color: "var(--text-muted)", margin: 0 }}>
+    <div className="repair-list">
+      <p className="repair-intro">
         Re-capture a single figure without re-running the whole scan. Missing figures show a retry button.
       </p>
       {steps.map((step) => {
@@ -97,26 +106,27 @@ export default function RecapturePanel({ scanId, accessToken, plan, screens, onR
         const state = states[step.id] || "idle";
         const busy = state === "working";
         return (
-          <div
-            key={step.id}
-            className="glass-card"
-            style={{ padding: "12px 18px", background: "rgba(30, 41, 59, 0.4)", display: "flex", alignItems: "center", gap: "12px" }}
-          >
-            <span style={{ fontSize: "1rem" }}>{shot ? "✅" : state === "done" ? "✅" : "⚠️"}</span>
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ fontSize: "0.85rem", fontWeight: 600, color: "#e2e8f0" }}>{step.title}</div>
-              <div style={{ fontSize: "0.75rem", color: shot ? "#34d399" : "#94a3b8" }}>
-                {shot ? "Figure captured" : state === "done" ? "Figure captured" : notes[step.id] || "No screenshot — figure missing from guide"}
-              </div>
+          <div key={step.id} className={`repair-row ${shot || state === "done" ? "complete" : state}`}>
+            <span className="repair-mark" aria-hidden="true" />
+            <div className="repair-copy">
+              <strong>
+                {step.stepNumber}. {step.title} <small style={{ opacity: 0.65 }}>({step.id})</small>
+              </strong>
+              <span>
+                {shot
+                  ? "Figure captured & verified"
+                  : state === "done"
+                    ? "Figure captured & verified"
+                    : notes[step.id] || diagnosticForStep(step.id, step.title) || "No screenshot — figure missing from guide"}
+              </span>
             </div>
             {(!shot || state === "failed") && (
               <button
                 className="btn-secondary"
-                style={{ fontSize: "0.78rem", padding: "6px 14px", opacity: busy ? 0.6 : 1 }}
                 disabled={busy}
                 onClick={() => runRecapture(step.id, step.title)}
               >
-                {busy ? "⏳ Capturing…" : state === "failed" ? "↻ Retry figure" : "📸 Re-generate figure"}
+                {busy ? "Capturing…" : state === "failed" ? "Retry figure" : "Regenerate figure"}
               </button>
             )}
           </div>

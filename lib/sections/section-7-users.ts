@@ -1,6 +1,7 @@
 import type { Locator, Page } from "playwright";
 import type { PlanStep, SiteDiscoveryContext } from "../ai/planner";
 import type { ExecutedStep } from "../ai/synthesizer";
+import { dismissBlockingModals } from "./editor-recovery";
 import type { SectionModule } from "./types";
 
 /**
@@ -374,6 +375,7 @@ async function goUsers(page: Page): Promise<boolean> {
   }
   await waitForUsersStable(page);
   await cleanUsersChrome(page);
+  await dismissBlockingModals(page).catch(() => undefined);
   const ok = (await page.locator("#the-list, .wp-list-table").count().catch(() => 0)) > 0;
   if (!ok) process.stdout.write("[section-7-users] Users screen did not expose a list table\n");
   return ok;
@@ -388,6 +390,7 @@ async function goAddUser(page: Page): Promise<boolean> {
   }
   await waitForUsersStable(page);
   await cleanUsersChrome(page);
+  await dismissBlockingModals(page).catch(() => undefined);
   const ok = (await page.locator("#createuser").count().catch(() => 0)) > 0;
   if (!ok) process.stdout.write("[section-7-users] Add User screen did not expose #createuser\n");
   return ok;
@@ -402,6 +405,7 @@ async function goProfile(page: Page): Promise<boolean> {
   }
   await waitForUsersStable(page);
   await cleanUsersChrome(page);
+  await dismissBlockingModals(page).catch(() => undefined);
   const ok = (await page.locator("#your-profile").count().catch(() => 0)) > 0;
   if (!ok) process.stdout.write("[section-7-users] Profile screen did not expose #your-profile\n");
   return ok;
@@ -448,7 +452,9 @@ export async function prepareUsersStep(page: Page, stepKey: string): Promise<voi
 
   if (stepKey === "add") {
     if (!(await goUsers(page))) return;
-    const tagged = await tagUsersTarget(page, 'a.page-title-action[href*="user-new.php"]', stepKey);
+    const tagged =
+      (await tagUsersTarget(page, 'a.page-title-action[href*="user-new.php"]', stepKey)) ||
+      (await tagUsersTarget(page, "a.page-title-action", stepKey));
     if (!tagged) process.stdout.write(`[section-7-users:prepare:${stepKey}] Add User button not found\n`);
     await scrollUsersTargetIntoView(page, stepKey);
     return;
@@ -490,7 +496,12 @@ export async function prepareUsersStep(page: Page, stepKey: string): Promise<voi
 
   if (stepKey === "sessions") {
     if (!(await goProfile(page))) return;
-    const tagged = await tagUsersTarget(page, "#destroy-sessions", stepKey);
+    // WordPress omits id="destroy-sessions" when only 1 session is active,
+    // rendering a disabled <button> inside .destroy-sessions instead.
+    const tagged =
+      (await tagUsersTarget(page, "#destroy-sessions", stepKey)) ||
+      (await tagUsersTarget(page, ".destroy-sessions button", stepKey)) ||
+      (await tagUsersTarget(page, "#sessions button, .user-sessions-wrap button", stepKey));
     if (!tagged) process.stdout.write(`[section-7-users:prepare:${stepKey}] Log Out Everywhere Else button not found\n`);
     await scrollUsersTargetIntoView(page, stepKey);
     return;
@@ -598,7 +609,21 @@ export async function annotateUsersStep(page: Page, stepKey: string): Promise<Us
   const vp = page.viewportSize();
   const vw = vp?.width ?? 1440;
   const vh = vp?.height ?? 1000;
-  if (
+  const allowTallClamp = stepKey === "list" || stepKey === "form";
+  const clampedLeft = Math.max(0, hit.x - 2);
+  const clampedRight = Math.min(vw - 4, hit.x + hit.width + 2);
+  const clampedTop = Math.max(36, hit.y - 2);
+  const clampedBottom = Math.min(hit.safeBottom, hit.y + hit.height + 2);
+  if (allowTallClamp) {
+    if (clampedRight - clampedLeft < 100 || clampedBottom - clampedTop < 60) {
+      process.stdout.write(
+        `[section-7-users:annotate:${stepKey}] tall target unusable after clamp ` +
+        `(left=${Math.round(clampedLeft)}, right=${Math.round(clampedRight)}, ` +
+        `top=${Math.round(clampedTop)}, bottom=${Math.round(clampedBottom)})\n`,
+      );
+      return { count: 0, labels: [] };
+    }
+  } else if (
     hit.x < 0 ||
     hit.y < 32 ||
     hit.x + hit.width > vw ||
@@ -613,10 +638,10 @@ export async function annotateUsersStep(page: Page, stepKey: string): Promise<Us
     return { count: 0, labels: [] };
   }
 
-  const boxLeft = Math.max(0, hit.x - 2);
-  const boxTop = Math.max(0, hit.y - 2);
-  const boxRight = Math.min(vw, hit.x + hit.width + 2);
-  const boxBottom = Math.min(vh, hit.y + hit.height + 2);
+  const boxLeft = allowTallClamp ? clampedLeft : Math.max(0, hit.x - 2);
+  const boxTop = allowTallClamp ? clampedTop : Math.max(0, hit.y - 2);
+  const boxRight = allowTallClamp ? clampedRight : Math.min(vw, hit.x + hit.width + 2);
+  const boxBottom = allowTallClamp ? clampedBottom : Math.min(vh, hit.y + hit.height + 2);
   const full = { left: boxLeft, top: boxTop, width: boxRight - boxLeft, height: boxBottom - boxTop };
 
   const gap = 6;
@@ -730,10 +755,10 @@ export async function captureUsersScreenshot(page: Page, mask?: Locator[]): Prom
     if (await locator.count().catch(() => 0)) masks.push(locator);
   }
 
-  // The profile's Display Name select can contain the account login
-  // (`admin@example.com` on this site). The field's position is the lesson;
-  // its current value is not. Mask it rather than publishing a username.
-  const displayName = page.locator("#display_name");
+  // The profile's Display Name select and Username input can contain the
+  // account login (`admin@example.com`). Mask both on profile.php (never on
+  // the blank Add User form) rather than publishing a username.
+  const displayName = page.locator("#display_name, #your-profile #user_login");
   if (await displayName.count().catch(() => 0)) masks.push(displayName);
 
   const attempts = [15000, 10000, 8000];

@@ -2,6 +2,7 @@ import type { Locator, Page } from "playwright";
 import type { PlanStep, SiteDiscoveryContext } from "../ai/planner";
 import type { ExecutedStep } from "../ai/synthesizer";
 import type { SectionModule } from "./types";
+import { dismissBlockingModals } from "./editor-recovery";
 
 /**
  * Section 5 Media — library, uploader, view switch, search, attachment
@@ -276,13 +277,38 @@ async function tagMediaTarget(
   }, { sel: selector, tag: key, exact: exactText }).catch(() => false);
 }
 
-/** First real image tile in the grid. Video/audio/document icons are skipped. */
+/** First real raster image tile in the grid (prefers jpg/png/webp/gif over svg/video/doc icons so Edit Image exists). */
 async function firstImageTile(page: Page): Promise<Locator | null> {
-  const tiles = page.locator(".attachments .attachment").filter({
-    has: page.locator('img[src*="/wp-content/uploads/"]'),
+  await page.waitForSelector(".attachments .attachment, ul.attachments li, .media-frame-content .attachment", {
+    state: "visible",
+    timeout: 8000,
+  }).catch(() => undefined);
+  const rasterIndex = await page
+    .evaluate(() => {
+      const nodes = document.querySelectorAll(".attachments .attachment, ul.attachments li, .media-frame-content .attachment");
+      for (let i = 0; i < nodes.length; i++) {
+        const img = nodes[i].querySelector("img") as HTMLImageElement | null;
+        if (!img) continue;
+        const src = (img.getAttribute("src") || "").toLowerCase();
+        if (!src || src.includes("/wp-includes/images/media/")) continue;
+        if (/\.(jpe?g|png|webp|gif)(\?|#|$)/i.test(src)) return i;
+      }
+      return -1;
+    })
+    .catch(() => -1);
+  if (rasterIndex >= 0) {
+    return page.locator(".attachments .attachment, ul.attachments li, .media-frame-content .attachment").nth(rasterIndex);
+  }
+  const tiles = page.locator(".attachments .attachment, ul.attachments li, .media-frame-content .attachment").filter({
+    has: page.locator("img"),
   });
-  const count = await tiles.count().catch(() => 0);
-  if (count < 1) return null;
+  let count = await tiles.count().catch(() => 0);
+  if (count < 1) {
+    const anyTile = page.locator(".attachments .attachment, ul.attachments li, .media-frame-content .attachment");
+    count = await anyTile.count().catch(() => 0);
+    if (count < 1) return null;
+    return anyTile.first();
+  }
   return tiles.first();
 }
 
@@ -349,6 +375,7 @@ export async function prepareMediaStep(page: Page, stepKey: string): Promise<voi
   if (!MEDIA_STEPS.includes(stepKey as MediaStepKey)) {
     throw new Error(`section-5-media: unknown step "${stepKey}"`);
   }
+  await dismissBlockingModals(page, `media:${stepKey}`);
   await cleanMediaChrome(page);
 
   if (stepKey === "library") {
@@ -363,25 +390,42 @@ export async function prepareMediaStep(page: Page, stepKey: string): Promise<voi
       process.stdout.write(`[section-5-media:prepare:${stepKey}] Media Library screen did not settle\n`);
       return;
     }
-    const tagged = await tagMediaTarget(page, "a.page-title-action", stepKey, "Add Media File");
+    // WP 6.8+ uses "Add Media File"; WP 6.4–6.7 uses "Add New Media File" or "Add New".
+    let tagged = await tagMediaTarget(page, "a.page-title-action", stepKey, "Add Media File");
+    if (!tagged) tagged = await tagMediaTarget(page, "a.page-title-action", stepKey);
     if (!tagged) process.stdout.write(`[section-5-media:prepare:${stepKey}] Add Media File button not found\n`);
     return;
   }
 
   if (stepKey === "select-files") {
-    const tagged = await tagMediaTarget(page, "#plupload-browse-button", stepKey);
+    await page.waitForSelector("#plupload-browse-button, input[type='file'], #drag-drop-area, .upload-flash-bypass a", {
+      state: "visible",
+      timeout: 8000,
+    }).catch(() => undefined);
+    let tagged = await tagMediaTarget(page, "#plupload-browse-button", stepKey);
+    if (!tagged) tagged = await tagMediaTarget(page, "input[type='file'], #drag-drop-area, .upload-flash-bypass a, button.browser", stepKey);
     if (!tagged) process.stdout.write(`[section-5-media:prepare:${stepKey}] Select Files button not found\n`);
     return;
   }
 
   if (stepKey === "view-switch") {
-    const tagged = await tagMediaTarget(page, ".view-switch", stepKey);
+    await page.waitForSelector(".view-switch, a.view-grid, a.view-list, .media-toolbar", {
+      state: "visible",
+      timeout: 8000,
+    }).catch(() => undefined);
+    let tagged = await tagMediaTarget(page, ".view-switch", stepKey);
+    if (!tagged) tagged = await tagMediaTarget(page, "a.view-grid, a.view-list, .media-toolbar-secondary", stepKey);
     if (!tagged) process.stdout.write(`[section-5-media:prepare:${stepKey}] Grid/list view switch not found\n`);
     return;
   }
 
   if (stepKey === "search") {
-    const tagged = await tagMediaTarget(page, "#media-search-input", stepKey);
+    await page.waitForSelector("#media-search-input, .search-form input, input.search, input[type='search']", {
+      state: "visible",
+      timeout: 8000,
+    }).catch(() => undefined);
+    let tagged = await tagMediaTarget(page, "#media-search-input", stepKey);
+    if (!tagged) tagged = await tagMediaTarget(page, ".search-form input, input.search, input[type='search']", stepKey);
     if (!tagged) process.stdout.write(`[section-5-media:prepare:${stepKey}] Search Media box not found\n`);
     return;
   }

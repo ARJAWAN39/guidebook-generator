@@ -1,14 +1,10 @@
 import { NextResponse } from "next/server";
-import { assertScanAccess, getScanSnapshot } from "@/lib/scans/db";
+import { getScanSnapshot, recordAuditEvent } from "@/lib/scans/db";
 import { enqueueRecapture } from "@/lib/scans/queue";
+import { getRequestUser, ownsScan } from "@/lib/scans/session";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-
-function bearerToken(request: Request): string {
-  const authorization = request.headers.get("authorization") || "";
-  return authorization.startsWith("Bearer ") ? authorization.slice(7) : "";
-}
 
 /**
  * Queue a single-step recapture ("Re-generate this figure"). Validates the
@@ -19,9 +15,7 @@ function bearerToken(request: Request): string {
 export async function POST(request: Request, { params }: { params: Promise<{ scanId: string }> }) {
   const { scanId } = await params;
   try {
-    const token = bearerToken(request);
-    if (!token) throw new Error("unauthorized");
-    await assertScanAccess(scanId, token);
+    if (!(await ownsScan(request, scanId))) throw new Error("unauthorized");
   } catch {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
@@ -50,6 +44,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ sca
       return NextResponse.json({ error: "stepId not found in scan plan" }, { status: 404 });
     }
     const jobId = await enqueueRecapture(scanId, matched.id);
+    const actor = await getRequestUser(request);
+    if (actor) await recordAuditEvent({ actor, action: "scan.recapture_queued", targetType: "scan", targetId: scanId, metadata: { stepId: matched.id, title: matched.title } });
     return NextResponse.json({ success: true, jobId, stepId: matched.id, title: matched.title });
   } catch (error) {
     console.error("Recapture enqueue failed:", error);

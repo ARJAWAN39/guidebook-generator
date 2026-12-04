@@ -8,3 +8,4 @@ next-env.d.ts
 guidebook_*.md
 playwright/.auth
 storage
+.audit-sites.local.json

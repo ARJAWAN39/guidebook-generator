@@ -2,6 +2,7 @@ import type { Locator, Page } from "playwright";
 import type { PlanStep, SiteDiscoveryContext } from "../ai/planner";
 import type { ExecutedStep } from "../ai/synthesizer";
 import type { SectionModule } from "./types";
+import { dismissBlockingModals } from "./editor-recovery";
 
 /**
  * Section 6 Menus — appearance menu, current structure, locations, item
@@ -521,6 +522,7 @@ export async function prepareMenusStep(page: Page, stepKey: string): Promise<voi
   if (!MENUS_STEPS.includes(stepKey as MenusStepKey)) {
     throw new Error(`section-6-menus: unknown step "${stepKey}"`);
   }
+  await dismissBlockingModals(page, `menus:${stepKey}`);
   await cleanMenusChrome(page);
   // Every figure starts from the same natural top-of-screen state. A previous
   // item-settings step can leave an 18px scroll; reset it before tagging.
@@ -529,7 +531,8 @@ export async function prepareMenusStep(page: Page, stepKey: string): Promise<voi
   if (stepKey === "open") {
     await goEditMenus(page);
     await ensureAdminMenuUnfolded(page);
-    const tagged = await tagMenusTarget(page, '#menu-appearance .wp-submenu a[href="nav-menus.php"]', stepKey);
+    let tagged = await tagMenusTarget(page, '#menu-appearance .wp-submenu a[href="nav-menus.php"]', stepKey);
+    if (!tagged) tagged = await tagMenusTarget(page, "#menu-appearance > a", stepKey);
     if (!tagged) process.stdout.write(`[section-6-menus:prepare:${stepKey}] Menu submenu link not found\n`);
     await scrollMenusTargetIntoView(page, stepKey);
     return;
@@ -723,13 +726,32 @@ export async function annotateMenusStep(page: Page, stepKey: string): Promise<Me
   await scrollMenusTargetIntoView(page, stepKey);
   const hit = await menusMeasure(page, stepKey);
   if (!hit) {
+    if (stepKey === "offcanvas") {
+      process.stdout.write(`[section-6-menus:annotate:${stepKey}] theme has no Off-Canvas/Mobile menu location; skipping cleanly\n`);
+      return { count: 0, labels: ["__SKIP_NO_OFFCANVAS_MENU__"] };
+    }
+    if (stepKey === "mega") {
+      process.stdout.write(`[section-6-menus:annotate:${stepKey}] ElementsKit mega-menu toggle not active on this site; skipping cleanly\n`);
+      return { count: 0, labels: ["__SKIP_NO_MEGA_MENU__"] };
+    }
     process.stdout.write(`[section-6-menus:annotate:${stepKey}] target stamp missing or hidden\n`);
     return { count: 0, labels: [] };
   }
   const vp = page.viewportSize();
   const vw = vp?.width ?? 1440;
   const vh = vp?.height ?? 1000;
-  if (
+  const allowTallClamp = stepKey === "structure" || stepKey === "locations" || stepKey === "item-settings";
+  const clampedTop = Math.max(36, hit.y - 2);
+  const clampedBottom = Math.min(hit.safeBottom, hit.y + hit.height + 2);
+  if (allowTallClamp) {
+    if (hit.x < 0 || hit.x + hit.width > vw || clampedBottom - clampedTop < 60) {
+      process.stdout.write(
+        `[section-6-menus:annotate:${stepKey}] tall target unusable after clamp ` +
+        `(x=${Math.round(hit.x)}, top=${Math.round(clampedTop)}, bottom=${Math.round(clampedBottom)})\n`,
+      );
+      return { count: 0, labels: [] };
+    }
+  } else if (
     hit.x < 0 ||
     hit.y < 32 ||
     hit.x + hit.width > vw ||
@@ -745,9 +767,9 @@ export async function annotateMenusStep(page: Page, stepKey: string): Promise<Me
   }
 
   const boxLeft = Math.max(0, hit.x - 2);
-  const boxTop = Math.max(0, hit.y - 2);
+  const boxTop = allowTallClamp ? clampedTop : Math.max(0, hit.y - 2);
   const boxRight = Math.min(vw, hit.x + hit.width + 2);
-  const boxBottom = Math.min(vh, hit.y + hit.height + 2);
+  const boxBottom = allowTallClamp ? clampedBottom : Math.min(vh, hit.y + hit.height + 2);
   const full = { left: boxLeft, top: boxTop, width: boxRight - boxLeft, height: boxBottom - boxTop };
 
   const gap = 6;
@@ -882,31 +904,56 @@ export async function restoreMenusStep(page: Page, stepKey: string): Promise<voi
   }
 }
 
+export const MENUS_LOCATION_KEYS = new Set<MenusStepKey>(["locations-tab", "locations", "offcanvas"]);
+
 export interface MenusRenderArgs {
   steps: ExecutedStep[];
   hasElementsKit: boolean;
+  omitLocations?: boolean;
   renderScreenshot: (step?: ExecutedStep, captionTitle?: string, figureLabel?: string) => string;
   missingNote: string;
 }
 
 export function renderMenusSection(args: MenusRenderArgs): string {
-  const { steps, hasElementsKit, renderScreenshot, missingNote } = args;
+  const { steps, hasElementsKit, omitLocations = false, renderScreenshot, missingNote } = args;
   const byId = new Map(steps.map((s) => [s.step.id, s]));
-  const keys = menuStepKeys(hasElementsKit);
+  const keys = menuStepKeys(hasElementsKit).filter((key) => !omitLocations || !MENUS_LOCATION_KEYS.has(key));
   let md = `## 17. Menus\n\n`;
   md += `WordPress basics: a menu is a list of links, not a copy of your pages. The header, mobile menu, account menu, and footer can each use the same menu or a different one. Editing a menu changes navigation; it does not edit the page or post the link points to.\n\n`;
   md += `> Menu changes are not saved until you click Save Menu. Add, move, or remove one item at a time and check the menu location before saving.\n\n`;
   md += `**What a menu is.** A menu is an ordered list of links. A page or post is the destination. Changing a menu label does not rename the page; removing a menu item does not delete the page. The same page can appear in more than one menu, and one menu can feed several locations.\n\n`;
-  md += `**The two tabs.** **Edit Menus** controls the links and their order. **Manage Locations** controls which menu is assigned to each place in the theme. They save separately: **Save Menu** on Edit Menus, **Save Changes** on Manage Locations.\n\n`;
+  if (!omitLocations) {
+    md += `**The two tabs.** **Edit Menus** controls the links and their order. **Manage Locations** controls which menu is assigned to each place in the theme. They save separately: **Save Menu** on Edit Menus, **Save Changes** on Manage Locations.\n\n`;
+  }
   md += `**Before you change anything.** Decide which menu and which location you are changing. Write down the current label and order if the change is important. Menus have no revision history like pages, so one small, checked change is safer than a batch of guesses. If the screen shows a **Select a menu to edit** dropdown, choose the menu first and click **Select**; this chapter uses the menu that is already open.\n\n`;
 
+  const hasLocationsShot = Boolean(byId.get("menus-locations")?.screenshotUrl);
+  const hasReorderShot = Boolean(byId.get("menus-reorder")?.screenshotUrl);
+  let subIdx = 1;
   for (let i = 0; i < keys.length; i++) {
     const meta = MENUS_STEP_META.find((item) => item.key === keys[i]);
     if (!meta) continue;
     const step = byId.get(`menus-${meta.key}`);
-    md += `### 17.${i + 1} ${meta.heading}\n`;
+    if (
+      meta.key === "offcanvas" &&
+      (step?.notApplicable ||
+        step?.step.labels?.includes("__SKIP_NO_OFFCANVAS_MENU__") ||
+        ((!step || !step.screenshotUrl) && hasLocationsShot))
+    ) {
+      continue;
+    }
+    if (
+      meta.key === "mega" &&
+      (step?.notApplicable ||
+        step?.step.labels?.includes("__SKIP_NO_MEGA_MENU__") ||
+        ((!step || !step.screenshotUrl) && hasReorderShot))
+    ) {
+      continue;
+    }
+    const num = `17.${subIdx++}`;
+    md += `### ${num} ${meta.heading}\n`;
     md += `${step?.step.instruction || meta.instruction}\n\n`;
-    md += renderScreenshot(step, meta.title, `17.${i + 1}`) || missingNote;
+    md += renderScreenshot(step, meta.title, num) || missingNote;
   }
 
   md += `**Before you save.** Review the menu structure, the item labels, and the locations one more time. **Save Menu** commits every change on the screen at once. If you only wanted to look, use **Cancel** inside the item settings or leave the screen without pressing Save Menu.\n\n`;
@@ -963,5 +1010,25 @@ export const menusSection: SectionModule = {
   },
   findExecutedStep(steps: ExecutedStep[], usedIds: Set<string>): ExecutedStep | undefined {
     return steps.find((s) => !usedIds.has(s.step.id) && isMenusStep(s.step));
+  },
+};
+
+/** Client-safe Menus variant excluding theme Manage Locations / Off-Canvas screens. */
+export const clientMenusSection: SectionModule = {
+  ...menusSection,
+  renderGuide: (ctx, taken) =>
+    renderMenusSection({
+      steps: taken.steps || [],
+      hasElementsKit: menusHasElementsKit(ctx),
+      omitLocations: true,
+      renderScreenshot: ctx.renderScreenshot,
+      missingNote: ctx.missingNote,
+    }),
+  buildSteps(ctx: SiteDiscoveryContext, startIndex: number) {
+    const { steps } = buildMenusSteps(startIndex, menusHasElementsKit(ctx));
+    const filtered = steps.filter(
+      (step) => !MENUS_LOCATION_KEYS.has(step.id.replace(/^menus-/, "") as MenusStepKey),
+    );
+    return { steps: filtered, nextIndex: startIndex + filtered.length };
   },
 };

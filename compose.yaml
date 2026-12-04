@@ -30,7 +30,8 @@ services:
 
   worker:
     build: .
-    command: npm run worker
+    init: true
+    command: ["sh", "scripts/run-worker-xvfb.sh"]
     restart: unless-stopped
     shm_size: '2gb'
     volumes:

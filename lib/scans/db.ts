@@ -124,6 +124,7 @@ export async function updateScan(
     status?: ScanStatus;
     stage?: ScanStage;
     progress?: ScanProgress;
+    limits?: ScanLimits;
     title?: string;
     detectedComponents?: string[];
     coverage?: CoverageReport;
@@ -146,6 +147,7 @@ export async function updateScan(
   if (fields.status) add("status", fields.status);
   if (fields.stage) add("stage", fields.stage);
   if (fields.progress) add("progress", JSON.stringify(fields.progress));
+  if (fields.limits) add("limits", JSON.stringify(fields.limits));
   if (fields.title !== undefined) add("title", fields.title);
   if (fields.detectedComponents) add("detected_components", JSON.stringify(fields.detectedComponents));
   if (fields.coverage) add("coverage", JSON.stringify(fields.coverage));
@@ -161,9 +163,31 @@ export async function updateScan(
   await getPool().query(`UPDATE scans SET ${assignments.join(", ")} WHERE id = $${values.length}`, values);
 }
 
-export async function requestScanCancellation(scanId: string): Promise<void> {
+export async function requestScanCancellation(scanId: string): Promise<"cancelled" | "cancellation_requested"> {
   await ensureSchema();
+  // Immediately cancel if still queued, already requested once, or orphaned/stale (>2 min without worker heartbeat)
+  const immediate = await getPool().query(
+    `UPDATE scans
+        SET cancel_requested = true,
+            status = 'cancelled',
+            stage = 'complete',
+            completed_at = COALESCE(completed_at, now()),
+            updated_at = now()
+      WHERE id = $1
+        AND status IN ('queued', 'running')
+        AND (
+          status = 'queued'
+          OR cancel_requested = true
+          OR updated_at < now() - interval '2 minutes'
+        )
+      RETURNING id`,
+    [scanId],
+  );
+  if ((immediate.rowCount ?? 0) > 0) {
+    return "cancelled";
+  }
   await getPool().query("UPDATE scans SET cancel_requested = true, updated_at = now() WHERE id = $1", [scanId]);
+  return "cancellation_requested";
 }
 
 export async function isCancellationRequested(scanId: string): Promise<boolean> {
@@ -366,7 +390,7 @@ export async function recordFinding(input: {
 
 export async function getScanSnapshot(scanId: string): Promise<ScanSnapshot | undefined> {
   await ensureSchema();
-  const [scanResult, screensResult, summaryResult, linksResult] = await Promise.all([
+  const [scanResult, screensResult, summaryResult, linksResult, findingsResult] = await Promise.all([
     getPool().query("SELECT * FROM scans WHERE id = $1", [scanId]),
     getPool().query("SELECT * FROM scan_screens WHERE scan_id = $1 ORDER BY created_at ASC LIMIT 100", [scanId]),
     getPool().query(
@@ -378,6 +402,7 @@ export async function getScanSnapshot(scanId: string): Promise<ScanSnapshot | un
       [scanId],
     ),
     getPool().query("SELECT * FROM scan_links WHERE scan_id = $1 ORDER BY id DESC LIMIT 50", [scanId]),
+    getPool().query("SELECT id, severity, kind, url, message, metadata, created_at FROM scan_findings WHERE scan_id = $1 AND kind <> 'blocked_request' ORDER BY id ASC LIMIT 200", [scanId]),
   ]);
   const row = scanResult.rows[0];
   if (!row) return undefined;
@@ -402,6 +427,15 @@ export async function getScanSnapshot(scanId: string): Promise<ScanSnapshot | un
     ok: link.ok ?? undefined,
     skipReason: link.skip_reason ?? undefined,
     error: link.error ?? undefined,
+  }));
+  const recentFindings = findingsResult.rows.map((f) => ({
+    id: String(f.id),
+    severity: f.severity as "info" | "warning" | "error",
+    kind: String(f.kind),
+    url: f.url || undefined,
+    message: String(f.message),
+    metadata: (f.metadata && typeof f.metadata === "object" ? f.metadata : {}) as Record<string, unknown>,
+    createdAt: f.created_at instanceof Date ? f.created_at.toISOString() : String(f.created_at),
   }));
   const summary = summaryResult.rows[0];
 
@@ -428,7 +462,54 @@ export async function getScanSnapshot(scanId: string): Promise<ScanSnapshot | un
     screens,
     linkSummary: summary,
     recentLinks,
+    recentFindings,
   };
+}
+
+export interface CustomAiProvider {
+  id: string;
+  name: string;
+  baseUrl: string;
+  model: string;
+  apiKey: string;
+}
+
+export interface RuntimeAiSettings {
+  preferredProvider?: string;
+  geminiApiKey?: string;
+  geminiModel?: string;
+  openaiApiKey?: string;
+  openaiModel?: string;
+  anthropicApiKey?: string;
+  anthropicModel?: string;
+  groqApiKey?: string;
+  groqVisionModel?: string;
+  openrouterApiKey?: string;
+  openrouterModel?: string;
+  nvidiaApiKey?: string;
+  nvidiaVisionModel?: string;
+  customProviders?: CustomAiProvider[];
+}
+
+export async function getRuntimeAiSettings(): Promise<RuntimeAiSettings | null> {
+  await ensureSchema();
+  const res = await getPool().query("SELECT encrypted_value FROM system_settings WHERE key = 'ai_config' LIMIT 1");
+  const row = res.rows[0];
+  if (!row?.encrypted_value) return null;
+  const { decryptJson } = await import("./crypto");
+  return decryptJson<RuntimeAiSettings>(row.encrypted_value as Buffer);
+}
+
+export async function saveRuntimeAiSettings(settings: RuntimeAiSettings): Promise<void> {
+  await ensureSchema();
+  const { encryptJson } = await import("./crypto");
+  const encrypted = encryptJson(settings);
+  await getPool().query(
+    `INSERT INTO system_settings (key, encrypted_value, updated_at)
+     VALUES ('ai_config', $1, now())
+     ON CONFLICT (key) DO UPDATE SET encrypted_value = EXCLUDED.encrypted_value, updated_at = now()`,
+    [encrypted],
+  );
 }
 
 export async function getFullScanManifest(scanId: string) {
@@ -538,12 +619,13 @@ export async function deleteExpiredScan(scanId: string): Promise<void> {
   await getPool().query("DELETE FROM scans WHERE id = $1 AND expires_at <= now()", [scanId]);
 }
 
-export async function findLatestCompletedScan(siteOrigin: string): Promise<string | undefined> {
+export async function findLatestCompletedScan(siteOrigin: string, userId?: string): Promise<string | undefined> {
   await ensureSchema();
-  const result = await getPool().query(
-    "SELECT id FROM scans WHERE site_origin = $1 AND status = 'completed' ORDER BY created_at DESC LIMIT 1",
-    [siteOrigin],
-  );
+  const query = userId
+    ? "SELECT id FROM scans WHERE site_origin = $1 AND user_id = $2 AND status = 'completed' ORDER BY created_at DESC LIMIT 1"
+    : "SELECT id FROM scans WHERE site_origin = $1 AND status = 'completed' ORDER BY created_at DESC LIMIT 1";
+  const params = userId ? [siteOrigin, userId] : [siteOrigin];
+  const result = await getPool().query(query, params);
   return result.rows[0]?.id;
 }
 
@@ -619,6 +701,14 @@ export async function deleteScanScreensByTitle(scanId: string, title: string): P
 export interface DashboardUser {
   id: string;
   username: string;
+  role: DashboardRole;
+}
+
+export type DashboardRole = "web_designer" | "admin" | "developer";
+
+export interface ManagedDashboardUser extends DashboardUser {
+  active: boolean;
+  createdAt: string;
 }
 
 export interface UserScanSummary {
@@ -630,6 +720,67 @@ export interface UserScanSummary {
   createdAt: string;
   completedAt?: string;
   screensCount: number;
+  errorCode?: string;
+  errorMessage?: string;
+  owner?: { id: string; username: string; role: DashboardRole };
+}
+
+export interface SystemTelemetrySummary {
+  dbLatencyMs: number;
+  totalScans: number;
+  statusCounts: Record<string, number>;
+  totalScreens: number;
+  totalFindings: number;
+  safetyBlocks: number;
+  usersByRole: Record<DashboardRole, number>;
+  activeSessions: number;
+}
+
+export interface AuditEvent {
+  id: number;
+  actorUsername: string;
+  actorRole: DashboardRole;
+  action: string;
+  targetType: string;
+  targetId?: string;
+  metadata: Record<string, unknown>;
+  createdAt: string;
+}
+
+export async function recordAuditEvent(input: {
+  actor: DashboardUser;
+  action: string;
+  targetType: string;
+  targetId?: string;
+  metadata?: Record<string, unknown>;
+}): Promise<void> {
+  await ensureSchema();
+  await getPool().query(
+    `INSERT INTO audit_events
+      (actor_user_id, actor_username, actor_role, action, target_type, target_id, metadata)
+     VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+    [input.actor.id, input.actor.username, input.actor.role, input.action, input.targetType,
+      input.targetId || null, JSON.stringify(input.metadata || {})],
+  );
+}
+
+export async function listAuditEvents(limit = 100): Promise<AuditEvent[]> {
+  await ensureSchema();
+  const result = await getPool().query(
+    `SELECT id, actor_username, actor_role, action, target_type, target_id, metadata, created_at
+     FROM audit_events ORDER BY created_at DESC LIMIT $1`,
+    [Math.max(1, Math.min(limit, 250))],
+  );
+  return result.rows.map((row) => ({
+    id: Number(row.id),
+    actorUsername: row.actor_username,
+    actorRole: row.actor_role as DashboardRole,
+    action: row.action,
+    targetType: row.target_type,
+    targetId: row.target_id || undefined,
+    metadata: (row.metadata || {}) as Record<string, unknown>,
+    createdAt: new Date(row.created_at).toISOString(),
+  }));
 }
 
 export async function countUsers(): Promise<number> {
@@ -641,12 +792,13 @@ export async function countUsers(): Promise<number> {
 export async function createUser(
   username: string,
   passwordHash: string,
+  role: DashboardRole = "web_designer",
   recoveryCodeHash?: string,
 ): Promise<DashboardUser> {
   await ensureSchema();
   const result = await getPool().query(
-    "INSERT INTO users (username, password_hash, recovery_code_hash) VALUES ($1, $2, $3) RETURNING id, username",
-    [username.trim().toLowerCase(), passwordHash, recoveryCodeHash || null],
+    "INSERT INTO users (username, password_hash, role, recovery_code_hash) VALUES ($1, $2, $3, $4) RETURNING id, username, role",
+    [username.trim().toLowerCase(), passwordHash, role, recoveryCodeHash || null],
   );
   return result.rows[0];
 }
@@ -668,7 +820,7 @@ export async function createInitialUser(
       throw new Error("registration_closed");
     }
     const result = await client.query(
-      "INSERT INTO users (username, password_hash, recovery_code_hash) VALUES ($1, $2, $3) RETURNING id, username",
+      "INSERT INTO users (username, password_hash, role, recovery_code_hash) VALUES ($1, $2, 'developer', $3) RETURNING id, username, role",
       [username.trim().toLowerCase(), passwordHash, recoveryCodeHash || null],
     );
     await client.query("COMMIT");
@@ -681,10 +833,10 @@ export async function createInitialUser(
   }
 }
 
-export async function getUserByUsername(username: string): Promise<{ id: string; username: string; passwordHash: string } | undefined> {
+export async function getUserByUsername(username: string): Promise<{ id: string; username: string; passwordHash: string; role: DashboardRole; active: boolean } | undefined> {
   await ensureSchema();
   const result = await getPool().query(
-    `SELECT id, username, password_hash AS "passwordHash" FROM users WHERE LOWER(username) = LOWER($1)`,
+    `SELECT id, username, password_hash AS "passwordHash", role, is_active AS active FROM users WHERE LOWER(username) = LOWER($1)`,
     [username.trim()],
   );
   return result.rows[0];
@@ -704,13 +856,58 @@ export async function createSession(tokenHash: string, userId: string, ttlSecond
 export async function getSessionUser(tokenHash: string): Promise<DashboardUser | undefined> {
   await ensureSchema();
   const result = await getPool().query(
-    `SELECT u.id, u.username
+    `SELECT u.id, u.username, u.role
      FROM user_sessions s
      JOIN users u ON u.id = s.user_id
-     WHERE s.token_hash = $1 AND s.expires_at > now()`,
+     WHERE s.token_hash = $1 AND s.expires_at > now() AND u.is_active = true`,
     [tokenHash],
   );
   return result.rows[0];
+}
+
+export async function listUsers(): Promise<ManagedDashboardUser[]> {
+  await ensureSchema();
+  const result = await getPool().query(
+    `SELECT id, username, role, is_active AS active, created_at
+     FROM users ORDER BY created_at ASC`,
+  );
+  return result.rows.map((row) => ({
+    id: row.id,
+    username: row.username,
+    role: row.role as DashboardRole,
+    active: Boolean(row.active),
+    createdAt: new Date(row.created_at).toISOString(),
+  }));
+}
+
+export async function updateUserAccess(
+  userId: string,
+  fields: { role?: DashboardRole; active?: boolean },
+): Promise<ManagedDashboardUser | undefined> {
+  await ensureSchema();
+  const assignments: string[] = [];
+  const values: unknown[] = [];
+  if (fields.role) assignments.push(`role = $${values.push(fields.role)}`);
+  if (fields.active !== undefined) assignments.push(`is_active = $${values.push(fields.active)}`);
+  if (assignments.length === 0) return undefined;
+  values.push(userId);
+  const result = await getPool().query(
+    `UPDATE users SET ${assignments.join(", ")} WHERE id = $${values.length}
+     RETURNING id, username, role, is_active AS active, created_at`,
+    values,
+  );
+  // Immediately invalidate active sessions whenever an account is disabled or its role changes
+  if (fields.active === false || fields.role !== undefined) {
+    await getPool().query("DELETE FROM user_sessions WHERE user_id = $1", [userId]);
+  }
+  const row = result.rows[0];
+  return row ? { id: row.id, username: row.username, role: row.role as DashboardRole, active: Boolean(row.active), createdAt: new Date(row.created_at).toISOString() } : undefined;
+}
+
+export async function deleteUserAccount(userId: string): Promise<boolean> {
+  await ensureSchema();
+  const result = await getPool().query("DELETE FROM users WHERE id = $1 RETURNING id", [userId]);
+  return (result.rowCount ?? 0) > 0;
 }
 
 export async function deleteSession(tokenHash: string): Promise<void> {
@@ -720,19 +917,36 @@ export async function deleteSession(tokenHash: string): Promise<void> {
 
 export async function getUserForReset(
   username: string,
-): Promise<{ id: string; username: string; recoveryCodeHash?: string } | undefined> {
+): Promise<{ id: string; username: string; role: DashboardRole; active: boolean; recoveryCodeHash?: string } | undefined> {
   await ensureSchema();
   const result = await getPool().query(
-    `SELECT id, username, recovery_code_hash AS "recoveryCodeHash"
+    `SELECT id, username, role, is_active AS active, recovery_code_hash AS "recoveryCodeHash"
      FROM users WHERE LOWER(username) = LOWER($1)`,
     [username.trim()],
   );
   return result.rows[0];
 }
 
-export async function setRecoveryCode(userId: string, recoveryCodeHash: string): Promise<void> {
+export async function setRecoveryCode(
+  userId: string,
+  recoveryCodeHash: string,
+  options: { revokeSessions?: boolean } = {},
+): Promise<void> {
   await ensureSchema();
-  await getPool().query("UPDATE users SET recovery_code_hash = $2 WHERE id = $1", [userId, recoveryCodeHash]);
+  const client = await getPool().connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("UPDATE users SET recovery_code_hash = $2 WHERE id = $1", [userId, recoveryCodeHash]);
+    if (options.revokeSessions) {
+      await client.query("DELETE FROM user_sessions WHERE user_id = $1", [userId]);
+    }
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
 }
 
 /**
@@ -781,23 +995,30 @@ export async function getScanOwnerId(scanId: string): Promise<string | undefined
   return result.rows[0]?.user_id || undefined;
 }
 
-export async function getUserScans(userId?: string): Promise<UserScanSummary[]> {
+export async function getUserScans(userId?: string, limit = 250): Promise<UserScanSummary[]> {
   await ensureSchema();
+  const safeLimit = Math.max(1, Math.min(limit, 500));
   const query = userId
     ? `SELECT s.id, s.site_url, s.title, s.status, s.stage, s.created_at, s.completed_at,
+              s.error_code, s.error_message,
+              u.id AS owner_id, u.username AS owner_username, u.role AS owner_role,
               COALESCE(COUNT(ss.id), 0)::int AS screens_count
        FROM scans s
+       LEFT JOIN users u ON u.id = s.user_id
        LEFT JOIN scan_screens ss ON ss.scan_id = s.id
        WHERE s.user_id = $1
-       GROUP BY s.id, s.site_url, s.title, s.status, s.stage, s.created_at, s.completed_at
-       ORDER BY s.created_at DESC LIMIT 50`
+       GROUP BY s.id, s.site_url, s.title, s.status, s.stage, s.created_at, s.completed_at, s.error_code, s.error_message, u.id, u.username, u.role
+       ORDER BY s.created_at DESC LIMIT $2`
     : `SELECT s.id, s.site_url, s.title, s.status, s.stage, s.created_at, s.completed_at,
+              s.error_code, s.error_message,
+              u.id AS owner_id, u.username AS owner_username, u.role AS owner_role,
               COALESCE(COUNT(ss.id), 0)::int AS screens_count
        FROM scans s
+       LEFT JOIN users u ON u.id = s.user_id
        LEFT JOIN scan_screens ss ON ss.scan_id = s.id
-       GROUP BY s.id, s.site_url, s.title, s.status, s.stage, s.created_at, s.completed_at
-       ORDER BY s.created_at DESC LIMIT 50`;
-  const params = userId ? [userId] : [];
+       GROUP BY s.id, s.site_url, s.title, s.status, s.stage, s.created_at, s.completed_at, s.error_code, s.error_message, u.id, u.username, u.role
+       ORDER BY s.created_at DESC LIMIT $1`;
+  const params = userId ? [userId, safeLimit] : [safeLimit];
   const result = await getPool().query(query, params);
   return result.rows.map((row) => ({
     id: row.id,
@@ -808,6 +1029,62 @@ export async function getUserScans(userId?: string): Promise<UserScanSummary[]> 
     createdAt: row.created_at ? new Date(row.created_at).toISOString() : "",
     completedAt: row.completed_at ? new Date(row.completed_at).toISOString() : undefined,
     screensCount: Number(row.screens_count) || 0,
+    errorCode: row.error_code || undefined,
+    errorMessage: row.error_message || undefined,
+    owner: row.owner_id ? { id: row.owner_id, username: row.owner_username, role: row.owner_role as DashboardRole } : undefined,
   }));
 }
+
+export async function getSystemTelemetrySummary(): Promise<SystemTelemetrySummary> {
+  await ensureSchema();
+  const pool = getPool();
+  const t0 = performance.now();
+  await pool.query("SELECT 1");
+  const dbLatencyMs = Math.max(1, Math.round(performance.now() - t0));
+
+  const [statusRes, countsRes, usersRes] = await Promise.all([
+    pool.query("SELECT status, COUNT(*)::int AS count FROM scans GROUP BY status"),
+    pool.query(`
+      SELECT
+        (SELECT COUNT(*)::int FROM scan_screens) AS total_screens,
+        (SELECT COUNT(*)::int FROM scan_findings) AS total_findings,
+        (SELECT COUNT(*)::int FROM scan_findings WHERE kind = 'safety_block') AS safety_blocks,
+        (SELECT COUNT(*)::int FROM user_sessions WHERE expires_at > NOW()) AS active_sessions
+    `),
+    pool.query("SELECT role, COUNT(*)::int AS count FROM users WHERE is_active = TRUE GROUP BY role"),
+  ]);
+
+  const statusCounts: Record<string, number> = {};
+  let totalScans = 0;
+  for (const row of statusRes.rows) {
+    const count = Number(row.count) || 0;
+    statusCounts[String(row.status)] = count;
+    totalScans += count;
+  }
+
+  const usersByRole: Record<DashboardRole, number> = {
+    developer: 0,
+    admin: 0,
+    web_designer: 0,
+  };
+  for (const row of usersRes.rows) {
+    const role = String(row.role) as DashboardRole;
+    if (role in usersByRole) {
+      usersByRole[role] = Number(row.count) || 0;
+    }
+  }
+
+  const countsRow = countsRes.rows[0] || {};
+  return {
+    dbLatencyMs,
+    totalScans,
+    statusCounts,
+    totalScreens: Number(countsRow.total_screens) || 0,
+    totalFindings: Number(countsRow.total_findings) || 0,
+    safetyBlocks: Number(countsRow.safety_blocks) || 0,
+    usersByRole,
+    activeSessions: Number(countsRow.active_sessions) || 0,
+  };
+}
+
 

@@ -1,4 +1,4 @@
-import { callLlm, detectLlmConfig } from "./provider";
+import { callLlm, detectLlmConfig, extractJson } from "./provider";
 import type { AutomationPlan, PlanStep, SiteDiscoveryContext } from "./planner";
 
 import { detectWebsiteArchetype, ARCHETYPE_BLUEPRINTS } from "./archetypes";
@@ -7,6 +7,7 @@ import type { VisualReview } from "./visual-review";
 import type { GuideQualityReport } from "./quality-review";
 import { claimGuideSteps, fullGuideEnabled, guideSections } from "../sections/guide";
 import { findCrawlerMetaLanguage } from "./copy-audit";
+import { cleanDisplayGuidebookMarkdown } from "../scans/display-helpers";
 
 /**
  * A guidebook that is structurally incomplete must stop the scan, not ship a
@@ -103,9 +104,13 @@ function findMissingCoreFigures(
 
   const selectedById = new Map(selected.map((step) => [step.step.id, step]));
   const executedById = new Map(executed.map((step) => [step.step.id, step]));
-  // Optional, capability-gated modules may be dropped from the book when a
-  // screen cannot be captured. Only core chapters must be complete.
-  const core = planned.filter((step) => !step.optionalModule);
+  // Optional, capability-gated modules and site-level notApplicable steps (e.g.
+  // Pick Flexbox on Classic Section sites) are excluded from core completeness.
+  const core = planned.filter((step) => {
+    if (step.optionalModule) return false;
+    if (executedById.get(step.id)?.notApplicable) return false;
+    return true;
+  });
   const missing = core.filter((step) => {
     const chosen = selectedById.get(step.id);
     if (chosen && (chosen.screenshotUrl || chosen.fullPageScreenshotUrl)) return false;
@@ -149,6 +154,8 @@ export interface ExecutedStep {
   fullPageScreenshotUrl?: string;
   focusScreenshotUrl?: string;
   success: boolean;
+  /** True when the step genuinely does not exist on this site's UI (e.g. Flexbox dialog on Classic Sections). */
+  notApplicable?: boolean;
   error?: string;
   pageTitle?: string;
   currentUrl?: string;
@@ -223,9 +230,99 @@ export async function synthesizeGuidebook(
   );
   const blueprint = ARCHETYPE_BLUEPRINTS[archetypeKey];
 
-  // Section-2-only mode: deterministic renderer, never LLM (the LLM path
-  // renders a full multi-section handbook and bypasses the section files).
-  return synthesizeBeginnerGuidebook(plan, executedSteps, context, blueprint, understanding);
+  let draft: GuidebookOutput;
+  let caughtIntegrity: GuidebookIntegrityError | null = null;
+  try {
+    draft = synthesizeBeginnerGuidebook(plan, executedSteps, context, blueprint, understanding);
+  } catch (err) {
+    if (err instanceof GuidebookIntegrityError && err.guidebook) {
+      draft = err.guidebook;
+      caughtIntegrity = err;
+    } else {
+      throw err;
+    }
+  }
+
+  // AI Pre-Delivery Prose Verification & Self-Healing Pass (runs automatically when an LLM API key is configured)
+  const polishedMarkdown = await autoPolishGuidebookProseWithAi(draft.markdown, executedSteps);
+  if (polishedMarkdown !== draft.markdown) {
+    draft = { ...draft, markdown: polishedMarkdown };
+    if (caughtIntegrity) {
+      throw new GuidebookIntegrityError(caughtIntegrity.code, caughtIntegrity.message, {
+        retryable: caughtIntegrity.retryable,
+        guidebook: draft,
+      });
+    }
+  }
+  if (caughtIntegrity) throw caughtIntegrity;
+  return draft;
+}
+
+/**
+ * Uses the configured LLM provider to audit the assembled Markdown against the actual captured UI steps
+ * and apply surgical, structure-preserving sentence replacements for any UI label/terminology mismatch
+ * (without altering headings, figure image URLs, or introducing crawler-meta language).
+ */
+async function autoPolishGuidebookProseWithAi(
+  markdown: string,
+  executedSteps: ExecutedStep[],
+): Promise<string> {
+  if (
+    !markdown ||
+    process.env.ENABLE_TEXT_AI === "0" ||
+    process.env.NODE_ENV === "test" ||
+    !detectLlmConfig()?.apiKey
+  ) {
+    return markdown;
+  }
+
+  try {
+    const stepSummary = executedSteps
+      .filter((s) => s.screenshotUrl || s.fullPageScreenshotUrl)
+      .map((s) => ({
+        id: s.step.id,
+        title: s.step.title,
+        labels: s.step.labels,
+        instruction: s.step.instruction,
+      }));
+
+    const response = await callLlm(
+      [
+        {
+          role: "system",
+          content:
+            "You are a precision technical editor for client WordPress handbooks. Find any prose sentences that contradict the captured UI controls, reference non-existent chapter numbers, or leave internal placeholder artifacts, and return exact substring replacements. Never touch Markdown headings (#), image tags (![...](...)), or URLs. Never mention 'crawler', 'scan', 'tour', or 'this figure'. Return JSON only.",
+        },
+        {
+          role: "user",
+          content: `Captured UI steps:\n${JSON.stringify(stepSummary.slice(0, 35))}\n\nHandbook Markdown:\n${markdown.slice(0, 28_000)}\n\nReturn JSON:\n{"replacements": [{"find": "exact sentence in markdown", "replace": "clean corrected sentence"}]} (empty array if already 100% clean).`,
+        },
+      ],
+      { jsonMode: true, temperature: 0, maxTokens: 900 },
+    );
+
+    const parsed = extractJson<{ replacements?: Array<{ find?: string; replace?: string }> }>(response);
+    if (!parsed?.replacements || !Array.isArray(parsed.replacements) || parsed.replacements.length === 0) {
+      return markdown;
+    }
+
+    let updated = markdown;
+    for (const item of parsed.replacements.slice(0, 12)) {
+      const findStr = (item.find || "").trim();
+      const repStr = (item.replace || "").trim();
+      if (!findStr || !repStr || findStr.length < 12) continue;
+      // Never allow AI replacements to alter headings or image embeds
+      if (/^#{1,4}\s|!\[/.test(findStr) || /^#{1,4}\s|!\[/.test(repStr)) continue;
+      if (!updated.includes(findStr)) continue;
+      const candidate = cleanDisplayGuidebookMarkdown(updated.replace(findStr, repStr));
+      if (findCrawlerMetaLanguage(candidate).length === 0) {
+        updated = candidate;
+      }
+    }
+    return updated;
+  } catch {
+    return markdown;
+  }
 }
 
 async function synthesizeWithLlm(
@@ -497,8 +594,9 @@ export function sanitizeGuidebookMarkdown(rawMarkdown: string): string {
     processedLines.push(line);
   }
 
-  // Deduplicate excessive blank lines (more than 2 consecutive)
+  // Deduplicate excessive blank lines (more than 2 consecutive) and strip internal [Bracket Tokens] + dangling Chapter N refs
   let cleanMd = processedLines.join("\n");
+  cleanMd = cleanDisplayGuidebookMarkdown(cleanMd);
   cleanMd = cleanMd.replace(/\n{4,}/g, "\n\n\n");
 
   return cleanMd;
@@ -617,10 +715,24 @@ function synthesizeBeginnerGuidebook(
     return out;
   };
 
-  // The plan carries the capabilities detected during the scan, so a
-  // regenerated book keeps exactly the optional chapters the scan had.
-  const sections = guideSections(context, plan.capabilities);
+  // The plan carries the capabilities and preset selected during the scan, so
+  // a regenerated book keeps the exact chapters the scan was configured for.
+  const guideSelection = plan.guideProfile
+    ? { profile: plan.guideProfile, addons: plan.guideAddons }
+    : undefined;
+  const sections = guideSections(context, plan.capabilities, guideSelection);
   const { taken, find } = claimGuideSteps(guideSteps, sections);
+
+  // Build active 1-based chapter map so cross-references adapt automatically to enabled chapters
+  const chapterByKey: Record<string, number> = {};
+  sections.forEach((sec, idx) => {
+    const chNum = sec.chapterNumber ?? idx + 1;
+    chapterByKey[sec.id] = chNum;
+    if (sec.id.includes("elementor-8")) chapterByKey.publish = chNum;
+    if (sec.id.includes("elementor-9")) chapterByKey.history = chNum;
+    if (sec.id.includes("user")) chapterByKey.users = chNum;
+    if (sec.id.includes("setting")) chapterByKey.settings = chNum;
+  });
 
   const renderCtx = {
     domain,
@@ -632,7 +744,19 @@ function synthesizeBeginnerGuidebook(
     detectedComponents: context.detectedComponents,
     adminMenus: context.adminMenus,
     chapterNumber: undefined as number | undefined,
+    chapterByKey,
   };
+
+  function renumberChapterMarkdown(body: string, nextNum: number): string {
+    const headingMatch = body.match(/^##\s+(\d+)\.\s+/m);
+    if (!headingMatch) return body;
+    const oldNum = Number(headingMatch[1]);
+    if (!Number.isFinite(oldNum) || oldNum === nextNum) return body;
+    return body
+      .replace(new RegExp(`^(##\\s+)${oldNum}(\\.\\s+)`, "m"), `$1${nextNum}$2`)
+      .replace(new RegExp(`^(###\\s+)${oldNum}(\\.\\d+\\b)`, "gm"), `$1${nextNum}$2`)
+      .replace(new RegExp(`(\\bFigure\\s+)${oldNum}(\\.\\d+\\b)`, "g"), `$1${nextNum}$2`);
+  }
 
   // Render every chapter first: an optional chapter with nothing captured
   // returns no text and is then left out of both the contents list and the
@@ -647,15 +771,23 @@ function synthesizeBeginnerGuidebook(
       );
       return { entry, body };
     })
-    .filter((rendered) => rendered.body.trim().length > 0);
+    .filter((rendered) => rendered.body.trim().length > 0)
+    .map((rendered, index) => {
+      const seqNum = index + 1;
+      const body = guideSelection ? renumberChapterMarkdown(rendered.body, seqNum) : rendered.body;
+      return { ...rendered, seqNum, body };
+    });
 
-  const beginnerSections = renderedChaptersList.map(({ entry }) => {
+  const beginnerSections = renderedChaptersList.map(({ entry, seqNum }) => {
+    const title = guideSelection
+      ? `${seqNum}. ${(entry.chapterTitle ?? entry.title).replace(/^\d+\.\s+/, "")}`
+      : entry.guideTitle ?? entry.title;
     if (entry.fixedStepsCount !== undefined) {
-      return { title: entry.guideTitle ?? entry.title, stepsCount: entry.fixedStepsCount };
+      return { title, stepsCount: entry.fixedStepsCount };
     }
     const steps = Object.values(taken[entry.id] ?? {}).flat();
     return {
-      title: entry.guideTitle ?? entry.title,
+      title,
       stepsCount: steps.filter((s) => s.screenshotUrl || s.fullPageScreenshotUrl).length,
     };
   });
@@ -694,7 +826,7 @@ function synthesizeBeginnerGuidebook(
     summary,
     markdown,
     stepsCount: guideSteps.length,
-    readTimeMinutes: Math.max(15, Math.ceil(md.split(/\s+/).length / 200)),
+    readTimeMinutes: Math.max(4, Math.ceil(md.split(/\s+/).length / 200)),
     archetype: blueprint.archetype,
     sections: beginnerSections,
     omittedModules,

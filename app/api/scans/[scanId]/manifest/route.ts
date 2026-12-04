@@ -1,17 +1,22 @@
 import { NextResponse } from "next/server";
-import { assertScanAccess, getFullScanManifest } from "@/lib/scans/db";
+import { getFullScanManifest } from "@/lib/scans/db";
+import { hasCapability } from "@/lib/scans/rbac";
+import { getRequestUser, ownsScan } from "@/lib/scans/session";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request, { params }: { params: Promise<{ scanId: string }> }) {
   const { scanId } = await params;
-  const authorization = request.headers.get("authorization") || "";
-  const token = authorization.startsWith("Bearer ") ? authorization.slice(7) : "";
-  try {
-    await assertScanAccess(scanId, token);
-  } catch {
+  const actor = await getRequestUser(request);
+  if (!actor) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  if (!hasCapability(actor, "scan.diagnostics.read")) {
+    return NextResponse.json({ error: "Developer access required for raw scan manifests" }, { status: 403 });
+  }
+  if (!(await ownsScan(request, scanId))) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
   try {
     const manifest = await getFullScanManifest(scanId);

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { generateDeterministicPlan } from "../ai/planner";
 import { synthesizeGuidebook } from "../ai/synthesizer";
 import { detectCapabilities } from "./capabilities";
-import { guideSections, planGuideSteps } from "./guide";
+import { FULL_GUIDE_SECTIONS, guideSections, planGuideSteps } from "./guide";
 
 const SHOP_CTX = {
   siteUrl: "https://shop.test/wp-admin",
@@ -27,9 +27,11 @@ function withEnv<T>(fn: () => T): T {
   const prevFull = process.env.GUIDEBOOK_FULL_GUIDE;
   const prevExtra = process.env.ELEMENTOR_TASKS_EXTRA;
   const prevScope = process.env.GUIDEBOOK_SECTION_SCOPE;
+  const prevOpt = process.env.GUIDEBOOK_ENABLE_OPTIONAL;
   process.env.GUIDEBOOK_FULL_GUIDE = "1";
   process.env.ELEMENTOR_TASKS_EXTRA = "1";
   process.env.GUIDEBOOK_SECTION_SCOPE = "guide";
+  process.env.GUIDEBOOK_ENABLE_OPTIONAL = "1";
   try {
     return fn();
   } finally {
@@ -39,6 +41,8 @@ function withEnv<T>(fn: () => T): T {
     else process.env.ELEMENTOR_TASKS_EXTRA = prevExtra;
     if (prevScope === undefined) delete process.env.GUIDEBOOK_SECTION_SCOPE;
     else process.env.GUIDEBOOK_SECTION_SCOPE = prevScope;
+    if (prevOpt === undefined) delete process.env.GUIDEBOOK_ENABLE_OPTIONAL;
+    else process.env.GUIDEBOOK_ENABLE_OPTIONAL = prevOpt;
   }
 }
 
@@ -53,35 +57,42 @@ describe("capability-gated optional modules", () => {
 
   it("appends only the modules the site actually has", () => {
     withEnv(() => {
+      const coreCount = FULL_GUIDE_SECTIONS.length;
       const shop = guideSections(SHOP_CTX);
-      expect(shop).toHaveLength(21);
-      expect(shop[19].guideTitle).toBe("20. Products & Orders");
-      expect(shop[20].guideTitle).toBe("21. Site Tools & Services");
-      expect(shop[19].tocLine).toContain("#20-products-orders");
+      expect(shop).toHaveLength(coreCount + 2);
+      expect(shop[coreCount].guideTitle).toBe(`${coreCount + 1}. Products & Orders`);
+      expect(shop[coreCount + 1].guideTitle).toBe(`${coreCount + 2}. Site Tools & Services`);
+      expect(shop[coreCount].tocLine).toContain(`#${coreCount + 1}-products-orders`);
 
       const plain = guideSections(PLAIN_CTX);
-      expect(plain).toHaveLength(19);
+      expect(plain).toHaveLength(coreCount);
       expect(plain.some((s) => s.optional)).toBe(false);
     });
   });
 
   it("plans optional steps after the core chapters and marks them optional", () => {
     withEnv(() => {
+      const coreSteps = planGuideSteps(PLAIN_CTX, () => undefined);
       const steps = planGuideSteps(SHOP_CTX, () => undefined);
       const optional = steps.filter((s) => s.optionalModule);
       expect(optional.map((s) => s.id)).toEqual([
         "opt-ecom-products",
+        "opt-ecom-add-product",
+        "opt-ecom-product-price",
+        "opt-ecom-product-image",
         "opt-ecom-categories",
         "opt-ecom-orders",
+        "opt-ecom-coupons",
         "opt-tool-cache",
       ]);
       // Optional figures continue the core numbering instead of restarting.
-      expect(optional[0].stepNumber).toBe(83);
-      expect(steps).toHaveLength(86);
+      expect(optional[0].stepNumber).toBe(coreSteps.length + 1);
+      expect(steps).toHaveLength(coreSteps.length + 8);
     });
   });
 
   it("renders an optional chapter and reports it in the contents", async () => {
+    const coreCount = FULL_GUIDE_SECTIONS.length;
     const book = await withEnv(async () => {
       const plan = generateDeterministicPlan("test", SHOP_CTX);
       const steps = plan.sections.flatMap((s) => s.steps);
@@ -95,14 +106,16 @@ describe("capability-gated optional modules", () => {
       }));
       return synthesizeGuidebook(plan, executed, SHOP_CTX);
     });
-    expect(book.markdown).toContain("## 20. Products & Orders");
-    expect(book.markdown).toContain("Figure 20.1 — Products List");
-    expect(book.markdown).toContain("## 21. Site Tools & Services");
-    expect(book.markdown).toContain("Figure 21.1 — LiteSpeed Cache");
+    expect(book.markdown).toContain(`## ${coreCount + 1}. Products & Orders`);
+    expect(book.markdown).toContain(`Figure ${coreCount + 1}.1 — All Products & Add New Product`);
+    expect(book.markdown).toContain(`Figure ${coreCount + 1}.3 — Set Price & Stock (Product Data)`);
+    expect(book.markdown).toContain(`## ${coreCount + 2}. Site Tools & Services`);
+    expect(book.markdown).toContain(`Figure ${coreCount + 2}.1 — LiteSpeed Cache`);
     expect(book.omittedModules).toEqual([]);
   });
 
   it("drops an optional chapter that could not be captured instead of failing", async () => {
+    const coreCount = FULL_GUIDE_SECTIONS.length;
     const book = await withEnv(async () => {
       const plan = generateDeterministicPlan("test", SHOP_CTX);
       const steps = plan.sections.flatMap((s) => s.steps);
@@ -119,11 +132,45 @@ describe("capability-gated optional modules", () => {
       return synthesizeGuidebook(plan, executed, SHOP_CTX);
     });
     // The chapter is gone, not shown as a gap.
-    expect(book.markdown).not.toContain("## 20. Products & Orders");
-    expect(book.markdown).toContain("## 21. Site Tools & Services");
+    expect(book.markdown).not.toContain(`## ${coreCount + 1}. Products & Orders`);
+    expect(book.markdown).toContain(`## ${coreCount + 2}. Site Tools & Services`);
     // ...and the operator is told exactly what was lost.
     expect(book.omittedModules).toHaveLength(1);
     expect(book.omittedModules?.[0].id).toBe("optional-ecommerce");
-    expect(book.omittedModules?.[0].missing).toHaveLength(3);
+    expect(book.omittedModules?.[0].missing).toHaveLength(7);
+  });
+
+  it("detects Elementor Form Submissions and MetForm Entries for Form Enquiries", () => {
+    const FORMS_CTX = {
+      siteUrl: "https://biz.test/wp-admin",
+      adminUrl: "https://biz.test/wp-admin/",
+      adminMenus: [
+        {
+          title: "Elementor",
+          url: "admin.php?page=elementor",
+          subItems: [{ title: "Submissions", url: "admin.php?page=e-form-submissions" }],
+        },
+        {
+          title: "MetForm",
+          url: "edit.php?post_type=metform-form",
+          subItems: [{ title: "Entries", url: "edit.php?post_type=metform-entry" }],
+        },
+      ],
+      detectedComponents: ["elementor"],
+      postTypes: ["post", "page", "metform-entry"],
+    };
+
+    expect(detectCapabilities(FORMS_CTX)).toContain("forms");
+    withEnv(() => {
+      const sections = guideSections(FORMS_CTX, undefined, { profile: "informative" });
+      expect(sections.map((s) => s.id)).toContain("optional-forms");
+      const steps = planGuideSteps(FORMS_CTX, () => undefined, sections);
+      const formSteps = steps.filter((s) => s.id.startsWith("opt-form-"));
+      expect(formSteps.map((s) => s.id)).toEqual([
+        "opt-form-elementor-submissions",
+        "opt-form-metform-entries",
+      ]);
+      expect(formSteps[0].preferPlanHighlights).toBe(true);
+    });
   });
 });

@@ -2,7 +2,7 @@ import { Worker } from "bullmq";
 import { redisConnection, SCAN_QUEUE_NAME, workerConcurrency } from "../lib/scans/config";
 import { runScan } from "../lib/scans/run-scan";
 import { runRecaptureStep } from "../lib/scans/recapture";
-import { deleteExpiredScan, expiredScanArtifacts, updateScan } from "../lib/scans/db";
+import { deleteExpiredScan, expiredScanArtifacts, isCancellationRequested, updateScan } from "../lib/scans/db";
 import { deleteArtifact } from "../lib/scans/object-store";
 
 const worker = new Worker(
@@ -37,6 +37,10 @@ worker.on("failed", async (job, error) => {
   if (job?.name === "recapture") return;
   const scanId = job?.data?.scanId || job?.id;
   if (scanId && typeof scanId === "string") {
+    if (await isCancellationRequested(scanId).catch(() => false)) {
+      await updateScan(scanId, { status: "cancelled", stage: "complete", completed: true }).catch(() => undefined);
+      return;
+    }
     await updateScan(scanId, {
       status: "failed",
       errorCode: "scan_stalled",

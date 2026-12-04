@@ -105,6 +105,8 @@ export interface GuideRenderContext {
   adminMenus?: Array<{ title: string; url: string; subItems?: Array<{ title: string; url: string }> }>;
   /** Chapter number for optional modules, assigned during assembly. */
   chapterNumber?: number;
+  /** Active 1-based chapter numbers keyed by semantic topic or section id (e.g. publish, users, settings). */
+  chapterByKey?: Record<string, number>;
 }
 
 /** One ordered figure take within a section. */

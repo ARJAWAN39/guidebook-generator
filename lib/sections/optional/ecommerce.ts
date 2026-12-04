@@ -1,46 +1,115 @@
 import type { PlanStep, SiteDiscoveryContext } from "../../ai/planner";
 import type { ExecutedStep } from "../../ai/synthesizer";
 import type { GuideRenderContext, SectionModule } from "../types";
-import { buildAdminScreenStep } from "./admin-step";
+import { buildAdminScreenStep, type AdminScreenSpec } from "./admin-step";
 
 /**
- * Optional module: Products & Orders.
+ * Optional module: Products & Orders (WooCommerce E-Commerce).
  *
- * Included only when the site actually runs a shop (capability "ecommerce").
- * When the plugin is absent the whole chapter is omitted — a client never
- * reads about a catalogue the site does not have.
+ * Included only when the site runs a shop (capability "ecommerce").
+ * Covers ONLY the daily client-safe store tasks (Products, Add/Edit Product
+ * Title/Price/Stock/Image, Categories, and Orders) — never WooCommerce
+ * Settings, Payments, Tax, or Shipping.
+ *
+ * Uses Deterministic DOM-first selectors; if WooCommerce updates its editor
+ * markup, optional/owner.ts returns count: 0 so Vision AI (Set-of-Mark)
+ * automatically locates and boxes the control.
  */
 export const ECOMMERCE_CHAPTER_TITLE = "Products & Orders";
 
-const PRODUCT_LIST_SELECTOR = "#the-list, .wp-list-table";
+function hasCouponsEnabled(ctx: SiteDiscoveryContext): boolean {
+  if ((ctx.postTypes || []).some((pt) => /shop_coupon/i.test(pt))) return true;
+  for (const menu of ctx.adminMenus || []) {
+    if (/post_type=shop_coupon|coupons/i.test(`${menu.title || ""} ${menu.url || ""}`)) return true;
+    for (const sub of menu.subItems || []) {
+      if (/post_type=shop_coupon|\bcoupons\b/i.test(`${sub.title || ""} ${sub.url || ""}`)) return true;
+    }
+  }
+  return false;
+}
 
-function specs(): Array<{ id: string; title: string; urlPath: string; label: string; instruction: string }> {
-  return [
+function specs(ctx: SiteDiscoveryContext): AdminScreenSpec[] {
+  const list: AdminScreenSpec[] = [
     {
       id: "opt-ecom-products",
-      title: "Products List",
+      title: "All Products & Add New Product",
       urlPath: "edit.php?post_type=product",
-      label: "Products List",
+      highlightSelector: 'a.page-title-action, a[href*="post-new.php?post_type=product"]',
+      label: "Add New Product",
       instruction:
-        "Open Products in the admin menu to see every item in the catalogue. Each row shows the product name, status, price, and stock. Nothing changes until you open a product and save it.",
+        "1. In the left sidebar, click **Products → All Products** to view your store catalogue (SKU, stock status, price, and category).\n2. Click **Add new product** at the top to create a new listing, or click any product name in the table to edit an existing item.",
+      calloutNote: "Use Add new product for a new item, or click an existing product title to update its price or stock.",
+    },
+    {
+      id: "opt-ecom-add-product",
+      title: "Enter Product Name & Description",
+      urlPath: "post-new.php?post_type=product",
+      action: "click",
+      highlightSelector: '#title, input[name="post_title"], [data-testid="product-name-input"], .woocommerce-product-name-field input',
+      label: "Product Name",
+      instruction:
+        "1. Type the clear customer-facing **Product name** in the top field.\n2. Enter the product description in the main editor below. Nothing appears on the live store until you click **Publish**.",
+      calloutNote: "Keep product names short and searchable — customers see this exact title on the store page.",
+    },
+    {
+      id: "opt-ecom-product-price",
+      title: "Set Price & Stock (Product Data)",
+      urlPath: "post-new.php?post_type=product",
+      action: "click",
+      highlightSelector: '#woocommerce-product-data, #_regular_price, .woocommerce_options_panel, [data-template-block-id="product-pricing-group-field"]',
+      label: "Product Data — Price & Stock",
+      instruction:
+        "1. Scroll down to the **Product data** box and open the **General** tab to enter the **Regular price** (and optional **Sale price**).\n2. Open the **Inventory** tab in the same box to enter the **SKU** and set **Stock status** (*In stock* or *Out of stock*).",
+      calloutNote: "Prices and stock status go live immediately after you click Publish or Update.",
+    },
+    {
+      id: "opt-ecom-product-image",
+      title: "Set Product Image & Publish",
+      urlPath: "post-new.php?post_type=product",
+      action: "click",
+      highlightSelector: '#postimagediv, #set-post-thumbnail, #publishing-action #publish, [data-template-block-id="product-images-section"]',
+      label: "Product Image",
+      instruction:
+        "1. In the right sidebar, tick the appropriate **Product categories** and click **Set product image** to upload the main photo (use **Product gallery** below it for extra angles).\n2. Click **Save Draft** to preview safely, or click **Publish** (or **Update**) in the top-right box to make the product live.",
+      calloutNote: "Always check the product photo, price, and stock before clicking Publish.",
     },
     {
       id: "opt-ecom-categories",
-      title: "Product Categories",
-      urlPath: "edit-tags.php?taxonomy=product_cat",
-      label: "Product Categories",
+      title: "Manage Product Categories",
+      urlPath: "edit-tags.php?taxonomy=product_cat&post_type=product",
+      highlightSelector: '#addtag, form#addtag, .form-wrap',
+      label: "Add New Category",
       instruction:
-        "Product categories group the catalogue the way the website shows it. Renaming a category changes the pages visitors see, so agree the new name before you edit it.",
+        "1. Open **Products → Categories** from the left menu.\n2. Enter a **Name**, choose a **Parent category** if needed, upload a **Thumbnail**, and click **Add new category** — or click an existing category on the right to edit it.",
+      calloutNote: "Categories control how products are grouped on your storefront menus and filters.",
     },
     {
       id: "opt-ecom-orders",
-      title: "Orders List",
+      title: "View & Manage Customer Orders",
       urlPath: "edit.php?post_type=shop_order",
-      label: "Orders List",
+      highlightSelector: '#wc-orders-filter table.wp-list-table, #posts-filter table.wp-list-table, .wc-orders-list-table, .woocommerce-BlankState, .wrap .wp-list-table',
+      label: "Customer Orders",
       instruction:
-        "Orders lists what customers have bought: who ordered, what, how much, and whether the order is paid, shipped, or still open. Treat this screen as a record to read, not a place to change prices.",
+        "1. Open **WooCommerce → Orders** in the left sidebar to see incoming customer purchases, payment status, and order totals.\n2. Click an order number to review shipping details and update its status (for example, from **Processing** to **Completed** once dispatched).",
+      calloutNote: "Treat Orders as a fulfilment record — never edit product catalogue prices from an order screen.",
     },
   ];
+
+  if (hasCouponsEnabled(ctx)) {
+    list.push({
+      id: "opt-ecom-coupons",
+      title: "Create & Manage Discount Coupons",
+      urlPath: "post-new.php?post_type=shop_coupon",
+      action: "click",
+      highlightSelector: '#woocommerce-coupon-data, #coupon_options, #title, input[name="post_title"]',
+      label: "Coupon Data & Discount",
+      instruction:
+        "1. In the left sidebar, go to **Marketing → Coupons** and click **Add new coupon**.\n2. Enter the **Coupon code** at the top, choose the **Discount type** (percentage or fixed amount), **Coupon amount**, and optional expiry date inside **Coupon data**, then click **Publish**.",
+      calloutNote: "Always set an expiry date or usage limit before sharing a promo code publicly.",
+    });
+  }
+
+  return list;
 }
 
 export function isEcommerceStep(step: PlanStep): boolean {
@@ -52,7 +121,7 @@ function renderEcommerceChapter(ctx: GuideRenderContext, steps: ExecutedStep[]):
   if (captured.length === 0) return "";
   const chapter = ctx.chapterNumber ?? 20;
   let md = `## ${chapter}. ${ECOMMERCE_CHAPTER_TITLE}\n\n`;
-  md += `Products and orders are the commercial side of the site. The catalogue lists what you sell; orders list what customers have bought. A change to a product can change its price, its stock, and what a visitor sees on the website the moment you save it, so read a record fully before you edit it.\n\n`;
+  md += `Use this section to add or update store products, organize categories, and track customer orders. Leave **WooCommerce → Settings** (Payments, Shipping, Tax) untouched so checkout and payment gateways stay intact.\n\n`;
 
   let index = 0;
   for (const step of captured) {
@@ -63,15 +132,8 @@ function renderEcommerceChapter(ctx: GuideRenderContext, steps: ExecutedStep[]):
     md += `${ctx.renderScreenshot(step, title, `${chapter}.${index}`)}\n`;
   }
 
-  md += `**Before you change a product.** Write down the current name, price, and stock first. Save one product, then check it on the live site in a private window before you move to the next one.\n\n`;
-  md += `**Do's and don'ts.**\n\n`;
-  md += `- Do check the stock count before you promise an item is available.\n`;
-  md += `- Do use product categories to match the groups the website already shows.\n`;
-  md += `- Do read an order for the details you need, then close the screen without changing it.\n`;
-  md += `- Don't change a price from the Orders screen.\n`;
-  md += `- Don't delete a product that has past orders; move it to Draft instead.\n`;
-  md += `- Don't publish a product before its photo, description, and stock are right.\n\n`;
-  md += `**If something looks wrong.** If an order shows the wrong total, do not edit the order to match. Write down the order number, the item, and the amount and send it to Shinjiru Technology support. If a product will not save, copy the message on screen, press Cancel, and report it rather than retrying repeatedly.\n\n`;
+  md += `> Never change WooCommerce **Settings → Payments, Shipping, or Tax** without contacting Shinjiru Support. Do not delete products that have past customer orders — change their status to **Draft** instead.\n\n`;
+  md += `*Tip: After publishing or updating a product price, open the product page in a private/incognito browser window to confirm the price, photo, and stock display properly.*\n\n`;
   return md;
 }
 
@@ -81,20 +143,9 @@ export const ecommerceSection: SectionModule = {
   capability: "ecommerce",
   optional: true,
   chapterTitle: ECOMMERCE_CHAPTER_TITLE,
-  buildSteps(_ctx: SiteDiscoveryContext, startIndex: number): { steps: PlanStep[]; nextIndex: number } {
+  buildSteps(ctx: SiteDiscoveryContext, startIndex: number): { steps: PlanStep[]; nextIndex: number } {
     let i = startIndex;
-    const steps = specs().map((spec) =>
-      buildAdminScreenStep(
-        {
-          ...spec,
-          highlightSelector: PRODUCT_LIST_SELECTOR,
-          calloutNote: "Read before you change: prices and stock go live as soon as you save.",
-        },
-        ECOMMERCE_CHAPTER_TITLE,
-        i++,
-        "optional-ecommerce",
-      ),
-    );
+    const steps = specs(ctx).map((spec) => buildAdminScreenStep(spec, ECOMMERCE_CHAPTER_TITLE, i++, "optional-ecommerce"));
     return { steps, nextIndex: i };
   },
   ownsPlanStep(step: PlanStep): boolean {

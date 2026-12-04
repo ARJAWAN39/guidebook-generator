@@ -57,7 +57,7 @@ const SIMPLE_RULES: Array<{ id: CapabilityId; pattern: RegExp }> = [
   {
     id: "forms",
     pattern:
-      /metform|wpforms|contact-form-7|flamingo|fluentform|gravityforms|ninja-forms|forminator|formidable/i,
+      /e-form-submissions|metform|wpforms|contact-form-7|flamingo|fluentform|gravityforms|ninja-forms|forminator|formidable/i,
   },
   { id: "seo", pattern: /yoast|wpseo|rank-math|aioseo|seopress|all-in-one-seo|the-seo-framework/i },
   { id: "multilingual", pattern: /wpml|polylang|weglot|qtranslate|translatepress/i },

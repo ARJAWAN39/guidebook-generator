@@ -94,7 +94,9 @@ function killTunnels() {
   try { tunnelProc?.kill("SIGKILL"); } catch { /* ignore */ }
   tunnelProc = null;
   // Backup: catch orphans from killed runs (same ports, same target).
-  sh("pkill", ["-f", `ssh.*-L 54321:localhost:55432.*${SSH_HOST}`]);
+  if (process.platform !== "win32") {
+    sh("pkill", ["-f", `ssh.*-L 54321:localhost:55432.*${SSH_HOST}`]);
+  }
 }
 
 async function waitStagingListening() {
@@ -129,13 +131,22 @@ async function main() {
       process.exitCode = 1;
       return;
     }
-    if (!process.env.DISPLAY) {
+    if (process.platform !== "win32" && !process.env.DISPLAY) {
       console.error("[watch] No DISPLAY — run this on your desktop machine, not over plain ssh.");
       process.exitCode = 1;
       return;
     }
-    const chromium = sh("bash", ["-c", "ls -d ~/.cache/ms-playwright/chromium-* 2>/dev/null | head -n 1"]);
-    if (!chromium.out) {
+    const isWindows = process.platform === "win32";
+    let chromiumFound = false;
+    if (isWindows) {
+      const localAppData = process.env.LOCALAPPDATA || "";
+      const pwDir = path.join(localAppData, "ms-playwright");
+      chromiumFound = existsSync(pwDir);
+    } else {
+      const chromium = sh("bash", ["-c", "ls -d ~/.cache/ms-playwright/chromium-* 2>/dev/null | head -n 1"]);
+      chromiumFound = Boolean(chromium.out);
+    }
+    if (!chromiumFound) {
       console.error("[watch] No local Chromium. Run: npx playwright install chromium");
       process.exitCode = 1;
       return;
@@ -156,7 +167,10 @@ async function main() {
       return;
     }
 
-    const env = { ...process.env, ...parseEnvFile(ENV_FILE), HEADED: "1" };
+        if (isWindows) {
+      spawnSync("powershell", ["-Command", 'Get-Process -Name "chrome" -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "*ms-playwright*" } | Stop-Process -Force']);
+    }
+    const env = { ...process.env, ...parseEnvFile(ENV_FILE), HEADED: "1", ELEMENTOR_TASKS_EXTRA: "1" };
     const required = ["DATABASE_URL", "REDIS_URL", "S3_BUCKET", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY", "SCAN_ENCRYPTION_KEY"];
     const missing = required.filter((k) => !env[k] || /FILL_ME/.test(env[k]));
     if (missing.length > 0) {
@@ -196,7 +210,8 @@ async function main() {
     console.log("[watch] Tunnels verified (Redis PONG, soaked).");
 
     console.log("[watch] Starting local headed worker. Trigger the scan from the dashboard, then hands off.");
-    const child = spawn("npm", ["run", "worker", "--silent"], { cwd: ROOT, env, stdio: "inherit" });
+    const npmCmd = process.platform === "win32" ? "npm.cmd" : "npm";
+    const child = spawn(npmCmd, ["run", "worker", "--silent"], { cwd: ROOT, env, stdio: "inherit", shell: process.platform === "win32" });
     let workerCode = null;
     child.on("exit", (c) => { workerCode = c ?? 0; });
     process.on("SIGINT", () => { child.kill("SIGINT"); });

@@ -1,6 +1,8 @@
+import { browserHeadless } from "../scans/config";
 import type { Locator, Page } from "playwright";
 import { waitForIconFonts } from "../scans/browser-guards";
 import { allowHeroVideo } from "./section-3-entry";
+import { closeFloatingStructurePanel, dismissBlockingModals, ensureEditorBootedFast, resetEditorWorkspace } from "./editor-recovery";
 import type { PlanStep, SiteDiscoveryContext } from "../ai/planner";
 import type { ExecutedStep } from "../ai/synthesizer";
 import type { SectionModule } from "./types";
@@ -105,54 +107,17 @@ export const buildEl1Steps = (startIndex: number): { steps: PlanStep[]; nextInde
 
 export async function waitForEl1Stable(page: Page): Promise<boolean> {
   const tag = "section-3-elementor-1:stability";
-  // Cold editor loads are heavy: wait for full load, then content, then
-  // preview-iframe content. Each wait logs on timeout (never silent) but
-  // never throws here — the boolean verdict lets callers fail closed
-  // (reload once, then exclude) instead of capturing a loading spinner.
-  await page.waitForLoadState("load", { timeout: 25000 }).catch(() => {
-    process.stdout.write(`[${tag}] page load state timed out, proceeding\n`);
-  });
-  let tilesOK = false;
-  await page.waitForFunction(
-    () => {
-      const tiles = document.querySelectorAll(".elementor-element-wrapper");
-      let visible = 0;
-      for (let i = 0; i < tiles.length; i++) {
-        const r = (tiles[i] as HTMLElement).getBoundingClientRect();
-        if (r.width > 0 && r.height > 0) visible++;
-      }
-      return visible > 5;
-    },
-    { timeout: 25000 },
-  ).then(() => {
-    tilesOK = true;
-  }).catch(() => {
-    process.stdout.write(`[${tag}] widget tiles not hydrated in 25s, proceeding\n`);
-  });
-  await waitForIconFonts(page);
-  let iframeOK = true;
-  const frameEl = await page.$("#elementor-preview-iframe");
-  if (frameEl) {
-    const frame = await frameEl.contentFrame().catch(() => null);
-    if (frame) {
-      await frame.waitForLoadState("domcontentloaded", { timeout: 10000 }).catch(() => {
-        process.stdout.write(`[${tag}] preview iframe not ready in 10s, proceeding\n`);
-      });
-      iframeOK = await frame.evaluate(() => {
-        const els = document.querySelectorAll(".elementor-element, .elementor-section, [data-element_type]");
-        for (let i = 0; i < els.length; i++) {
-          const r = (els[i] as HTMLElement).getBoundingClientRect();
-          if (r.width > 0 && r.height > 0) return true;
-        }
-        return (document.body?.innerText || "").replace(/\s+/g, " ").length > 200;
-      }).catch(() => true);
-      if (!iframeOK) {
-        process.stdout.write(`[${tag}] preview iframe has no elementor content in 12s, proceeding\n`);
-      }
-    }
+  // Fast warm-session path: once Elementor is booted, verify chrome + iframe in <100ms
+  // without blocking 25s on `.elementor-element-wrapper` (which is 0 on Atomic Elements
+  // or whenever the left panel shows widget settings instead of Elements).
+  const booted = await ensureEditorBootedFast(page, 25000);
+  if (!booted) {
+    process.stdout.write(`[${tag}] editor failed fast boot check in 25s\n`);
+    return false;
   }
-  await page.waitForTimeout(1500);
-  return tilesOK && iframeOK;
+  await waitForIconFonts(page);
+  await page.waitForTimeout(300);
+  return true;
 }
 
 /**
@@ -231,9 +196,12 @@ export async function prepareEl1Step(page: Page, stepKey: string): Promise<void>
       throw new Error(`section-3-elementor-1:prepare:${stepKey}: editor failed to load (trend ${prog.trend})`);
     }
   }
-  // Every editor figure shows the preview canvas behind panels: opt the
-  // hero video back in (scan guards block media) so it paints instead of
-  // staying grey. Cheap after the first step (stream continues on page).
+  // Ensure clean workspace: close any auto-opened floating Structure window, return panel to Elements,
+  // and click/dismiss any Atomic Elements panel promo or bottom snackbar toast.
+  await closeFloatingStructurePanel(page, `el1:${stepKey}`);
+  await resetEditorWorkspace(page, { tag: `el1:${stepKey}` });
+  await page.waitForTimeout(300).catch(() => undefined);
+  await dismissBlockingModals(page, `el1:${stepKey}`);
   await allowHeroVideo(page);
   if (stepKey === "canvas") {
     // Canvas figure needs the painted preview frozen: wait for first frames,
@@ -276,8 +244,35 @@ export interface El1AnnotationResult {
 /** Per-step target definitions: CSS-only selectors (querySelectorAll cannot
  * use Playwright :has-text) plus optional visible-text match per selector. */
 const EL1_TARGETS: Record<string, { selectors: string[]; texts: Array<string | null>; labels: string[]; nonEmptyText?: boolean }> = {
-  add: { selectors: ["header button[aria-label='Add Element']"], texts: [null], labels: ["Add Element"] },
-  preview: { selectors: ["header button[aria-label='Preview Changes']"], texts: [null], labels: ["Preview Changes"] },
+  add: {
+    selectors: [
+      "header button[aria-label='Add Element']",
+      "#elementor-panel-header-add-button",
+      ".elementor-tab-control-elements",
+      "[data-tab='elements']",
+      "#elementor-panel-elements-navigation .elementor-panel-navigation-tab",
+      "button[aria-label*='Add Element' i]",
+      ".elementor-header-button#elementor-panel-header-add-button",
+      ".elementor-panel-navigation-add",
+      ".eicon-plus",
+    ],
+    texts: [null, null, null, null, null, null, null, null, null],
+    labels: ["Add Element"],
+  },
+  preview: {
+    selectors: [
+      "header button[aria-label='Preview Changes']",
+      "#elementor-panel-footer-sub-menu-item-preview",
+      ".elementor-panel-footer-tool#elementor-panel-footer-sub-menu-item-preview",
+      "#elementor-panel-footer-preview",
+      "[id*='preview']",
+      "button[aria-label*='Preview Changes' i]",
+      "button[aria-label*='Preview' i]",
+      ".eicon-preview-medium",
+    ],
+    texts: [null, null, null, null, null, null, null, null],
+    labels: ["Preview Changes"],
+  },
   canvas: { selectors: ["#elementor-preview-iframe"], texts: [null], labels: ["Visual Canvas"] },
 };
 
@@ -334,55 +329,66 @@ async function annotateEl1Canvas(page: Page): Promise<El1AnnotationResult> {
   if (!box) {
     throw new Error(`${tag}: no canvas target resolved (Visual Canvas)`);
   }
-  const full = { left: box.left, top: box.top, width: box.width, height: box.height, right: box.left + box.width, bottom: box.top + box.height };
+  // Clamp Visual Canvas box inside the visible preview iframe with a clean top margin (fr.top + 74px)
+  // so a crisp exterior downward pointer arrow sits OUTSIDE above the top border (never inside the box or over site logos!).
+  const clamped = await page.evaluate((raw) => {
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const f = document.querySelector("#elementor-preview-iframe") as HTMLElement | null;
+    const fr = f ? f.getBoundingClientRect() : { left: 300, top: 48, right: vw, bottom: vh };
+    const minLeft = Math.max(12, Math.round(fr.left) + 16);
+    const minTop = Math.max(82, Math.round(fr.top) + 74);
+    const maxRight = Math.min(vw - 16, Math.round(fr.right) - 16);
+    const maxBottom = Math.min(vh - 16, Math.round(fr.bottom) - 16);
+    const left = Math.max(minLeft, Math.round(raw.left));
+    const top = Math.max(minTop, Math.round(raw.top));
+    const right = Math.min(maxRight, Math.round(raw.left + raw.width));
+    const bottom = Math.min(maxBottom, Math.round(raw.top + raw.height));
+    if (right - left < 120 || bottom - top < 100) {
+      return {
+        left: minLeft,
+        top: minTop,
+        width: Math.max(120, maxRight - minLeft),
+        height: Math.max(120, maxBottom - minTop),
+      };
+    }
+    return { left, top, width: right - left, height: bottom - top };
+  }, box);
+  const full = {
+    left: clamped.left,
+    top: clamped.top,
+    width: clamped.width,
+    height: clamped.height,
+    right: clamped.left + clamped.width,
+    bottom: clamped.top + clamped.height,
+  };
   await page.evaluate(({ b }) => {
     const existing = document.querySelectorAll(".guidebook-annotation-box, .guidebook-annotation-badge");
     for (let i = 0; i < existing.length; i++) existing[i].remove();
     const vw = window.innerWidth;
-    const vh = window.innerHeight;
     const boxEl = document.createElement("div");
     boxEl.className = "guidebook-annotation-box";
-    boxEl.setAttribute("style", "position:fixed;top:" + Math.round(b.top - 2) + "px;left:" + Math.round(b.left - 2) + "px;width:" + Math.round(b.width + 4) + "px;height:" + Math.round(b.height + 4) + "px;border:2.5px solid #e11d48;border-radius:6px;background-color:rgba(225, 29, 72, 0.08);box-shadow:0 0 0 1px #ffffff, 0 4px 14px rgba(0, 0, 0, 0.25);pointer-events:none;z-index:999999;");
+    boxEl.setAttribute("style", "position:fixed;top:" + Math.round(b.top - 2) + "px;left:" + Math.round(b.left - 2) + "px;width:" + Math.round(b.width + 4) + "px;height:" + Math.round(b.height + 4) + "px;border:2.5px solid #e11d48;border-radius:6px;background-color:rgba(225, 29, 72, 0.05);box-shadow:0 0 0 1px #ffffff, 0 4px 14px rgba(0, 0, 0, 0.25);pointer-events:none;z-index:999999;");
     document.body.appendChild(boxEl);
-    // Straight pointer arrow, no numbered badge (see section-3-entry.ts).
-    {
-      const ac = "#e11d48";
-      const cy = Math.round((b.top + b.bottom) / 2);
-      const cx = Math.round((b.left + b.right) / 2);
-      const open = '<svg xmlns="http://www.w3.org/2000/svg" class="guidebook-annotation-badge" style="position:fixed;overflow:visible;pointer-events:none;z-index:1000000;';
-      const close = "</svg>";
-      let arrow = "";
-      if (b.right + 104 <= vw - 4) {
-        const ax = Math.round(b.right - 2);
-        const ay = Math.max(4, Math.min(cy - 14, vh - 32));
-        arrow = open + "left:" + ax + "px;top:" + ay + 'px;width:100px;height:28px;">'
-          + '<line x1="98" y1="14" x2="22" y2="14" stroke="#ffffff" stroke-width="8" stroke-linecap="round"/>'
-          + '<line x1="98" y1="14" x2="22" y2="14" stroke="' + ac + '" stroke-width="4" stroke-linecap="round"/>'
-          + '<path d="M4,14 L22,5 L22,23 Z" fill="' + ac + '" stroke="#ffffff" stroke-width="2"/>' + close;
-      } else if (b.left - 104 >= 4) {
-        const ax = Math.round(b.left - 98);
-        const ay = Math.max(4, Math.min(cy - 14, vh - 32));
-        arrow = open + "left:" + ax + "px;top:" + ay + 'px;width:100px;height:28px;">'
-          + '<line x1="2" y1="14" x2="78" y2="14" stroke="#ffffff" stroke-width="8" stroke-linecap="round"/>'
-          + '<line x1="2" y1="14" x2="78" y2="14" stroke="' + ac + '" stroke-width="4" stroke-linecap="round"/>'
-          + '<path d="M96,14 L78,5 L78,23 Z" fill="' + ac + '" stroke="#ffffff" stroke-width="2"/>' + close;
-      } else if (b.bottom + 104 <= vh - 4) {
-        const ax = Math.max(4, Math.min(cx - 14, vw - 32));
-        const ay = Math.round(b.bottom - 2);
-        arrow = open + "left:" + ax + "px;top:" + ay + 'px;width:28px;height:100px;">'
-          + '<line x1="14" y1="98" x2="14" y2="22" stroke="#ffffff" stroke-width="8" stroke-linecap="round"/>'
-          + '<line x1="14" y1="98" x2="14" y2="22" stroke="' + ac + '" stroke-width="4" stroke-linecap="round"/>'
-          + '<path d="M14,4 L5,22 L23,22 Z" fill="' + ac + '" stroke="#ffffff" stroke-width="2"/>' + close;
-      } else if (b.top - 104 >= 4) {
-        const ax = Math.max(4, Math.min(cx - 14, vw - 32));
-        const ay = Math.round(b.top - 98);
-        arrow = open + "left:" + ax + "px;top:" + ay + 'px;width:28px;height:100px;">'
-          + '<line x1="14" y1="2" x2="14" y2="78" stroke="#ffffff" stroke-width="8" stroke-linecap="round"/>'
-          + '<line x1="14" y1="2" x2="14" y2="78" stroke="' + ac + '" stroke-width="4" stroke-linecap="round"/>'
-          + '<path d="M14,96 L5,78 L23,78 Z" fill="' + ac + '" stroke="#ffffff" stroke-width="2"/>' + close;
-      }
-      if (arrow) document.body.insertAdjacentHTML("beforeend", arrow);
-    }
+    // Exterior downward pointer arrow placed strictly ABOVE the top border of Visual Canvas (ERR-001 guard)
+    const ac = "#e11d48";
+    const cx = Math.round((b.left + b.right) / 2);
+    const ax = Math.max(12, Math.min(cx - 14, vw - 40));
+    const ay = Math.max(4, Math.round(b.top - 74));
+    const arrow =
+      '<svg xmlns="http://www.w3.org/2000/svg" class="guidebook-annotation-badge" style="position:fixed;overflow:visible;pointer-events:none;z-index:1000000;left:' +
+      ax +
+      "px;top:" +
+      ay +
+      'px;width:28px;height:72px;">' +
+      '<line x1="14" y1="4" x2="14" y2="54" stroke="#ffffff" stroke-width="8" stroke-linecap="round"/>' +
+      '<line x1="14" y1="4" x2="14" y2="54" stroke="' +
+      ac +
+      '" stroke-width="4" stroke-linecap="round"/>' +
+      '<path d="M14,70 L5,52 L23,52 Z" fill="' +
+      ac +
+      '" stroke="#ffffff" stroke-width="2"/></svg>';
+    document.body.insertAdjacentHTML("beforeend", arrow);
   }, { b: full });
   return { count: 1, labels: ["Visual Canvas"] };
 }
@@ -406,6 +412,7 @@ export async function annotateEl1Step(page: Page, stepKey: string): Promise<El1A
       const drawn: string[] = [];
       const drawnRects: Array<{ left: number; top: number; right: number; bottom: number }> = [];
       for (let s = 0; s < selectors.length; s++) {
+        if (drawn.length >= labels.length) break;
         const els = document.querySelectorAll(selectors[s]);
         let el: HTMLElement | null = null;
         for (let e = 0; e < els.length && !el; e++) {
@@ -537,7 +544,8 @@ export function renderEditorOverview(args: El1RenderArgs): string {
   const keys = ["add", "preview", "canvas"];
   for (let i = 0; i < keys.length; i++) {
     const step = byId.get(`el1-${keys[i]}`);
-    const label = step?.step.labels?.join(" + ") || keys[i];
+    const uniqueLabels = Array.from(new Set(step?.step.labels || []));
+    const label = uniqueLabels.join(" + ") || keys[i];
     md += `### 4.${i + 1} ${label}\n`;
     md += `${step?.step.instruction || ""}\n\n`;
     md += renderScreenshot(step, step?.step.title || label, `4.${i + 1}`) || missingNote;
@@ -596,7 +604,7 @@ async function captureSectionEl1(): Promise<void> {
   fs.mkdirSync(outDir, { recursive: true });
   const tBrowser = Date.now();
   const browser = await chromium.launch({
-    headless: true,
+    headless: browserHeadless(),
     args: ["--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage"],
   });
   const sessionPath =

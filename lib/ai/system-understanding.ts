@@ -441,7 +441,7 @@ export async function generateSystemUnderstanding(
   const heuristic = buildHeuristicSystemUnderstanding(context, executedSteps, evidence);
   const representativeSteps = dedupeExecutedSteps(executedSteps).steps;
 
-  if (!detectLlmConfig()) {
+  if (process.env.ENABLE_TEXT_AI !== "1" || !detectLlmConfig()) {
     return { understanding: heuristic, representativeSteps };
   }
 

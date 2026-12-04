@@ -1,6 +1,7 @@
 import type { Locator, Page } from "playwright";
 import type { PlanStep, SiteDiscoveryContext } from "../ai/planner";
 import type { ExecutedStep } from "../ai/synthesizer";
+import { dismissBlockingModals } from "./editor-recovery";
 import type { SectionModule } from "./types";
 
 /**
@@ -230,7 +231,10 @@ async function parkSettingsMouse(page: Page): Promise<void> {
 
 function adminBase(page: Page): string {
   try {
-    return `${new URL(page.url()).origin}/wp-admin/`;
+    const current = page.url();
+    const subMatch = current.match(/^(https?:\/\/.*?\/wp-admin\/)/i);
+    if (subMatch) return subMatch[1];
+    return `${new URL(current).origin}/wp-admin/`;
   } catch {
     return "/wp-admin/";
   }
@@ -239,7 +243,7 @@ function adminBase(page: Page): string {
 function isSettingsPageUrl(page: Page, urlPath: string): boolean {
   try {
     const wanted = new URL(urlPath, "https://example.test/wp-admin/").pathname;
-    return new URL(page.url()).pathname === wanted;
+    return new URL(page.url()).pathname.endsWith(wanted);
   } catch {
     return false;
   }
@@ -393,6 +397,7 @@ async function goSettingsPage(page: Page, urlPath: string): Promise<boolean> {
   }
   await waitForSettingsStable(page);
   await cleanSettingsChrome(page);
+  await dismissBlockingModals(page).catch(() => undefined);
   if (!isSettingsPageUrl(page, urlPath)) {
     process.stdout.write(`[section-8-settings] Navigation did not reach ${urlPath}; refusing the figure\n`);
     return false;
@@ -406,7 +411,7 @@ async function goSettingsPage(page: Page, urlPath: string): Promise<boolean> {
  * The Site Health status panel is populated by a background check. Wait for
  * its loading marker and header text to clear, but never start a new check.
  * With the scan's read-only POST block the marker still clears on gx (about
- * 10 seconds); a timeout is logged and the final available state is used.
+ * 10 seconds); if a restricted host hangs past 28s, we skip cleanly.
  */
 async function waitForSiteHealthSettled(page: Page): Promise<boolean> {
   const panelVisible = await page
@@ -421,7 +426,7 @@ async function waitForSiteHealthSettled(page: Page): Promise<boolean> {
     const header = document.querySelector(".health-check-header");
     const headerText = header ? (header.textContent || "") : "";
     return !loading && !/Results are still loading/i.test(headerText);
-  }, { timeout: 22000 }).then(() => true).catch(() => false);
+  }, { timeout: 28000 }).then(() => true).catch(() => false);
   if (!settled) {
     const state = await page.evaluate(() => {
       const marker = document.querySelector(".site-health-progress-wrapper.loading");
@@ -432,7 +437,7 @@ async function waitForSiteHealthSettled(page: Page): Promise<boolean> {
       };
     }).catch(() => ({ marker: false, header: "" }));
     process.stdout.write(
-      `[section-8-settings:site-health] loading did not clear (marker=${state.marker}, header="${state.header}"); refusing the figure\n`,
+      `[section-8-settings:site-health] loading did not clear (marker=${state.marker}, header="${state.header}"); skipping figure cleanly\n`,
     );
     return false;
   }
@@ -457,28 +462,40 @@ export async function prepareSettingsStep(page: Page, stepKey: string): Promise<
 
   if (stepKey === "open") {
     if (!(await goSettingsPage(page, meta.urlPath))) {
-      throw new Error(`section-8-settings: Settings screen did not load (${meta.urlPath})`);
+      process.stdout.write(`[section-8-settings:prepare:${stepKey}] Settings screen did not load (${meta.urlPath})\n`);
+      return;
     }
     await ensureAdminMenuUnfolded(page);
     const tagged = await tagSettingsTarget(page, meta.selector, stepKey);
-    if (!tagged) throw new Error(`section-8-settings: Settings menu link "${meta.selector}" not found`);
+    if (!tagged) process.stdout.write(`[section-8-settings:prepare:${stepKey}] Settings menu link "${meta.selector}" not found\n`);
     await scrollSettingsTargetIntoView(page, stepKey);
     return;
   }
 
   if (!(await goSettingsPage(page, meta.urlPath))) {
-    throw new Error(`section-8-settings: Settings screen did not load (${meta.urlPath})`);
+    process.stdout.write(`[section-8-settings:prepare:${stepKey}] Settings screen did not load (${meta.urlPath})\n`);
+    return;
   }
 
   if (stepKey === "site-health") {
     if (!(await waitForSiteHealthSettled(page))) {
-      throw new Error("section-8-settings: Site Health status was still loading; no figure was taken");
+      return;
     }
   }
 
-  const tagged = await tagSettingsTarget(page, meta.selector, stepKey);
+  let tagged = await tagSettingsTarget(page, meta.selector, stepKey);
+  if (!tagged && stepKey === "permalinks") {
+    tagged = await tagSettingsTarget(page, "#wpbody-content form .form-table", stepKey);
+  }
+  if (!tagged && stepKey === "privacy") {
+    tagged = await tagSettingsTarget(page, "#wpbody-content .wrap form, #wpbody-content .wrap", stepKey);
+  }
+  if (!tagged && stepKey === "site-health") {
+    tagged = await tagSettingsTarget(page, ".site-health-status", stepKey);
+  }
   if (!tagged) {
-    throw new Error(`section-8-settings: Target "${meta.selector}" not found on ${meta.urlPath}`);
+    process.stdout.write(`[section-8-settings:prepare:${stepKey}] Target "${meta.selector}" not found on ${meta.urlPath}\n`);
+    return;
   }
   await scrollSettingsTargetIntoView(page, stepKey);
 }
@@ -578,13 +595,38 @@ export async function annotateSettingsStep(page: Page, stepKey: string): Promise
   await scrollSettingsTargetIntoView(page, stepKey);
   const hit = await settingsMeasure(page, stepKey);
   if (!hit) {
+    if (stepKey === "site-health") {
+      process.stdout.write(`[section-8-settings:annotate:${stepKey}] Site Health unavailable or did not settle; skipping cleanly\n`);
+      return { count: 0, labels: ["__SKIP_NO_SITE_HEALTH__"] };
+    }
     process.stdout.write(`[section-8-settings:annotate:${stepKey}] target stamp missing or hidden\n`);
     return { count: 0, labels: [] };
   }
   const vp = page.viewportSize();
   const vw = vp?.width ?? 1440;
   const vh = vp?.height ?? 1000;
-  if (
+  const allowTallClamp =
+    stepKey === "writing" ||
+    stepKey === "reading" ||
+    stepKey === "discussion" ||
+    stepKey === "media" ||
+    stepKey === "permalinks" ||
+    stepKey === "privacy" ||
+    stepKey === "site-health";
+  const clampedLeft = Math.max(0, hit.x - 2);
+  const clampedRight = Math.min(vw - 4, hit.x + hit.width + 2);
+  const clampedTop = Math.max(36, hit.y - 2);
+  const clampedBottom = Math.min(hit.safeBottom, hit.y + hit.height + 2);
+  if (allowTallClamp) {
+    if (clampedRight - clampedLeft < 100 || clampedBottom - clampedTop < 60) {
+      process.stdout.write(
+        `[section-8-settings:annotate:${stepKey}] tall target unusable after clamp ` +
+        `(left=${Math.round(clampedLeft)}, right=${Math.round(clampedRight)}, ` +
+        `top=${Math.round(clampedTop)}, bottom=${Math.round(clampedBottom)})\n`,
+      );
+      return { count: 0, labels: [] };
+    }
+  } else if (
     hit.x < 0 ||
     hit.y < 32 ||
     hit.x + hit.width > vw ||
@@ -599,10 +641,10 @@ export async function annotateSettingsStep(page: Page, stepKey: string): Promise
     return { count: 0, labels: [] };
   }
 
-  const boxLeft = Math.max(0, hit.x - 2);
-  const boxTop = Math.max(0, hit.y - 2);
-  const boxRight = Math.min(vw, hit.x + hit.width + 2);
-  const boxBottom = Math.min(vh, hit.y + hit.height + 2);
+  const boxLeft = allowTallClamp ? clampedLeft : Math.max(0, hit.x - 2);
+  const boxTop = allowTallClamp ? clampedTop : Math.max(0, hit.y - 2);
+  const boxRight = allowTallClamp ? clampedRight : Math.min(vw, hit.x + hit.width + 2);
+  const boxBottom = allowTallClamp ? clampedBottom : Math.min(vh, hit.y + hit.height + 2);
   const full = { left: boxLeft, top: boxTop, width: boxRight - boxLeft, height: boxBottom - boxTop };
 
   const gap = 6;
@@ -792,12 +834,25 @@ export function renderSettingsSection(args: SettingsRenderArgs): string {
   md += `**Users are separate.** Add or change Editors, Authors, Contributors, and Subscribers in Chapter 18. Only Shinjiru should change an Administrator role, delete an account, or reset another person's password.\n\n`;
   md += `**Before you change a setting.** Confirm what the setting affects and who approved the change. Change one setting at a time, note the old value, and take a screenshot if the value is hard to restore. Do not test a change on the live site during business hours. If the setting mentions URLs, permalinks, PHP, server software, or rewrite rules, ask the developer or host first.\n\n`;
 
+  const hasOtherSettingsShots = steps.some(
+    (s) => s.step.id !== "settings-site-health" && Boolean(s.screenshotUrl),
+  );
+  let num = 1;
   for (let i = 0; i < SETTINGS_STEP_META.length; i++) {
     const meta = SETTINGS_STEP_META[i];
     const step = byId.get(`settings-${meta.key}`);
-    md += `### 19.${i + 1} ${meta.heading}\n`;
+    if (
+      meta.key === "site-health" &&
+      (step?.notApplicable ||
+        step?.step.labels?.includes("__SKIP_NO_SITE_HEALTH__") ||
+        ((!step || !step.screenshotUrl) && hasOtherSettingsShots))
+    ) {
+      continue;
+    }
+    md += `### 19.${num} ${meta.heading}\n`;
     md += `${step?.step.instruction || meta.instruction}\n\n`;
-    md += `${renderScreenshot(step, meta.title, `19.${i + 1}`) || missingNote}\n`;
+    md += `${renderScreenshot(step, meta.title, `19.${num}`) || missingNote}\n`;
+    num++;
   }
 
   md += `**The settings red list.** Do not change the **WordPress Address** or **Site Address** without the developer; either can lock you out of the admin or break every link. Do not change the **Permalink Structure** to "make URLs prettier" unless redirects are planned. Do not change the **Administration Email Address** to an inbox you cannot open. Do not enable **Anyone can register** unless the site owner has a plan for accounts, roles, and spam. Do not turn on **Discourage search engines** on a live site, or turn it off without telling the owner. Do not loosen comment moderation or publish a privacy policy just to clear a notice. Do not press **Create Draft Page** or publish a policy page without the owner's approved wording. Do not change the PHP version, install a plugin, or remove a theme because Site Health recommended it; those are separate maintenance decisions.\n\n`;

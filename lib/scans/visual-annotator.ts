@@ -47,6 +47,9 @@ export async function cleanAdminPageForScreenshot(
         .edit-post-welcome-guide,
         .elementor-template-library-template-remote,
         .dialog-widget:not(.elementor-panel):not([class*="navigator"]):not(#elementor-navigator):not(.elementor-navigator):not([aria-label*="Structure" i]):not([aria-label*="Navigator" i]),
+        .dialog-type-lightbox:not(#elementor-navigator):not(.elementor-navigator):not([aria-label*="Structure" i]):not([aria-label*="Navigator" i]),
+        .dialog-widget-mask,
+        .dialog-lightbox-widget-overlay,
         #wp-admin-bar-wp-logo,
         #wp-admin-bar-updates,
         #wp-admin-bar-comments,
@@ -65,6 +68,13 @@ export async function cleanAdminPageForScreenshot(
     document
       .querySelectorAll<HTMLElement>(
         [
+          ".dialog-widget-content .dialog-close-button",
+          ".dialog-widget-content button.dialog-close-button",
+          ".dialog-widget-content .e-dialog-close-button",
+          ".dialog-widget-content .dialog-buttons-wrapper button",
+          ".elementor-templates-modal__header__close",
+          "#elementor-notice-bar .elementor-notice-bar__close",
+          ".elementor-guide-modal button[aria-label*='Close' i]",
           ".components-guide .components-modal__header button",
           ".components-modal__header button[aria-label*='Close' i]",
           ".components-modal__header button[aria-label*='Dismiss' i]",
@@ -75,7 +85,9 @@ export async function cleanAdminPageForScreenshot(
       )
       .forEach((button) => {
         try {
-          button.click();
+          if (!button.closest("#elementor-navigator") && !button.closest(".elementor-navigator")) {
+            button.click();
+          }
         } catch {
           // ignore
         }
@@ -415,6 +427,10 @@ export async function injectVisualAnnotations(
               candLeft + aw > vw - margin ||
               candTop + ah > vh - margin
             ) {
+              continue;
+            }
+            // Keep arrows for below-bar elements (like #adminmenu at top=32) below #wpadminbar
+            if (rect.top >= 28 && candTop < 38 && document.getElementById("wpadminbar")) {
               continue;
             }
             // Proximity guard: reject candidates detached from their own box.

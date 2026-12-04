@@ -1,3 +1,4 @@
+import { browserHeadless } from "../scans/config";
 import type { Locator, Page } from "playwright";
 import type { PlanStep, SiteDiscoveryContext } from "../ai/planner";
 import type { ExecutedStep } from "../ai/synthesizer";
@@ -276,6 +277,18 @@ export interface ArrivalElementorAnnotationResult {
  * is the only thing the user must click.
  */
 export async function annotateArrivalElementor(page: Page): Promise<ArrivalElementorAnnotationResult> {
+  // If the public site is behind Hide My Site or Password Protected, unlock it first
+  const gateInput = page.locator("input[name='hwsp_motech'], input[name='password_protected_pwd']").first();
+  if (await gateInput.isVisible({ timeout: 1500 }).catch(() => false)) {
+    process.stdout.write("[section-3-entry:arrival-elementor] Hide My Site frontend gate detected; unlocking with tms6\n");
+    await gateInput.fill("tms6");
+    await Promise.all([
+      page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 15_000 }).catch(() => undefined),
+      page.locator("button[type='submit'], input[type='submit']").first().click().catch(() => undefined),
+    ]);
+    await page.waitForTimeout(1000);
+  }
+
   // Public homepage is image-heavy: settlePage() only waits domcontentloaded +
   // 150ms here, so gate on real paint (lazy images, Elementor waypoints,
   // decoded hero, hero video frames, icon fonts) before annotating. Covers
@@ -719,6 +732,7 @@ export const section3: SectionModule = {
   renderGuide: (ctx, taken) => {
     let md = renderPagesDirectory({
       stepPages: taken.pages[0],
+      publishChapter: ctx.chapterByKey?.publish,
       renderScreenshot: ctx.renderScreenshot,
       missingNote: ctx.missingNote,
     });
@@ -768,20 +782,25 @@ export function findArrivalElementorExecutedStep(
 
 export interface PagesDirectoryRenderArgs {
   stepPages?: ExecutedStep;
+  publishChapter?: number;
   renderScreenshot: (step?: ExecutedStep, captionTitle?: string, figureLabel?: string) => string;
   missingNote: string;
 }
 
 /** Renders 3.1: the Pages list and the Add Page button. */
 export function renderPagesDirectory(args: PagesDirectoryRenderArgs): string {
-  const { stepPages, renderScreenshot, missingNote } = args;
+  const { stepPages, publishChapter, renderScreenshot, missingNote } = args;
   let md = `## 3. Pages & Content\n\n`;
   md += `**Pages** are the permanent parts of the website: Home, About, Services, Contact, and similar screens. Elementor is the tool that changes how those pages look. This chapter shows where the pages live, how to add a new one, and how to open an existing page in the editor.\n\n`;
   md += `### 3.1 The Pages Directory\n`;
   md += `1. In the left sidebar, click **Pages → All Pages**.\n`;
   md += `2. The list shows every page, its status (Published or Draft), author, and date.\n`;
   md += `3. Use the search box above the list to find a page by name, and use the status links to show only Published or Draft pages.\n`;
-  md += `4. To create a page, click **Add Page** [Add Page]. On some WordPress versions this button is labeled **Add New Page**. A blank page editor opens. This guide does not show the editor here; Chapter 13 covers saving, updating, and publishing.\n\n`;
+  if (publishChapter) {
+    md += `4. To create a page, click **Add Page** [Add Page]. On some WordPress versions this button is labeled **Add New Page**. A blank page editor opens. This guide does not show the editor here; Chapter ${publishChapter} covers saving, updating, and publishing.\n\n`;
+  } else {
+    md += `4. To create a page, click **Add Page** [Add Page]. On some WordPress versions this button is labeled **Add New Page**. Give your new page a title, click **Edit with Elementor** to design it visually, and click **Publish** in the top-right bar when ready to go live.\n\n`;
+  }
   md += `The screenshot outlines the Add Page button. The list behind it is the same directory you will use to find an existing page:\n\n`;
   md +=
     renderScreenshot(
@@ -866,7 +885,7 @@ async function captureSectionEntry(): Promise<void> {
   fs.mkdirSync(outDir, { recursive: true });
   const tBrowser = Date.now();
   const browser = await chromium.launch({
-    headless: true,
+    headless: browserHeadless(),
     args: ["--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage"],
   });
   const sessionPath =

@@ -519,7 +519,7 @@ describe("section registry", () => {
       };
       const plan = generateDeterministicPlan("test", ctx);
       const steps = plan.sections.flatMap((s) => s.steps);
-      expect(steps).toHaveLength(28);
+      expect(steps).toHaveLength(29);
       expect(steps[0].id).toBe("el2-open-structure");
       expect(steps[steps.length - 1].id).toBe("el9-revisions-tab");
       const book = await synthesizeGuidebook(plan, [], ctx);
@@ -528,10 +528,10 @@ describe("section registry", () => {
       expect(book.markdown).not.toContain("![Figure");
       expect(book.sections).toHaveLength(1);
       expect(book.markdown).not.toContain("## 13. Save, Update, and Publish");
-      // Registry is load-time gated: fresh modules under EXTRA=1 resolve all.
+      // Registry is load-time gated: fresh modules under EXTRA=1 resolve active extra chapters.
       vi.resetModules();
       const reloaded = await import("./registry");
-      expect(reloaded.SECTION_REGISTRY.map((m) => m.id)).toContain("section-3-elementor-9");
+      expect(reloaded.SECTION_REGISTRY.map((m) => m.id)).toContain("section-3-elementor-6");
       expect(reloaded.SECTION_REGISTRY.map((m) => m.id)).toContain("section-3-elementor-2");
       expect(reloaded.SECTION_REGISTRY.map((m) => m.id)).toContain("section-3-elementor-10");
       expect(reloaded.SECTION_REGISTRY.map((m) => m.id)).toContain("section-3-elementor-11");
@@ -739,7 +739,7 @@ describe("section registry", () => {
       },
     } as unknown as Page;
     await prepareEl3Step(fakePage, "edit-text");
-    expect(text).toBe("Guidebook Demo Headline");
+    expect(text).toBe("Demo Headline");
     await restoreEl3Step(fakePage, "edit-text");
     expect(text).toBe("Old Headline");
     expect(typed).toContain("Old Headline");

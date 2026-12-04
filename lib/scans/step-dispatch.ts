@@ -135,8 +135,8 @@ import {
 export interface SectionTaskOwner {
   prefix: string;
   owns: (step: PlanStep) => boolean;
-  prepare: (page: Page, key: string) => Promise<void>;
-  annotate: (page: Page, key: string) => Promise<{ count: number; labels: string[] }>;
+  prepare: (page: Page, key: string, step?: PlanStep) => Promise<void>;
+  annotate: (page: Page, key: string, step?: PlanStep) => Promise<{ count: number; labels: string[] }>;
   capture: (page: Page, mask?: Locator[]) => Promise<Buffer | null>;
   restore: (page: Page, key: string) => Promise<void>;
 }

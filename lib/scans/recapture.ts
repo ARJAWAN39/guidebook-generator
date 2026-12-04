@@ -2,7 +2,6 @@ import { createHash, randomUUID } from "node:crypto";
 import { chromium, type Locator } from "playwright";
 import { authenticateWordPress } from "./authenticate";
 import { installBrowserGuards } from "./browser-guards";
-import { browserHeadless } from "./config";
 import {
   deleteScanScreensByTitle,
   getScanSnapshot,
@@ -46,8 +45,10 @@ import {
   injectVisualAnnotations,
 } from "./visual-annotator";
 import { waitForIconFonts } from "../sections/page-ready";
+import { dismissBlockingModals } from "../sections/editor-recovery";
 import { extractWordPressPageState, type PageInteractiveState } from "../ai/browser-agent";
 import { reviewEvidenceScreenshot } from "../ai/visual-review";
+import { syncRuntimeAiEnv } from "../ai/provider";
 import type { PlanStep } from "../ai/planner";
 
 export interface RecaptureResult {
@@ -124,6 +125,7 @@ async function discoverEditorUrl(
  * selectors directly without the AI screen-analysis pass.
  */
 export async function runRecaptureStep(scanId: string, stepId: string): Promise<RecaptureResult> {
+  await syncRuntimeAiEnv().catch(() => undefined);
   const fail = async (reason: string): Promise<RecaptureResult> => {
     await recordFinding({
       scanId,
@@ -157,15 +159,17 @@ export async function runRecaptureStep(scanId: string, stepId: string): Promise<
 
   const browser = await chromium
     .launch({
-      headless: browserHeadless(),
+      headless: false,
       args: [
         `--host-resolver-rules=${chromiumHostResolverRule(target.hostname, pinnedAddress)}`,
+        "--disable-blink-features=AutomationControlled",
         "--disable-dev-shm-usage",
         "--no-sandbox",
         "--disable-setuid-sandbox",
         "--disable-gpu",
         "--disable-save-password-bubble",
       ],
+      ignoreDefaultArgs: ["--enable-automation"],
     })
     .catch(() => null);
   if (!browser) return fail("browser launch failed");
@@ -273,14 +277,20 @@ export async function runRecaptureStep(scanId: string, stepId: string): Promise<
     }
 
     const c = classifyStep(planStep);
+    if (isEditorStep && planStep.id !== "el7-duplicate-section") {
+      await dismissBlockingModals(page).catch(() => undefined);
+    }
     if (planStep.id.startsWith("el1-")) {
       await prepareEl1Step(page, planStep.id.replace("el1-", ""));
     }
     if (c.task) {
-      await c.task.owner.prepare(page, c.task.key);
+      await c.task.owner.prepare(page, c.task.key, planStep);
+    }
+    if (isEditorStep && planStep.id !== "el7-duplicate-section") {
+      await dismissBlockingModals(page).catch(() => undefined);
     }
 
-    let annotationResult: { count: number; labels: string[] };
+    let annotationResult: { count: number; labels: string[]; updatedInstruction?: string };
     try {
       annotationResult = c.isEntryMethodAOwned
         ? await annotateEntryMethodA(page)
@@ -291,7 +301,7 @@ export async function runRecaptureStep(scanId: string, stepId: string): Promise<
               : c.isEl1Owned
                 ? await annotateEl1Step(page, planStep.id.replace("el1-", ""))
                 : c.task
-                  ? await c.task.owner.annotate(page, c.task.key)
+                  ? await c.task.owner.annotate(page, c.task.key, planStep)
                   : await injectVisualAnnotations(page, {
                       stepNumber: planStep.stepNumber,
                       highlightSelectors:
@@ -310,6 +320,7 @@ export async function runRecaptureStep(scanId: string, stepId: string): Promise<
       return fail("annotator drew zero boxes");
     }
     if (annotationResult.labels.length > 0) planStep.labels = annotationResult.labels;
+    if (annotationResult.updatedInstruction) planStep.instruction = annotationResult.updatedInstruction;
 
     if (planStep.urlPath.includes("action=elementor") || page.url().includes("action=elementor")) {
       await pauseEditorVideos(page);

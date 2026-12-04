@@ -77,22 +77,18 @@ body::after {
   background: #334155;
 }
 
-/* Typography & Gradient Text */
+/* Typography */
 h1, h2, h3, h4, h5, h6 {
   font-family: var(--font-heading);
   letter-spacing: -0.02em;
 }
 
 .gradient-text {
-  background: linear-gradient(135deg, #ffffff 0%, #cbd5e1 40%, #818cf8 70%, #c084fc 100%);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
+  color: inherit;
 }
 
 .gradient-text-vibrant {
-  background: linear-gradient(135deg, #38bdf8 0%, #818cf8 50%, #f472b6 100%);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
+  color: #c90019;
 }
 
 /* Glassmorphism Styles */
@@ -309,9 +305,9 @@ h1, h2, h3, h4, h5, h6 {
 }
 
 .error-banner {
-  color: #fecaca;
-  background: rgba(239, 68, 68, 0.1);
-  border: 1px solid rgba(239, 68, 68, 0.28);
+  color: #7f1d1d;
+  background: #fff5f5;
+  border: 1px solid #fecdd3;
 }
 
 .warning-banner {
@@ -663,8 +659,8 @@ button:disabled { opacity: .55; cursor: wait; transform: none !important; }
 
 .guidebook-markdown blockquote {
   background: #f8fafc;
-  border-left: 4px solid #2563eb;
-  border-radius: 0 8px 8px 0;
+  border-block: 1px solid #d8d5cf;
+  border-radius: 0;
   padding: 14px 20px;
   margin: 1.2rem 0;
   color: #1e293b;
@@ -1474,7 +1470,8 @@ button:disabled { opacity: .55; cursor: wait; transform: none !important; }
 
   .guidebook-markdown blockquote {
     background: #f8fafc !important;
-    border-left: 4px solid #3b82f6 !important;
+    border: 0 !important;
+    border-block: 1px solid #c9c5be !important;
     color: #1e293b !important;
     box-shadow: none !important;
     padding: 8pt 12pt !important;
@@ -1575,4 +1572,37 @@ h1, h2, h3, h4, h5, h6 { letter-spacing: -0.025em; }
 .progress-track div { background: #0071e3; }
 button, input, textarea { font: inherit; }
 button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px solid rgba(0, 113, 227, .35); outline-offset: 2px; }
-@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; } }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+  }
+
+  .header-menu,
+  .header-menu[data-open="true"],
+  .header-chevron,
+  .admin-primary,
+  .admin-nav button,
+  .admin-open,
+  .admin-attention article button,
+  .admin-panel-foot button,
+  .admin-quick button {
+    transform: none !important;
+    transition-property: color, background-color, border-color, opacity, visibility !important;
+  }
+}
+/* Shared route states */
+.system-state { min-height: 100svh; display: grid; place-items: center; padding: 32px; color: #171717; background: #f3f1ec; font-family: "Jost Variable", Jost, "Helvetica Neue", Arial, sans-serif; }
+.system-state section { width: min(100%, 620px); padding: clamp(32px, 7vw, 64px); border: 1px solid #dfdcd5; border-radius: 16px; background: #fff; }
+.system-state section > span { color: #6c6a65; font-size: 0.78rem; }
+.system-state h1 { max-width: 18ch; margin: 18px 0 14px; font-size: clamp(2rem, 6vw, 3.5rem); font-weight: 600; line-height: 1; letter-spacing: -0.035em; }
+.system-state p { max-width: 52ch; margin: 0; color: #56534e; line-height: 1.6; }
+.system-state section > div:not(.system-progress) { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 28px; }
+.system-state button, .system-state a { min-height: 44px; display: inline-flex; align-items: center; justify-content: center; padding: 0 18px; border: 1px solid #1d1d1b; border-radius: 7px; color: #fff; background: #1d1d1b; font: inherit; font-size: 0.84rem; text-decoration: none; cursor: pointer; }
+.system-state a { color: #1d1d1b; background: #fff; }
+.system-state button:focus-visible, .system-state a:focus-visible { outline: 3px solid #cf0018; outline-offset: 3px; }
+.system-progress { height: 2px; margin-top: 32px; overflow: hidden; background: #e6e2db; }
+.system-progress i { display: block; width: 36%; height: 100%; background: #cf0018; animation: systemLoading 1.4s ease-in-out infinite alternate; }
+@keyframes systemLoading { to { transform: translateX(180%); } }
+@media (prefers-reduced-motion: reduce) { .system-progress i { animation: none; width: 55%; } }

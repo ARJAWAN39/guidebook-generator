@@ -30,7 +30,7 @@ export async function POST(request: Request) {
     }
 
     const user = await getUserByUsername(username);
-    if (!user) {
+    if (!user || !user.active) {
       return NextResponse.json({ error: "Invalid username or password" }, { status: 401 });
     }
 
@@ -48,7 +48,7 @@ export async function POST(request: Request) {
     );
 
     return NextResponse.json(
-      { ok: true, user: { id: user.id, username: user.username } },
+      { ok: true, user: { id: user.id, username: user.username, role: user.role } },
       {
         headers: {
           "Set-Cookie": sessionCookieHeader(token, persistent),

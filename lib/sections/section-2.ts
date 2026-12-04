@@ -100,6 +100,8 @@ export function buildDashboardToolbarStep(stepIndex: number): PlanStep {
 export interface DashboardRenderArgs {
   stepSidebar?: ExecutedStep;
   stepToolbar?: ExecutedStep;
+  usersChapter?: number;
+  settingsChapter?: number;
   renderScreenshot: (
     step?: ExecutedStep,
     captionTitle?: string,
@@ -110,7 +112,7 @@ export interface DashboardRenderArgs {
 
 /** Renders Chapter 2 as two single-target figures plus text-only panels. */
 export function renderDashboardSection(args: DashboardRenderArgs): string {
-  const { stepSidebar, stepToolbar, renderScreenshot, missingNote } = args;
+  const { stepSidebar, stepToolbar, usersChapter, settingsChapter, renderScreenshot, missingNote } = args;
   let md = `## 2. WordPress Dashboard & Navigation\n\n`;
   md += `After signing in, WordPress opens the **Dashboard**. It looks busy at first, but you only need two navigation areas for daily work: the left sidebar and the thin top toolbar.\n\n`;
 
@@ -120,7 +122,11 @@ export function renderDashboardSection(args: DashboardRenderArgs): string {
   md += `2. **Posts** manages dated news articles and announcements.\n`;
   md += `3. **Media** stores images, logos, and PDF brochures.\n`;
   md += `4. **Pages** manages permanent pages such as Home, About, and Contact.\n`;
-  md += `5. **Appearance** and **Plugins** are support-only. **Users** and **Settings** are covered in Chapters 18 and 19: you may add Editors, Authors, Contributors, or Subscribers, update your own profile, and review site settings. Administrator changes, account deletion, site addresses, permalinks, membership, and policy publication need Shinjiru's approval.\n\n`;
+  if (usersChapter && settingsChapter) {
+    md += `5. **Appearance** and **Plugins** are support-only. **Users** and **Settings** are covered in Chapters ${usersChapter} and ${settingsChapter}: you may add Editors, Authors, Contributors, or Subscribers, update your own profile, and review site settings. Administrator changes, account deletion, site addresses, permalinks, membership, and policy publication need Shinjiru's approval.\n\n`;
+  } else {
+    md += `5. **Appearance** and **Plugins** are support-only. **Users** and **Settings** control site-wide behavior: you may update your own profile and review general details, while Administrator changes, account deletion, site addresses, permalinks, membership, and policy publication need Shinjiru's approval.\n\n`;
+  }
   md +=
     renderScreenshot(
       stepSidebar,
@@ -181,6 +187,8 @@ export const section2: SectionModule = {
     renderDashboardSection({
       stepSidebar: taken.sidebar?.[0],
       stepToolbar: taken.toolbar?.[0],
+      usersChapter: _ctx.chapterByKey?.users,
+      settingsChapter: _ctx.chapterByKey?.settings,
       renderScreenshot: _ctx.renderScreenshot,
       missingNote: _ctx.missingNote,
     }),

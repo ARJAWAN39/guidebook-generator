@@ -1,9 +1,11 @@
+import { browserHeadless } from "../scans/config";
 import type { Locator, Page } from "playwright";
 import type { PlanStep, SiteDiscoveryContext } from "../ai/planner";
 import type { ExecutedStep } from "../ai/synthesizer";
 import type { SectionModule } from "./types";
 import { waitForEl1Stable, waitForEl1Progress } from "./section-3-elementor-1";
 import { allowHeroVideo } from "./section-3-entry";
+import { closeFloatingStructurePanel } from "./editor-recovery";
 
 /**
  * Section 3 Elementor 11 — Responsive Mode Switcher
@@ -68,7 +70,7 @@ function el11Step(
 export const buildEl11Steps = (startIndex: number): { steps: PlanStep[]; nextIndex: number } => {
   let i = startIndex;
   const steps = [
-    el11Step("devices", i++, "Top Bar — Responsive Preview Icons", "Look at the three device icons [Responsive Icons] in the top bar. Desktop shows the full site. Click Tablet to preview about 768px wide, then Mobile to preview about 375px — most visitors browse on phones, so always check Mobile for broken lines and off-center buttons. Fixes made while in Mobile view do not disturb the desktop layout. Press Update to save.",
+    el11Step("devices", i++, "Top Bar — Responsive Preview Icons", "Look at the three device icons [Responsive Icons] in the top bar. Desktop shows the full site. Click Tablet to preview about 768px wide, then Mobile to preview about 375px — most visitors browse on phones, so always check Mobile for broken lines and off-center buttons. Fixes made while in Mobile view do not disturb the desktop layout. Click Publish when ready to save.",
       "screenshot", undefined, [
         "header button[aria-label='Desktop']",
         "header button[aria-label*='Tablet Portrait' i]",
@@ -100,16 +102,36 @@ export async function prepareEl11Step(page: Page, stepKey: string): Promise<void
       throw new Error(`section-3-elementor-11:prepare:${stepKey}: editor failed to load (trend ${prog.trend})`);
     }
   }
+  await closeFloatingStructurePanel(page, `el11:${stepKey}`);
   // Preview canvas shows behind panels: let the hero video through so it
   // paints instead of staying grey.
   await allowHeroVideo(page);
+  // Classic Elementor keeps #e-responsive-bar-switcher in the DOM even when closed
+  // (slid above the viewport at top < 0). Check rect.top >= 0 before assuming it's open.
+  const classicToggle = page.locator("#elementor-panel-footer-responsive").first();
+  const barInViewport = await page
+    .evaluate(() => {
+      const bar = document.querySelector("#e-responsive-bar-switcher") as HTMLElement | null;
+      if (!bar) return false;
+      const cs = window.getComputedStyle(bar);
+      const r = bar.getBoundingClientRect();
+      return cs.display !== "none" && cs.visibility !== "hidden" && r.top >= 0 && r.height >= 12 && r.width > 20;
+    })
+    .catch(() => false);
+  if ((await classicToggle.isVisible({ timeout: 1000 }).catch(() => false)) && !barInViewport) {
+    await classicToggle.click({ timeout: 3000 }).catch(() => undefined);
+    await page.waitForTimeout(600);
+  }
   void stepKey;
 }
 
-/** Restore neutral state after capture. The devices step leaves no state
- * behind, so this is a no-op kept for the run-scan/CLI call contract. */
+/** Restore neutral state after capture (close Classic responsive bar if opened). */
 export async function restoreEl11Step(page: Page, stepKey: string): Promise<void> {
-  void page;
+  const closeBtn = page.locator("#e-responsive-bar__close-button").first();
+  if (await closeBtn.isVisible({ timeout: 800 }).catch(() => false)) {
+    await closeBtn.click({ timeout: 2000 }).catch(() => undefined);
+    await page.waitForTimeout(300);
+  }
   void stepKey;
 }
 
@@ -121,8 +143,13 @@ const EL11_TARGETS: Record<string, { selectors: string[]; texts: Array<string | 
       "header button[aria-label='Desktop']",
       "header button[aria-label*='Tablet Portrait' i]",
       "header button[aria-label*='Mobile Portrait' i]",
+      "#elementor-panel-footer-responsive",
+      ".elementor-panel-footer-tool#elementor-panel-footer-responsive",
+      "button[aria-label*='Responsive' i]",
+      ".eicon-device-desktop, .eicon-device-tablet, .eicon-device-mobile",
+      ".eicon-responsive-mode",
     ],
-    texts: [null, null, null],
+    texts: [null, null, null, null, null, null, null, null],
     labels: ["Desktop", "Tablet", "Mobile"],
   },
 };
@@ -146,35 +173,59 @@ export async function annotateEl11Step(page: Page, stepKey: string): Promise<El1
       // box their union — three side-by-side boxes stab arrows into each
       // other and render as tangled lines.
       const hits: Array<{ left: number; top: number; right: number; bottom: number; s: number }> = [];
-      for (let s = 0; s < selectors.length; s++) {
-        const els = document.querySelectorAll(selectors[s]);
-        for (let e = 0; e < els.length; e++) {
-          const h = els[e] as HTMLElement;
-          const style = window.getComputedStyle(h);
-          if (style.display === "none" || style.visibility === "hidden" || style.opacity === "0") continue;
-          const r = h.getBoundingClientRect();
-          if (r.width === 0 || r.height === 0) continue;
-          const want = texts[s];
-          if (want && (h.innerText || "").indexOf(want) === -1) continue;
-          hits.push({ left: r.left, top: r.top, right: r.right, bottom: r.bottom, s });
-          break;
+      // 1. Classic Elementor open responsive bar: must be inside viewport (top >= 0), not slid off-screen
+      const classicBar = document.querySelector("#e-responsive-bar-switcher") as HTMLElement | null;
+      if (classicBar) {
+        const cs = window.getComputedStyle(classicBar);
+        const cr = classicBar.getBoundingClientRect();
+        if (cs.display !== "none" && cs.visibility !== "hidden" && cr.top >= 0 && cr.width > 20 && cr.height > 12) {
+          hits.push({ left: cr.left, top: cr.top, right: cr.right, bottom: cr.bottom, s: -1 });
         }
       }
       if (hits.length === 0) {
+        for (let s = 0; s < selectors.length; s++) {
+          const els = document.querySelectorAll(selectors[s]);
+          for (let e = 0; e < els.length; e++) {
+            const h = els[e] as HTMLElement;
+            const style = window.getComputedStyle(h);
+            if (style.display === "none" || style.visibility === "hidden" || style.opacity === "0") continue;
+            const r = h.getBoundingClientRect();
+            if (r.width === 0 || r.height === 0) continue;
+            const want = texts[s];
+            if (want && (h.innerText || "").indexOf(want) === -1) continue;
+            hits.push({ left: r.left, top: r.top, right: r.right, bottom: r.bottom, s });
+            break;
+          }
+        }
+      }
+      let activeHits = hits.filter((h) => h.s === -1);
+      if (activeHits.length === 0) {
+        activeHits = hits.filter((h) => h.s < 3);
+      }
+      if (activeHits.length === 0 && hits.length > 0) {
+        // Fallback: single closest button only (never union bottom-bar + top-bar across the viewport)
+        activeHits = [hits[0]];
+      }
+      if (activeHits.length === 0) {
         return { count: 0, labels: drawn };
       }
-      let ux1 = hits[0].left;
-      let uy1 = hits[0].top;
-      let ux2 = hits[0].right;
-      let uy2 = hits[0].bottom;
-      for (let i = 1; i < hits.length; i++) {
-        if (hits[i].left < ux1) ux1 = hits[i].left;
-        if (hits[i].top < uy1) uy1 = hits[i].top;
-        if (hits[i].right > ux2) ux2 = hits[i].right;
-        if (hits[i].bottom > uy2) uy2 = hits[i].bottom;
+      let ux1 = activeHits[0].left;
+      let uy1 = activeHits[0].top;
+      let ux2 = activeHits[0].right;
+      let uy2 = activeHits[0].bottom;
+      for (let i = 1; i < activeHits.length; i++) {
+        if (activeHits[i].left < ux1) ux1 = activeHits[i].left;
+        if (activeHits[i].top < uy1) uy1 = activeHits[i].top;
+        if (activeHits[i].right > ux2) ux2 = activeHits[i].right;
+        if (activeHits[i].bottom > uy2) uy2 = activeHits[i].bottom;
       }
-      for (let i = 0; i < hits.length; i++) {
-        drawn.push(labels[Math.min(hits[i].s, labels.length - 1)]);
+      if (activeHits[0].s === -1) {
+        drawn.push("Desktop", "Tablet", "Mobile");
+      } else {
+        for (let i = 0; i < activeHits.length; i++) {
+          const lbl = labels[Math.min(activeHits[i].s, labels.length - 1)];
+          if (drawn.indexOf(lbl) === -1) drawn.push(lbl);
+        }
       }
       {
         const r = { left: ux1, top: uy1, width: ux2 - ux1, height: uy2 - uy1, right: ux2, bottom: uy2 };
@@ -344,7 +395,7 @@ async function captureSectionEl11(): Promise<void> {
   fs.mkdirSync(outDir, { recursive: true });
   const tBrowser = Date.now();
   const browser = await chromium.launch({
-    headless: true,
+    headless: browserHeadless(),
     args: ["--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage"],
   });
   const sessionPath =

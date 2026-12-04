@@ -21,6 +21,15 @@ export async function enqueueScan(scanId: string): Promise<void> {
   await getScanQueue().add("scan", { scanId }, { jobId: scanId });
 }
 
+export async function removeQueuedScanJob(scanId: string): Promise<void> {
+  const job = await getScanQueue().getJob(scanId);
+  if (!job) return;
+  const state = await job.getState();
+  if (state === "waiting" || state === "delayed" || state === "prioritized") {
+    await job.remove();
+  }
+}
+
 export async function enqueueRecapture(scanId: string, stepId: string): Promise<string> {
   const jobId = `${scanId}:recapture:${stepId}`;
   const job = await getScanQueue().add(

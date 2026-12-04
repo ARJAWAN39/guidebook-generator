@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { assertScanAccess, getScanSnapshot, updateScan } from "@/lib/scans/db";
+import { getScanSnapshot, recordAuditEvent, updateScan } from "@/lib/scans/db";
 import { refreshGuidebookImageUrls, screenshotApiUrl } from "@/lib/scans/guidebook-urls";
 import {
   GuidebookIntegrityError,
@@ -9,22 +9,17 @@ import {
   type GuidebookOutput,
 } from "@/lib/ai/synthesizer";
 import { detectWebsiteArchetype, ARCHETYPE_BLUEPRINTS } from "@/lib/ai/archetypes";
+import { detectCapabilities } from "@/lib/sections/capabilities";
 import type { AutomationPlan, SiteDiscoveryContext } from "@/lib/ai/planner";
 import { ensureFrontendSteps } from "@/lib/ai/planner";
 import { matchPlanStep } from "@/lib/scans/plan-match";
+import { getRequestUser, ownsScan } from "@/lib/scans/session";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-function bearerToken(request: Request): string {
-  const authorization = request.headers.get("authorization") || "";
-  return authorization.startsWith("Bearer ") ? authorization.slice(7) : "";
-}
-
 async function authorize(request: Request, scanId: string) {
-  const token = bearerToken(request);
-  if (!token) throw new Error("unauthorized");
-  await assertScanAccess(scanId, token);
+  if (!(await ownsScan(request, scanId))) throw new Error("unauthorized");
 }
 
 export async function POST(request: Request, { params }: { params: Promise<{ scanId: string }> }) {
@@ -43,8 +38,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ sca
 
     // Relative same-origin figure URLs. request.url reports the internal
     // localhost origin behind the staging proxy, which would break the browser.
-    // These URLs are also written into the stored guidebook, so they stay
-    // token-free; the response copy below carries the token instead.
     const screensWithUrls = await Promise.all(
       snapshot.screens.map(async (screen) => {
         const screenshotKey = typeof screen.metadata.screenshotKey === "string" ? screen.metadata.screenshotKey : undefined;
@@ -76,9 +69,23 @@ export async function POST(request: Request, { params }: { params: Promise<{ sca
     // Upgrade plans stored by older code that lack the frontend entry steps,
     // so re-synthesis and the displayed AI Action Plan stay structurally
     // correct. (Figures still require a fresh scan when evidence is missing.)
+    const ensuredSections = ensureFrontendSteps(storedPlan.sections, siteContext);
+    const planStepIds = ensuredSections.flatMap((section) => section.steps).map((step) => step.id);
+    const inferredCapabilities = storedPlan.capabilities ?? (() => {
+      const detected = new Set(detectCapabilities(siteContext));
+      if (planStepIds.some((id) => id.startsWith("opt-ecom-"))) detected.add("ecommerce");
+      return Array.from(detected);
+    })();
     const plan: AutomationPlan = {
       ...storedPlan,
-      sections: ensureFrontendSteps(storedPlan.sections, siteContext),
+      capabilities: inferredCapabilities,
+      ...(storedPlan.guideProfile || snapshot.limits?.guideProfile
+        ? {
+            guideProfile: storedPlan.guideProfile ?? snapshot.limits?.guideProfile,
+            guideAddons: storedPlan.guideAddons ?? snapshot.limits?.guideAddons,
+          }
+        : {}),
+      sections: ensuredSections,
     };
 
     const planSteps = plan.sections.flatMap((section) => section.steps);
@@ -154,17 +161,15 @@ export async function POST(request: Request, { params }: { params: Promise<{ sca
     const updatedSnapshot = await getScanSnapshot(scanId);
     if (updatedSnapshot) {
       updatedSnapshot.screens = screensWithUrls;
-      // `<img>` cannot send the bearer token this route authenticated with, so
-      // point this response's figures at token-bearing URLs. Only the response
-      // is rewritten — the stored markdown must not embed the token.
+      // Figure routes authenticate with the dashboard session cookie. Keep
+      // stored content token-free so signing out revokes browser access.
       if (updatedSnapshot.guidebook?.markdown) {
-        const token = bearerToken(request);
         const keyToUrl = new Map<string, string>();
         for (const screen of screensWithUrls) {
           const screenshotKey = typeof screen.metadata.screenshotKey === "string" ? screen.metadata.screenshotKey : undefined;
           const fullPageKey = typeof screen.metadata.fullPageKey === "string" ? screen.metadata.fullPageKey : undefined;
-          if (screenshotKey) keyToUrl.set(screenshotKey, screenshotApiUrl(scanId, screenshotKey, token));
-          if (fullPageKey) keyToUrl.set(fullPageKey, screenshotApiUrl(scanId, fullPageKey, token));
+          if (screenshotKey) keyToUrl.set(screenshotKey, screenshotApiUrl(scanId, screenshotKey));
+          if (fullPageKey) keyToUrl.set(fullPageKey, screenshotApiUrl(scanId, fullPageKey));
         }
         updatedSnapshot.guidebook = {
           ...updatedSnapshot.guidebook,
@@ -173,6 +178,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ sca
       }
     }
 
+    const actor = await getRequestUser(request);
+    if (actor) await recordAuditEvent({ actor, action: "scan.resynthesized", targetType: "scan", targetId: scanId, metadata: { incomplete: Boolean(incompleteReason) } });
     return NextResponse.json(
       {
         success: true,

@@ -50,3 +50,6 @@ guidebook_*.md
 
 # client server backups (never commit)
 .cache/gx-htaccess-backup-*.txt
+
+# temporary local multi-site audit credentials (never commit)
+.audit-sites.local.json

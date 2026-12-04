@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { createSession, getUserForReset, updatePassword } from "@/lib/scans/db";
+import { createSession, getUserForReset, recordAuditEvent, updatePassword } from "@/lib/scans/db";
 import { createAccessToken, hashAccessToken, hashPassword } from "@/lib/scans/crypto";
 import {
   BROWSER_SESSION_TTL_SECONDS,
@@ -58,7 +58,7 @@ export async function POST(request: Request) {
 
     const user = await getUserForReset(username);
     const codeValid = await verifyRecoveryCode(recoveryCode, user?.recoveryCodeHash);
-    if (!user || !codeValid) {
+    if (!user || !user.active || !codeValid) {
       return NextResponse.json({ error: INVALID_RESET }, { status: 401 });
     }
 
@@ -78,9 +78,16 @@ export async function POST(request: Request) {
       user.id,
       persistent ? SESSION_TTL_SECONDS : BROWSER_SESSION_TTL_SECONDS,
     );
+    await recordAuditEvent({
+      actor: { id: user.id, username: user.username, role: user.role },
+      action: "auth.password_reset",
+      targetType: "user",
+      targetId: user.id,
+      metadata: { username: user.username, allSessionsRevoked: true },
+    });
 
     return NextResponse.json(
-      { ok: true, user: { id: user.id, username: user.username }, recoveryCode: nextRecoveryCode },
+      { ok: true, user: { id: user.id, username: user.username, role: user.role }, recoveryCode: nextRecoveryCode },
       { headers: { "Set-Cookie": sessionCookieHeader(token, persistent) } },
     );
   } catch (error) {

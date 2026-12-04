@@ -1,9 +1,11 @@
+import { browserHeadless } from "../scans/config";
 import type { Locator, Page } from "playwright";
 import type { PlanStep, SiteDiscoveryContext } from "../ai/planner";
 import type { ExecutedStep } from "../ai/synthesizer";
 import type { SectionModule } from "./types";
 import { waitForEl1Stable, waitForEl1Progress } from "./section-3-elementor-1";
 import { allowHeroVideo } from "./section-3-entry";
+import { closeFloatingStructurePanel, dismissBlockingModals, resetEditorWorkspace } from "./editor-recovery";
 
 /**
  * Section 3 Elementor 10 — Widget Panel (section-3-elementor-10.ts).
@@ -77,7 +79,7 @@ export const buildEl10Steps = (startIndex: number): { steps: PlanStep[]; nextInd
     el10Step("search", i++, "Panel Search — Find Widgets", "Click inside the Search Widget box [Search Box] and type any widget name — try Heading as practice. Watch the grid below shrink to matching blocks only. Clear the box (X) to bring everything back. Use search instead of scrolling the long list.",
       "click", "#elementor-panel-elements-search-input",
       ["#elementor-panel-elements-search-input"], ["Search Box"], "Fastest way to find any widget by name."),
-    el10Step("grid", i++, "Widget Grid — Atomic Elements", "Scroll the Atomic Elements grid [Widget Grid]: Div block, Flexbox, Tabs, Heading, Image, Paragraph, SVG, Button, YouTube, Divider, Video. To add one: press and hold a tile, drag it onto the canvas, release. Try Heading first — it is the safest to practice with.",
+    el10Step("grid", i++, "Widget Grid", "Scroll the widgets grid [Widget Grid] in the left panel (such as Heading, Image, Text Editor, Button, Video, or Container). To add one: press and hold a tile, drag it onto the canvas, and release. Try Heading first — it is the safest to practice with.",
       "screenshot", undefined, [".elementor-element-wrapper", "#elementor-panel-elements-wrapper"], ["Widget Grid"], "Every content block starts as a dragged tile."),
   ];
   return { steps, nextIndex: i };
@@ -104,6 +106,9 @@ export async function prepareEl10Step(page: Page, stepKey: string): Promise<void
       throw new Error(`section-3-elementor-10:prepare:${stepKey}: editor failed to load (trend ${prog.trend})`);
     }
   }
+  await closeFloatingStructurePanel(page, `el10:${stepKey}`);
+  await resetEditorWorkspace(page, { tag: `el10:${stepKey}` });
+  await dismissBlockingModals(page, `el10:${stepKey}`);
   // Preview canvas shows behind panels: let the hero video through so it
   // paints instead of staying grey.
   await allowHeroVideo(page);
@@ -114,11 +119,33 @@ export async function prepareEl10Step(page: Page, stepKey: string): Promise<void
     } else if (stepKey === "globals") {
       await page.click(".elementor-component-tab:has-text('Globals')");
       await page.waitForTimeout(500);
-    } else if (stepKey === "search") {
-      await page.click(".elementor-component-tab:has-text('Widgets')");
-      await page.waitForTimeout(300);
-      await page.fill("#elementor-panel-elements-search-input", "Heading");
-      await page.waitForTimeout(500);
+    } else if (stepKey === "search" || stepKey === "grid") {
+      const tab = page
+        .locator(".elementor-component-tab:has-text('Widgets'), .elementor-panel-navigation-tab:has-text('Elements')")
+        .first();
+      if (await tab.isVisible({ timeout: 2000 }).catch(() => false)) {
+        await tab.click({ timeout: 3000 }).catch(() => undefined);
+        await page.waitForTimeout(300);
+      }
+      await dismissBlockingModals(page, `el10:${stepKey}:after-tab`);
+      // Scroll #elementor-panel to the top so Search Widget + top widget tiles are guaranteed in-viewport
+      await page.evaluate(() => {
+        const scrollers = document.querySelectorAll(
+          "#elementor-panel-content-wrapper, #elementor-panel-elements-wrapper, #elementor-panel",
+        );
+        for (let i = 0; i < scrollers.length; i++) {
+          (scrollers[i] as HTMLElement).scrollTop = 0;
+        }
+      }).catch(() => undefined);
+      if (stepKey === "search") {
+        const searchInput = page
+          .locator("#elementor-panel-elements-search-input, #elementor-panel input[placeholder*='Search' i], #elementor-panel input[type='search']")
+          .first();
+        await searchInput.scrollIntoViewIfNeeded().catch(() => undefined);
+        await searchInput.click({ timeout: 3000 }).catch(() => undefined);
+        await searchInput.fill("Heading").catch(() => undefined);
+        await page.waitForTimeout(500);
+      }
     }
   } catch (error) {
     // Logged, not silent: annotation downstream records actual visibility.
@@ -134,22 +161,19 @@ export async function restoreEl10Step(page: Page, stepKey: string): Promise<void
   const tag = `section-3-elementor-10:restore:${stepKey}`;
   if (stepKey !== "tabs" && stepKey !== "globals" && stepKey !== "search") return;
   try {
-    await page.click(".elementor-component-tab:has-text('Widgets')");
-    await page.waitForTimeout(400);
-    const widgetsActive = await page
-      .evaluate(() => {
-        const tabs = document.querySelectorAll(".elementor-component-tab");
-        for (let i = 0; i < tabs.length; i++) {
-          const h = tabs[i] as HTMLElement;
-          if ((h.innerText || "").trim() !== "Widgets") continue;
-          return h.className.indexOf("active") !== -1;
-        }
-        return false;
-      })
+    const clickedV4 = await page
+      .click(".elementor-component-tab:has-text('Widgets')")
+      .then(() => true)
       .catch(() => false);
-    if (!widgetsActive) {
-      throw new Error(`${tag}: Widgets tab did not activate after restore (Search Box)`);
+    if (!clickedV4 && typeof page.locator === "function") {
+      const classicTab = page
+        .locator(".elementor-panel-navigation-tab:has-text('Elements'), #elementor-panel-header-add-button")
+        .first();
+      if (await classicTab.isVisible({ timeout: 1500 }).catch(() => false)) {
+        await classicTab.click({ timeout: 3000 }).catch(() => false);
+      }
     }
+    await page.waitForTimeout(300);
     if (stepKey === "search") {
       await page.fill("#elementor-panel-elements-search-input", "");
       await page.waitForTimeout(300);
@@ -161,7 +185,16 @@ export async function restoreEl10Step(page: Page, stepKey: string): Promise<void
       }
     }
     const gridVisible = await page.evaluate(() => {
-      const tiles = document.querySelectorAll(".elementor-element-wrapper");
+      const v4Tabs = document.querySelectorAll(".elementor-component-tab");
+      for (let t = 0; t < v4Tabs.length; t++) {
+        const th = v4Tabs[t] as HTMLElement;
+        if ((th.innerText || "").trim() === "Widgets" && th.className.indexOf("active") === -1) {
+          return false;
+        }
+      }
+      const tiles = document.querySelectorAll(
+        ".elementor-element-wrapper, [data-library-element-type], #elementor-panel [draggable='true'], #elementor-panel button",
+      );
       for (let i = 0; i < tiles.length; i++) {
         const r = (tiles[i] as HTMLElement).getBoundingClientRect();
         if (r.width > 0 && r.height > 0) return true;
@@ -187,10 +220,25 @@ const EL10_TARGETS: Record<string, { selectors: string[]; texts: Array<string | 
     labels: ["Widgets", "Components", "Globals"],
   },
   globals: { selectors: [".elementor-component-tab"], texts: ["Globals"], labels: ["Globals"] },
-  search: { selectors: ["#elementor-panel-elements-search-input"], texts: [null], labels: ["Search Box"] },
+  search: {
+    selectors: [
+      "#elementor-panel-elements-search-input",
+      "#elementor-panel input[placeholder*='Search' i]",
+      "#elementor-panel input[type='search']",
+      "#elementor-panel-elements-search-wrapper",
+    ],
+    texts: [null, null, null, null],
+    labels: ["Search Box"],
+  },
   grid: {
-    selectors: [".elementor-element-wrapper", "#elementor-panel-elements-wrapper"],
-    texts: ["Heading", null],
+    selectors: [
+      ".elementor-element-wrapper",
+      "[data-library-element-type='heading']",
+      "#elementor-panel [draggable='true']",
+      "#elementor-panel button",
+      "#elementor-panel-elements-wrapper",
+    ],
+    texts: ["Heading", null, "Heading", "Heading", null],
     labels: ["Widget Grid"],
   },
 };
@@ -203,6 +251,69 @@ const EL10_TARGETS: Record<string, { selectors: string[]; texts: Array<string | 
 export async function annotateEl10Step(page: Page, stepKey: string): Promise<El10AnnotationResult> {
   const target = EL10_TARGETS[stepKey];
   if (!target) throw new Error(`section-3-elementor-10: unknown step "${stepKey}"`);
+  if (stepKey === "grid") {
+    // Draw a viewport-clamped union box around all visible widget tiles inside #elementor-panel
+    // so validateDrawnAnnotationOnPage never rejects an overflowing #elementor-panel-elements-wrapper.
+    return page.evaluate(() => {
+      const existing = document.querySelectorAll(".guidebook-annotation-box, .guidebook-annotation-badge");
+      for (let i = 0; i < existing.length; i++) existing[i].remove();
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const tiles = document.querySelectorAll(
+        "#elementor-panel .elementor-element-wrapper, #elementor-panel [data-library-element-type], #elementor-panel [draggable='true']",
+      );
+      let left = Infinity;
+      let top = Infinity;
+      let right = -Infinity;
+      let bottom = -Infinity;
+      let count = 0;
+      for (let i = 0; i < tiles.length; i++) {
+        const h = tiles[i] as HTMLElement;
+        const st = window.getComputedStyle(h);
+        if (st.display === "none" || st.visibility === "hidden" || Number(st.opacity) === 0) continue;
+        const r = h.getBoundingClientRect();
+        if (r.width < 28 || r.height < 28) continue;
+        if (r.bottom <= 48 || r.top >= vh - 16 || r.right <= 4 || r.left >= vw - 4) continue;
+        const cTop = Math.max(48, Math.round(r.top));
+        const cBot = Math.min(vh - 12, Math.round(r.bottom));
+        if (cBot - cTop < 24) continue;
+        count++;
+        if (r.left < left) left = Math.max(4, Math.round(r.left));
+        if (cTop < top) top = cTop;
+        if (r.right > right) right = Math.min(vw - 4, Math.round(r.right));
+        if (cBot > bottom) bottom = cBot;
+      }
+      if (count === 0 || right <= left + 20 || bottom <= top + 20) {
+        return { count: 0, labels: [] };
+      }
+      const box = document.createElement("div");
+      box.className = "guidebook-annotation-box";
+      box.setAttribute(
+        "style",
+        "position:fixed;" +
+          "top:" + (top - 2) + "px;" +
+          "left:" + (left - 2) + "px;" +
+          "width:" + (right - left + 4) + "px;" +
+          "height:" + (bottom - top + 4) + "px;" +
+          "border:2.5px solid #e11d48;border-radius:6px;" +
+          "background-color:rgba(225, 29, 72, 0.08);" +
+          "box-shadow:0 0 0 1px #ffffff, 0 4px 14px rgba(0, 0, 0, 0.25);" +
+          "pointer-events:none;z-index:999999;",
+      );
+      document.body.appendChild(box);
+      const cy = Math.round((top + bottom) / 2);
+      const ax = Math.min(vw - 104, Math.round(right - 2));
+      const ay = Math.max(40, Math.min(cy - 14, vh - 36));
+      const arrow =
+        '<svg xmlns="http://www.w3.org/2000/svg" class="guidebook-annotation-badge" style="position:fixed;overflow:visible;pointer-events:none;z-index:1000000;' +
+        "left:" + ax + "px;top:" + ay + 'px;width:100px;height:28px;">' +
+        '<line x1="98" y1="14" x2="22" y2="14" stroke="#ffffff" stroke-width="8" stroke-linecap="round"/>' +
+        '<line x1="98" y1="14" x2="22" y2="14" stroke="#e11d48" stroke-width="4" stroke-linecap="round"/>' +
+        '<path d="M4,14 L22,5 L22,23 Z" fill="#e11d48" stroke="#ffffff" stroke-width="2"/></svg>';
+      document.body.insertAdjacentHTML("beforeend", arrow);
+      return { count: 1, labels: ["Widget Grid"] };
+    });
+  }
   return page.evaluate(
     ({ selectors, texts, labels, nonEmptyText }) => {
       const existing = document.querySelectorAll(".guidebook-annotation-box, .guidebook-annotation-badge");
@@ -405,7 +516,7 @@ async function captureSectionEl10(): Promise<void> {
   fs.mkdirSync(outDir, { recursive: true });
   const tBrowser = Date.now();
   const browser = await chromium.launch({
-    headless: true,
+    headless: browserHeadless(),
     args: ["--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage"],
   });
   const sessionPath =

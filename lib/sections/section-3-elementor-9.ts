@@ -2,6 +2,7 @@ import type { Locator, Page } from "playwright";
 import type { PlanStep, SiteDiscoveryContext } from "../ai/planner";
 import type { ExecutedStep } from "../ai/synthesizer";
 import type { SectionModule } from "./types";
+import { closeFloatingStructurePanel, dismissBlockingModals, ensureEditorBootedFast } from "./editor-recovery";
 
 /**
  * Section 3 Elementor 9 — Revision history and undo
@@ -59,22 +60,8 @@ export const buildEl9Steps = (startIndex: number): { steps: PlanStep[]; nextInde
 };
 
 export async function waitForEl9Stable(page: Page): Promise<void> {
-  try {
-    // Wait for edit mode plus real canvas elements (the editor never wraps
-    // elements in ".elementor-element-wrapper"; see el6/el7 field notes).
-    await page.waitForFunction(
-      () => {
-        const f = document.querySelector("#elementor-preview-iframe") as HTMLIFrameElement | null;
-        const d = f ? f.contentDocument : null;
-        if (!d) return false;
-        return !!d.querySelector(".elementor-edit-mode") && d.querySelectorAll(".elementor-element").length > 5;
-      },
-      { timeout: 20000 },
-    ).catch(() => undefined);
-    await page.waitForTimeout(400);
-  } catch {
-    // Non-fatal.
-  }
+  await ensureEditorBootedFast(page, 15000);
+  await page.waitForTimeout(250);
 }
 
 interface El9Box {
@@ -111,7 +98,7 @@ async function el9PanelState(page: Page): Promise<El9PanelState> {
       if (/^revisions$/i.test(text)) revisions = true;
       if (el.classList.contains("elementor-active")) activeTab = text;
     }
-    return { open: title === "History" && actions && revisions, title, actions, revisions, activeTab };
+    return { open: (actions && revisions) || /^history$/i.test(title), title, actions, revisions, activeTab };
   }).catch(() => ({ open: false, title: "", actions: false, revisions: false, activeTab: null }));
 }
 
@@ -139,7 +126,7 @@ async function el9ParkMouse(page: Page): Promise<void> {
 async function el9CloseHistory(page: Page): Promise<boolean> {
   const state = await el9PanelState(page);
   if (!state.open) return true;
-  const add = page.locator('header button[aria-label="Add Element"]').first();
+  const add = page.locator('header button[aria-label="Add Element"], #elementor-panel-header-add-button').first();
   if (!(await add.isVisible().catch(() => false))) {
     process.stdout.write(`[section-3-elementor-9] Add Element button not found; cannot leave the History panel\n`);
     return false;
@@ -160,7 +147,7 @@ async function el9CloseHistory(page: Page): Promise<boolean> {
 /** Open History and make Actions the active tab (without touching a revision). */
 async function el9OpenHistory(page: Page): Promise<boolean> {
   if (!(await el9CloseHistory(page))) return false;
-  const history = page.locator('header button[aria-label="History"]').first();
+  const history = page.locator('header button[aria-label="History"], button[aria-label="History"], #elementor-panel-footer-history').first();
   if (!(await history.isVisible().catch(() => false))) {
     process.stdout.write(`[section-3-elementor-9] History button not found\n`);
     return false;
@@ -195,7 +182,7 @@ async function el9OpenHistory(page: Page): Promise<boolean> {
 
 async function el9TagHistory(page: Page, tag: string): Promise<boolean> {
   return page.evaluate((t: string) => {
-    const el = document.querySelector('header button[aria-label="History"]') as HTMLElement | null;
+    const el = document.querySelector('header button[aria-label="History"], button[aria-label="History"], #elementor-panel-footer-history') as HTMLElement | null;
     if (!el) return false;
     const cs = window.getComputedStyle(el);
     if (cs.display === "none" || cs.visibility === "hidden" || parseFloat(cs.opacity === "" ? "1" : cs.opacity) < 0.05) return false;
@@ -226,6 +213,9 @@ async function el9TagTab(page: Page, tag: string, want: "Actions" | "Revisions")
 
 export async function prepareEl9Step(page: Page, stepKey: string): Promise<void> {
   await waitForEl9Stable(page);
+  await page.keyboard.press("Escape").catch(() => undefined);
+  await closeFloatingStructurePanel(page, `el9:${stepKey}`);
+  await dismissBlockingModals(page, `el9:${stepKey}`);
   await el9ParkMouse(page);
   await el9ClearTargets(page);
 

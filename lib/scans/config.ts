@@ -53,7 +53,8 @@ export function workerConcurrency(): number {
  * staging queue). Default stays headless — the VPS has no display.
  */
 export function browserHeadless(): boolean {
-  return process.env.HEADED !== "1";
+  const val = process.env.HEADED?.toLowerCase()?.trim();
+  return val !== "1" && val !== "true" && val !== "yes" && val !== "on";
 }
 
 /**

@@ -112,6 +112,8 @@ CREATE TABLE IF NOT EXISTS users (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   username text UNIQUE NOT NULL,
   password_hash text NOT NULL,
+  role text NOT NULL DEFAULT 'web_designer',
+  is_active boolean NOT NULL DEFAULT true,
   created_at timestamptz NOT NULL DEFAULT now()
 );
 
@@ -125,6 +127,35 @@ CREATE TABLE IF NOT EXISTS user_sessions (
 ALTER TABLE scans ADD COLUMN IF NOT EXISTS user_id uuid REFERENCES users(id) ON DELETE SET NULL;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS recovery_code_hash text;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS password_changed_at timestamptz;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS role text NOT NULL DEFAULT 'web_designer';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS is_active boolean NOT NULL DEFAULT true;
+ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;
+ALTER TABLE users ADD CONSTRAINT users_role_check CHECK (role IN ('web_designer', 'admin', 'developer'));
+-- Existing single-owner installations predate roles. Promote the earliest
+-- account once so the deployment cannot lock its owner out of administration.
+UPDATE users SET role = 'developer'
+WHERE id = (SELECT id FROM users ORDER BY created_at ASC LIMIT 1)
+  AND NOT EXISTS (SELECT 1 FROM users WHERE role = 'developer');
 CREATE INDEX IF NOT EXISTS user_sessions_user_id_idx ON user_sessions(user_id);
 CREATE INDEX IF NOT EXISTS scans_user_id_idx ON scans(user_id);
+
+CREATE TABLE IF NOT EXISTS audit_events (
+  id bigserial PRIMARY KEY,
+  actor_user_id uuid REFERENCES users(id) ON DELETE SET NULL,
+  actor_username text NOT NULL,
+  actor_role text NOT NULL,
+  action text NOT NULL,
+  target_type text NOT NULL,
+  target_id text,
+  metadata jsonb NOT NULL DEFAULT '{}'::jsonb,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS audit_events_created_at_idx ON audit_events(created_at DESC);
+CREATE INDEX IF NOT EXISTS audit_events_actor_user_id_idx ON audit_events(actor_user_id);
+
+CREATE TABLE IF NOT EXISTS system_settings (
+  key text PRIMARY KEY,
+  encrypted_value bytea NOT NULL,
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
 `;

@@ -46,7 +46,7 @@ describe("missing core figures", () => {
     const error = await withFullGuide(async () => {
       const plan = generateDeterministicPlan("test", CTX);
       const executed = executedSteps(plan).map((step) =>
-        step.step.id === "el7-verify-copy"
+        step.step.id === "el6-remove-section"
           ? {
               ...step,
               success: false as const,
@@ -68,7 +68,7 @@ describe("missing core figures", () => {
     // A stalled renderer is worth another run.
     expect(error?.retryable).toBe(true);
     // The book still exists so the operator can repair the one figure.
-    expect(error?.guidebook?.markdown).toContain("## 12. Duplicate a Section");
+    expect(error?.guidebook?.markdown).toContain("## 11. Add and Remove Sections");
     expect(error?.guidebook?.markdown).toContain("Screenshot missing");
   });
 
@@ -76,7 +76,7 @@ describe("missing core figures", () => {
     const error = await withFullGuide(async () => {
       const plan = generateDeterministicPlan("test", CTX);
       const executed = executedSteps(plan).map((step) =>
-        step.step.id === "settings-permalinks"
+        step.step.id === "section-pages-directory"
           ? {
               ...step,
               success: false as const,

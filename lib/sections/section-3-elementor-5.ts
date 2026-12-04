@@ -2,6 +2,9 @@ import type { Locator, Page } from "playwright";
 import type { PlanStep, SiteDiscoveryContext } from "../ai/planner";
 import type { ExecutedStep } from "../ai/synthesizer";
 import type { SectionModule } from "./types";
+import { closeFloatingStructurePanel, dismissBlockingModals, ensureEditorBootedFast, resetEditorWorkspace, stabilizeCanvasAnimations } from "./editor-recovery";
+import { resolveContextualDemoValues } from "../ai/contextual-edits";
+import { aiSelectPanelInputControl } from "../ai/vision-annotator";
 
 /**
  * Section 3 Elementor 5 — Update buttons and links
@@ -60,15 +63,8 @@ async function editorFrame(page: Page) {
 }
 
 export async function waitForEl5Stable(page: Page): Promise<void> {
-  try {
-    await page.waitForFunction(
-      () => document.querySelectorAll(".elementor-element-wrapper").length > 5,
-      { timeout: 20000 },
-    ).catch(() => undefined);
-    await page.waitForTimeout(1000);
-  } catch {
-    // Non-fatal.
-  }
+  await ensureEditorBootedFast(page, 15000);
+  await page.waitForTimeout(250);
 }
 
 /** Wait until the Elementor side panel is ready: it loads separately from
@@ -80,7 +76,10 @@ export async function waitForEl5Panel(page: Page, stepKey: string): Promise<bool
       if (!panel) return false;
       if (panel.getBoundingClientRect().width < 10) return false;
       const title = document.querySelector("#elementor-panel-header-title") as HTMLElement | null;
-      return Boolean(title && (title.innerText || "").trim());
+      if (title && ((title.innerText || "").trim() || title.querySelector("svg, img"))) return true;
+      return Boolean(
+        document.querySelector("#elementor-panel-elements-search-input, .elementor-element-wrapper, #elementor-controls"),
+      );
     }).catch(() => false);
     if (ready) {
       process.stdout.write(`[section-3-elementor-5:prepare:${stepKey}] panel ready=true\n`);
@@ -97,14 +96,28 @@ export async function waitForEl5Panel(page: Page, stepKey: string): Promise<bool
  *  The worker runs one scan at a time, so module state is safe; a label
  *  mismatch or missing element drops the lock and hunts fresh. */
 let lockedButton: { id: string; label: string } | null = null;
+const el5OriginalInputsByPage = new WeakMap<
+  object,
+  { text?: string; textSelector?: string; url?: string; urlSelector?: string }
+>();
 
-/** Select the CTA button, edit its label, set its URL (all unsaved). */
+/** Select the CTA button, edit its label, set its URL (all unsaved, reverted in-place). */
 export async function prepareEl5Step(page: Page, stepKey: string): Promise<void> {
+  if (stepKey === "select-button") {
+    lockedButton = null;
+  }
   await waitForEl5Stable(page);
+  await closeFloatingStructurePanel(page, `el5:${stepKey}`);
+  await dismissBlockingModals(page, `el5:${stepKey}`);
+  await stabilizeCanvasAnimations(page);
   if (!(await waitForEl5Panel(page, stepKey))) return;
   try {
     const frame = await editorFrame(page);
     if (!frame) return;
+    if (await page.locator("#elementor-panel-page-menu").isVisible({ timeout: 400 }).catch(() => false)) {
+      await page.locator("#elementor-panel-header-add-button").click({ timeout: 1500 }).catch(() => undefined);
+      await page.waitForTimeout(250);
+    }
     if (stepKey === "select-button" || stepKey === "edit-button-text" || stepKey === "set-button-url") {
       // Understand the page first: list every button-like control with its
       // real label and link, rank call-to-action likeness, pick the best.
@@ -150,8 +163,10 @@ export async function prepareEl5Step(page: Page, stepKey: string): Promise<void>
         const pageRoot = (document.querySelector(
           '.elementor-edit-area, [data-elementor-type="wp-page"], [data-elementor-type="page"], .elementor-section-wrap',
         ) || document.body) as HTMLElement;
-        // Your exact CTA shape first, broad net only as backup.
-        const els = pageRoot.querySelectorAll("a.elementor-button-link, a.elementor-button, .elementor-button a, .elementor-button, button.elementor-button, a.wp-element-button, .wp-block-button__link");
+        // Your exact CTA shape first, plus Elementor v4 Atomic & custom button links.
+        const els = pageRoot.querySelectorAll(
+          "a.elementor-button-link, a.elementor-button, .elementor-button a, .elementor-button, button.elementor-button, a.wp-element-button, .wp-block-button__link, [data-e-type*='button'] a, [data-e-type*='button'], a[class*='btn'], a[class*='button']",
+        );
         const table: { text: string; href: string; score: number }[] = [];
         const skipped: string[] = [];
         let best: Element | null = null;
@@ -532,42 +547,96 @@ export async function prepareEl5Step(page: Page, stepKey: string): Promise<void>
       }
     }
     if (stepKey === "edit-button-text" || stepKey === "set-button-url") {
-      // The panel must be showing the button's editor, not the Elements
-      // widget library. If selection opened only the canvas toolbar, click
-      // its Edit control once; then wait for the exact Content field.
-      const fieldSelector = stepKey === "edit-button-text"
-        ? "input[data-setting='text']"
-        : "input[data-setting='url'], input[placeholder*='URL' i]";
-      let controlVisible = await page.locator(fieldSelector).first().isVisible().catch(() => false);
+      // Support both standard Elementor (`data-setting='text'` / `url`) AND third-party widget packs
+      // (The Plus Addons, Jeg Kit, ElementsKit, Royal Addons, Atomic v4) via AI-assisted panel control resolution.
+      const role = stepKey === "edit-button-text" ? "button-text" : "button-url";
+      const standardSel =
+        stepKey === "edit-button-text"
+          ? "input[data-setting='text'], input[data-setting='button_text'], input[data-setting='btn_text'], input[data-setting$='_button_text']"
+          : "input[data-setting='url'], input[placeholder*='URL' i], input[placeholder*='http' i], input[type='url']";
+
+      let resolvedSelector = standardSel;
+      let controlVisible = await page.locator(standardSel).first().isVisible().catch(() => false);
       if (!controlVisible) {
-        const editBtn = frame.locator(".elementor-editor-element-edit, [data-tooltip='Edit']").first();
+        const editBtn = lockedButton?.id
+          ? frame.locator(`[data-id="${lockedButton.id}"] .elementor-editor-element-edit`).first()
+          : frame.locator(".elementor-editor-element-edit, [data-tooltip='Edit']").first();
         if (await editBtn.isVisible().catch(() => false)) {
           await editBtn.click({ timeout: 4000 }).catch(() => undefined);
           await page.waitForTimeout(500).catch(() => undefined);
         }
       }
-      for (let t = 0; t < 15 && !controlVisible; t++) {
-        controlVisible = await page.locator(fieldSelector).first().isVisible().catch(() => false);
-        if (!controlVisible) await page.waitForTimeout(500).catch(() => undefined);
+      await dismissBlockingModals(page, `el5:${stepKey}:panel`);
+
+      for (let t = 0; t < 6 && !controlVisible; t++) {
+        controlVisible = await page.locator(standardSel).first().isVisible().catch(() => false);
+        if (!controlVisible) {
+          const aiCtrl = await aiSelectPanelInputControl(page, role, lockedButton?.label);
+          if (aiCtrl) {
+            resolvedSelector = aiCtrl.selector;
+            controlVisible = true;
+            break;
+          }
+          await page.waitForTimeout(450).catch(() => undefined);
+        }
       }
-      process.stdout.write(`[section-3-elementor-5:prepare:${stepKey}] control visible=${controlVisible}\n`);
+
+      process.stdout.write(`[section-3-elementor-5:prepare:${stepKey}] control visible=${controlVisible} (${resolvedSelector})\n`);
       if (!controlVisible) {
         throw new El5FigureError(
           `section-3-elementor-5: ${stepKey} did not expose its Content control after selecting the CTA button; no figure was taken`,
         );
       }
-    }
-    if (stepKey === "edit-button-text") {
-      const field = page.locator("input[data-setting='text']").first();
+
+      // Discover real internal links from the page so 10.3 never types fake https://example.test/demo
+      const internalUrls = await frame
+        .evaluate(() => {
+          const anchors = document.querySelectorAll("a[href]");
+          const urls: string[] = [];
+          for (let i = 0; i < anchors.length && urls.length < 12; i++) {
+            const href = (anchors[i] as HTMLAnchorElement).href || "";
+            if (href && href.startsWith("http") && href.indexOf("wp-admin") === -1 && href.indexOf("wp-login") === -1) {
+              urls.push(href);
+            }
+          }
+          return urls;
+        })
+        .catch(() => [] as string[]);
+
+      const field = page.locator(resolvedSelector).first();
       await field.scrollIntoViewIfNeeded().catch(() => undefined);
-      await field.fill("Guidebook Demo Button").catch(() => undefined);
-      await page.waitForTimeout(400).catch(() => undefined);
-    }
-    if (stepKey === "set-button-url") {
-      const field = page.locator("input[data-setting='url'], input[placeholder*='URL' i]").first();
-      await field.scrollIntoViewIfNeeded().catch(() => undefined);
-      await field.fill("https://example.test/demo").catch(() => undefined);
-      await page.waitForTimeout(400).catch(() => undefined);
+      const prev = el5OriginalInputsByPage.get(page) || {};
+      const currentVal = await field.inputValue().catch(() => "");
+
+      if (stepKey === "edit-button-text") {
+        if (prev.text === undefined) {
+          prev.text = currentVal;
+          prev.textSelector = resolvedSelector;
+          el5OriginalInputsByPage.set(page, prev);
+        }
+        const contextual = await resolveContextualDemoValues({
+          siteUrl: typeof page.url === "function" ? page.url() : "https://example.com",
+          originalButtonLabel: prev.text || lockedButton?.label || currentVal,
+          candidateInternalUrls: internalUrls,
+        });
+        await field.fill(contextual.buttonLabel).catch(() => undefined);
+        await field.dispatchEvent("input").catch(() => undefined);
+        await page.waitForTimeout(350).catch(() => undefined);
+      } else {
+        if (prev.url === undefined) {
+          prev.url = currentVal;
+          prev.urlSelector = resolvedSelector;
+          el5OriginalInputsByPage.set(page, prev);
+        }
+        const contextual = await resolveContextualDemoValues({
+          siteUrl: typeof page.url === "function" ? page.url() : "https://example.com",
+          originalButtonLabel: prev.text || lockedButton?.label,
+          candidateInternalUrls: internalUrls,
+        });
+        await field.fill(contextual.buttonUrl).catch(() => undefined);
+        await field.dispatchEvent("input").catch(() => undefined);
+        await page.waitForTimeout(350).catch(() => undefined);
+      }
     }
   } catch (error) {
     if (error instanceof El5FigureError) throw error;
@@ -575,12 +644,29 @@ export async function prepareEl5Step(page: Page, stepKey: string): Promise<void>
   }
 }
 
-/** Reload to discard all unsaved button edits. */
+/** Restore unsaved button edits in-place (<150ms, ZERO reload).
+ *  Keep the button selected across 10.1 -> 10.2 -> 10.3; revert values after 10.3. */
 export async function restoreEl5Step(page: Page, stepKey: string): Promise<void> {
   try {
-    if (stepKey === "edit-button-text" || stepKey === "set-button-url") {
-      await page.reload({ waitUntil: "domcontentloaded", timeout: 20000 }).catch(() => undefined);
-      await waitForEl5Stable(page);
+    if (stepKey === "set-button-url") {
+      const orig = el5OriginalInputsByPage.get(page);
+      el5OriginalInputsByPage.delete(page);
+      if (orig?.text !== undefined) {
+        const tf = page.locator(orig.textSelector || "input[data-setting='text']").first();
+        if (await tf.isVisible({ timeout: 500 }).catch(() => false)) {
+          await tf.fill(orig.text).catch(() => undefined);
+          await tf.dispatchEvent("input").catch(() => undefined);
+        }
+      }
+      if (orig?.url !== undefined) {
+        const uf = page.locator(orig.urlSelector || "input[data-setting='url'], input[placeholder*='URL' i]").first();
+        if (await uf.isVisible({ timeout: 500 }).catch(() => false)) {
+          await uf.fill(orig.url).catch(() => undefined);
+          await uf.dispatchEvent("input").catch(() => undefined);
+        }
+      }
+      lockedButton = null;
+      await resetEditorWorkspace(page, { tag: "el5:restore:final" });
     }
   } catch {
     // Non-fatal.
@@ -593,22 +679,48 @@ export interface El5AnnotationResult {
 }
 
 async function mainDocBox(page: Page, wantText: string): Promise<{ left: number; top: number; width: number; height: number } | null> {
-  // Flat body: no nested helpers (they get __name-wrapped and throw).
+  // Flat body: prefer AI/prepare-marked panel input first, then scan #elementor-panel controls & titles.
   return page.evaluate((want) => {
-    // Panel only: a document-wide search can box unrelated admin inputs
-    // with similar text. A missing panel field fails loudly instead.
+    const markedAttr = want === "text" ? "ai-button-text" : "ai-button-url";
+    const markedInput = document.querySelector(`#elementor-panel [data-guidebook-input="${markedAttr}"]`) as HTMLElement | null;
+    if (markedInput) {
+      const ms = window.getComputedStyle(markedInput);
+      const mr = markedInput.getBoundingClientRect();
+      if (ms.display !== "none" && ms.visibility !== "hidden" && mr.width >= 10 && mr.height >= 10) {
+        return { left: mr.left, top: mr.top, width: mr.width, height: mr.height };
+      }
+    }
     const panel = document.querySelector("#elementor-panel");
     if (panel) {
-      const els = panel.querySelectorAll("input, button");
+      // Strictly match actual text/URL inputs only — NEVER <button> elements such as the Elementor AI sparkle icon (.e-ai-button) or Dynamic Tags icon (ERR-009)!
+      const els = panel.querySelectorAll(
+        "input:not([type='hidden']):not([type='checkbox']):not([type='radio']):not([type='button']):not([type='submit']), textarea, [contenteditable='true']",
+      );
       for (let i = 0; i < els.length; i++) {
         const el = els[i] as HTMLElement;
-        const label = ((el as HTMLInputElement).placeholder || "") + " " + ((el as HTMLInputElement).value || "") + " " + (el.getAttribute("data-setting") || "");
-        const hit = label.toLowerCase().indexOf(want.toLowerCase()) !== -1 || (el.innerText || "").indexOf(want) !== -1;
+        if (el.id === "elementor-panel-elements-search-input") continue;
+        if (el.closest(".e-ai-button, [class*='ai-button'], [class*='dynamic-tag']")) continue;
+        const wrap = el.closest(".elementor-control, .MuiFormControl-root") as HTMLElement | null;
+        const titleEl = wrap ? (wrap.querySelector(".elementor-control-title, label") as HTMLElement | null) : null;
+        const titleTxt = titleEl ? (titleEl.innerText || titleEl.textContent || "").trim().toLowerCase() : "";
+        if (want === "text" && titleTxt.indexOf("hover") !== -1) continue;
+        const label =
+          titleTxt +
+          " " +
+          ((el as HTMLInputElement).placeholder || "") +
+          " " +
+          ((el as HTMLInputElement).value || "") +
+          " " +
+          (el.getAttribute("data-setting") || "");
+        const hit =
+          label.toLowerCase().indexOf(want.toLowerCase()) !== -1 ||
+          (want === "url" && label.toLowerCase().indexOf("link") !== -1) ||
+          (el.innerText || "").indexOf(want) !== -1;
         if (!hit) continue;
         const style = window.getComputedStyle(el);
         if (style.display === "none" || style.visibility === "hidden") continue;
         const r = el.getBoundingClientRect();
-        if (r.width < 10 || r.height < 10) continue;
+        if (r.width < 50 || r.height < 16) continue;
         return { left: r.left, top: r.top, width: r.width, height: r.height };
       }
     }
@@ -621,40 +733,27 @@ async function frameButtonBox(page: Page): Promise<{ left: number; top: number; 
     const doc = document as unknown as { __el5btn?: Element };
     const b = (doc.__el5btn || document.querySelector("[data-el5btn='1']")) as HTMLElement | null;
     if (!b) return null;
+    b.scrollIntoView({ block: "center", inline: "nearest" });
     const r = b.getBoundingClientRect();
     if (r.width < 10 || r.height < 10) return null;
     return { left: r.left, top: r.top, width: r.width, height: r.height };
   };
   const frame = await editorFrame(page);
   if (frame) {
-    // Bring the button into view first: a rect measured off-screen would
-    // photograph as "no annotation".
-    await frame.evaluate(() => {
-      const root = (document.querySelector(
-        '.elementor-edit-area, [data-elementor-type="wp-page"], [data-elementor-type="page"], .elementor-section-wrap',
-      ) || document.body) as HTMLElement;
-      const els = root.querySelectorAll("a.elementor-button, .elementor-button");
-      for (let i = 0; i < els.length; i++) {
-        const h = els[i] as HTMLElement;
-        if (h.closest('header,footer,.elementor-location-header,.elementor-location-footer')) continue;
-        const b = h.getBoundingClientRect();
-        if (b.width > 40 && b.height > 10) {
-          h.scrollIntoView({ block: "center", inline: "nearest" });
-          break;
-        }
-      }
-    }).catch(() => undefined);
-    await page.waitForTimeout(500).catch(() => undefined);
-    // Prefer prepare's pick (marked at click time) over first-sized.
+    // Prefer prepare's exact marked pick ([data-el5btn='1']) FIRST and scroll IT into view
+    // (never scroll to the first button from page top before checking [data-el5btn='1']!).
     const m = await frame.evaluate(readMarked).catch(() => null);
     if (m) {
+      await page.waitForTimeout(300).catch(() => undefined);
+      const settled = await frame.evaluate(readMarked).catch(() => m);
+      const rect = settled || m;
       const off = await page.evaluate(() => {
         const f = document.querySelector("#elementor-preview-iframe") as HTMLElement | null;
         if (!f) return null;
         const b = f.getBoundingClientRect();
         return { left: b.left, top: b.top };
       }).catch(() => null);
-      if (off) return { left: m.left + off.left, top: m.top + off.top, width: m.width, height: m.height };
+      if (off) return { left: rect.left + off.left, top: rect.top + off.top, width: rect.width, height: rect.height };
     }
   }
   // Main-document pick: the canvas sometimes renders outside the preview
@@ -818,12 +917,19 @@ export function renderButtonsSection(args: El5RenderArgs): string {
   let md = `## 10. Update Buttons and Links\n\n`;
   md += `Buttons are widgets: select one, rewrite its label, repoint its link.\n\n`;
   const keys = ["select-button", "edit-button-text", "set-button-url"];
+  const sectionHeadings = ["Select the CTA Button", "Button Text", "Button Link"];
   for (let i = 0; i < keys.length; i++) {
     const step = byId.get(`el5-${keys[i]}`);
-    const label = step?.step.labels?.join(" + ") || keys[i];
-    md += `### 10.${i + 1} ${label}\n`;
-    md += `${step?.step.instruction || ""}\n\n`;
-    md += renderScreenshot(step, step?.step.title || label, `10.${i + 1}`) || missingNote;
+    const headingTitle = sectionHeadings[i];
+    const scrapedBtnName = i === 0 ? step?.step.labels?.[0] : undefined;
+    const baseInstruction = step?.step.instruction || "";
+    const instruction =
+      i === 0 && scrapedBtnName && scrapedBtnName !== "CTA Button" && !baseInstruction.includes(`"${scrapedBtnName}"`)
+        ? baseInstruction.replace("call-to-action button", `call-to-action button (such as **${scrapedBtnName}**)`)
+        : baseInstruction;
+    md += `### 10.${i + 1} ${headingTitle}\n`;
+    md += `${instruction}\n\n`;
+    md += renderScreenshot(step, step?.step.title || headingTitle, `10.${i + 1}`) || missingNote;
   }
   return md;
 }

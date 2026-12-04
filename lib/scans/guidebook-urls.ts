@@ -7,14 +7,12 @@
  */
 
 /**
- * Same-origin URL serving one stored screenshot PNG/JPG/WebP. Figure URLs are
- * loaded by `<img>`, which cannot send an Authorization header, so a viewer
- * authenticated only by the scan's access token (no session cookie) passes it
- * as `?token=` for the screens route to verify.
+ * Same-origin URL serving one stored screenshot PNG/JPG/WebP. The screen
+ * route authorizes every request using the dashboard's HttpOnly session
+ * cookie; bearer credentials are deliberately never placed in document URLs.
  */
-export function screenshotApiUrl(scanId: string, key: string, token?: string): string {
-  const base = `/api/scans/${scanId}/screens/${key}`;
-  return token ? `${base}?token=${encodeURIComponent(token)}` : base;
+export function screenshotApiUrl(scanId: string, key: string): string {
+  return `/api/scans/${scanId}/screens/${key}`;
 }
 
 /**
@@ -32,7 +30,7 @@ export function isServeableScreenKey(key: string): boolean {
 }
 
 /** Extracts the storage key (`scans/<scanId>/screens/<file>`) from a stored artifact URL, if present. */
-export function extractScreenshotKey(url: string, scanId: string): string | undefined {
+export function extractScreenshotKey(url: string, _scanId: string): string | undefined {
   let path: string;
   try {
     path = decodeURIComponent(new URL(url).pathname);

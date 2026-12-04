@@ -4,7 +4,7 @@ WORKDIR /app
 ENV NEXT_TELEMETRY_DISABLED=1
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends procps \
+    && apt-get install -y --no-install-recommends procps xauth xvfb \
     && rm -rf /var/lib/apt/lists/*
 
 COPY package.json package-lock.json ./

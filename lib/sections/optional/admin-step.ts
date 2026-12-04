@@ -16,12 +16,14 @@ export interface AdminScreenSpec {
   instruction: string;
   /** Admin-relative URL, e.g. "edit.php?post_type=product". */
   urlPath: string;
-  /** One selector: the single control the figure points at. */
+  /** Curated DOM selector(s), comma-separated in priority order; falls back to Vision AI if absent. */
   highlightSelector: string;
   /** Label for the red box. */
   label: string;
   /** Callout shown under the figure. */
   calloutNote?: string;
+  /** Optional action ("click" skips same-URL dedupe for multi-part screens like Add Product). */
+  action?: "navigate" | "click";
 }
 
 export function buildAdminScreenStep(
@@ -37,7 +39,7 @@ export function buildAdminScreenStep(
     title: spec.title,
     instruction: spec.instruction,
     urlPath: spec.urlPath,
-    action: "navigate",
+    action: spec.action ?? "navigate",
     highlightSelectors: [spec.highlightSelector],
     labels: [spec.label],
     figureCaption: `Figure ${stepNumber} — ${spec.title}`,

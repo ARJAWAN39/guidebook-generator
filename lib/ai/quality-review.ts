@@ -19,12 +19,38 @@ function heuristicGuideReview(guidebook: GuidebookOutput, acceptedSteps: Execute
   const warnings: string[] = [];
   const text = guidebook.markdown.toLowerCase();
 
-  if (!text.includes("wordpress basics")) blockers.push("Guide does not teach WordPress basics.");
+  // Detect any unstripped [Bracket Token] placeholders, demo strings, or out-of-range Chapter N references
+  if (/(?<![!\\])\[[A-Z][A-Za-z0-9 +/&–—_-]{1,55}\](?![(:])/.test(guidebook.markdown)) {
+    blockers.push("Guide contains unstripped square-bracket annotation tokens in reader prose.");
+  }
+  if (/example\.test|guidebook demo (?:headline|button)/i.test(guidebook.markdown)) {
+    warnings.push("Guide contains placeholder demo text or example.test URL.");
+  }
+  let maxRenderedChapter = 0;
+  for (const m of guidebook.markdown.matchAll(/^##\s+(\d+)\.\s+/gm)) {
+    const n = parseInt(m[1], 10);
+    if (Number.isFinite(n) && n > maxRenderedChapter) maxRenderedChapter = n;
+  }
+  if (maxRenderedChapter > 0) {
+    for (const ref of guidebook.markdown.matchAll(/\bChapters?\s+(\d+)(?:\s+and\s+(\d+))?/gi)) {
+      const a = parseInt(ref[1], 10);
+      const b = ref[2] ? parseInt(ref[2], 10) : 0;
+      if (a > maxRenderedChapter || b > maxRenderedChapter) {
+        blockers.push(`Guide references Chapter ${Math.max(a, b)} when only ${maxRenderedChapter} chapters exist.`);
+        break;
+      }
+    }
+  }
+  if (/add and remove sections/i.test(guidebook.markdown) && !/\b(?:delete|remove)\b[\s\S]{0,120}\b(?:section|container)\b/i.test(guidebook.markdown)) {
+    warnings.push("Chapter 'Add and Remove Sections' omits instructions on removing a section.");
+  }
+
+  if (!text.includes("wordpress") && !text.includes("dashboard")) blockers.push("Guide does not teach WordPress basics.");
   if (!text.includes("do not touch")) blockers.push("Guide does not clearly list dangerous areas.");
   if (!/\bpreview\b/.test(text) || !/\bpublish|update\b/.test(text)) blockers.push("Guide does not explain preview and publish/update safety.");
   if (!/\bmedia\b/.test(text)) blockers.push("Guide does not explain media management.");
-  if (!text.includes("technical support") && !text.includes("shinjiru technology")) {
-    blockers.push("Guide does not include concluding technical support and agency contacts.");
+  if (!text.includes("shinjiru")) {
+    blockers.push("Guide does not include Shinjiru support guidance.");
   }
 
   // Check for abrupt cutoffs or unclosed code fences
@@ -75,7 +101,9 @@ export async function reviewGuidebookQuality(
   understanding?: SiteSystemUnderstanding,
 ): Promise<GuideQualityReport> {
   const heuristic = heuristicGuideReview(guidebook, acceptedSteps);
-  if (!detectLlmConfig()) return heuristic;
+  if (process.env.ENABLE_TEXT_AI === "0" || process.env.NODE_ENV === "test" || !detectLlmConfig()?.apiKey) {
+    return heuristic;
+  }
 
   try {
     const guideText = guidebook.markdown;
@@ -87,9 +115,8 @@ export async function reviewGuidebookQuality(
         {
           role: "system",
           content: `You are a strict final QA reviewer for client WordPress beginner guidebooks.
-Reject guides that are confusing for non-technical users, repeat screenshots, mention unverified workflows, omit WordPress basics, omit safe publishing rules, or fail to warn about dangerous admin areas.
+Reject guides that are confusing for non-technical users, leave raw [Square Bracket] tokens in prose, reference Chapter numbers higher than the actual number of chapters in the handbook, leak test domains like example.test, repeat identical screenshots for the same instruction, omit WordPress basics, omit safe publishing rules, or fail to warn about dangerous admin areas.
 Two figures may intentionally show the same page when each highlights a different target with a different caption (for example, the left sidebar and the top admin toolbar). Treat those as distinct teaching figures, not duplicates. Reject only when the target, caption, and instruction genuinely repeat.
-References to chapters outside this chapter-scoped draft are normal cross-references, not missing content.
 Return only JSON.`,
         },
         {

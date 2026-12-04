@@ -2,6 +2,8 @@ import type { Locator, Page } from "playwright";
 import type { PlanStep, SiteDiscoveryContext } from "../ai/planner";
 import type { ExecutedStep } from "../ai/synthesizer";
 import type { SectionModule } from "./types";
+import { closeFloatingStructurePanel, dismissBlockingModals, ensureEditorBootedFast, resetEditorWorkspace } from "./editor-recovery";
+import { aiClickTargetWithVision } from "../ai/vision-annotator";
 
 /**
  * Section 3 Elementor 2 — Structure Navigator (section-3-elementor-2.ts).
@@ -77,21 +79,22 @@ export const buildEl2Steps = (startIndex: number): { steps: PlanStep[]; nextInde
 };
 
 export async function waitForEl2Stable(page: Page): Promise<void> {
-  const tag = "section-3-elementor-2:stability";
-  await page.waitForFunction(
-    () => document.querySelectorAll("#elementor-navigator, .elementor-navigator__element").length > 0
-      || document.querySelectorAll(".elementor-element-wrapper").length > 5,
-    { timeout: 20000 },
-  ).catch(() => {
-    process.stdout.write(`[${tag}] navigator/panel not ready in 20s, proceeding\n`);
-  });
-  await page.waitForTimeout(800);
+  await ensureEditorBootedFast(page, 15000);
+  await page.waitForTimeout(300);
 }
 
 /** Interactive setup: open panel / expand first row as the step needs. */
 export async function prepareEl2Step(page: Page, stepKey: string): Promise<void> {
   await waitForEl2Stable(page);
+  await dismissBlockingModals(page, `el2:${stepKey}`);
   try {
+    await page.evaluate(() => {
+      const prev = document.querySelectorAll("[data-el2-expanded], [data-el2-widget]");
+      for (let i = 0; i < prev.length; i++) {
+        prev[i].removeAttribute("data-el2-expanded");
+        prev[i].removeAttribute("data-el2-widget");
+      }
+    }).catch(() => undefined);
     const panelOpen = async (): Promise<boolean> => {
       const nav = await page.$("#elementor-navigator");
       if (!nav) return false;
@@ -108,9 +111,19 @@ export async function prepareEl2Step(page: Page, stepKey: string): Promise<void>
       await page.waitForTimeout(600);
     }
     if (stepKey === "close-structure" && (await panelOpen())) {
-      await page.locator("header button[aria-label='Structure']").first().click({ timeout: 5000 }).catch(() => undefined);
-      await page.waitForTimeout(500);
+      await closeFloatingStructurePanel(page, "el2:close-structure");
     }
+    // Keep #elementor-navigator scrolled to the very top so the first section row (e.g. Hero)
+    // is guaranteed to be visible inside the panel viewport.
+    await page.evaluate(() => {
+      const nav = document.querySelector("#elementor-navigator") as HTMLElement | null;
+      if (!nav) return;
+      nav.scrollTop = 0;
+      const scrollables = nav.querySelectorAll("#elementor-navigator__elements, .elementor-navigator__elements");
+      for (let i = 0; i < scrollables.length; i++) {
+        (scrollables[i] as HTMLElement).scrollTop = 0;
+      }
+    }).catch(() => undefined);
     // v4 DOM fingerprint: compact aria-labels + deduped class inventory so
     // the rows/toggles section fits the log (previous verbose version was
     // truncated by giant CSS class strings). Flat evaluate, plain loops only.
@@ -154,7 +167,7 @@ export async function prepareEl2Step(page: Page, stepKey: string): Promise<void>
         if (r.width > 0 && r.height > 0) n++;
       }
       return n;
-    }).catch(() => -1);
+    }).then((v) => (typeof v === "number" ? v : -1)).catch(() => -1);
     const clickFirstToggle = (): Promise<string> => page.evaluate(() => {
       const nav = document.querySelector("#elementor-navigator");
       if (!nav) return "no-panel";
@@ -174,30 +187,76 @@ export async function prepareEl2Step(page: Page, stepKey: string): Promise<void>
     }).catch(() => "evaluate-failed" as const);
     const ensureTreeExpanded = async (): Promise<{ before: number; after: number }> => {
       const before = await visibleWidgetCount();
-      let attempted = false;
-      if (before <= 0) {
-        attempted = true;
-        // Primary: the panel's own Expand-all button opens every container
-        // at once (per-row toggles need hover-revealed inner icons that a
-        // div-level click never reaches).
-        const expandAll = page.locator("#elementor-navigator button[aria-label='Expand all elements']").first();
-        if (await expandAll.isVisible().catch(() => false)) {
-          await expandAll.click({ timeout: 4000 }).catch(() => undefined);
-          await page.waitForTimeout(800).catch(() => undefined);
-        } else {
-          await clickFirstToggle();
-        }
-      } else {
+      if (before > 0) {
+        // Stamp the parent container row that holds the first visible widget so 6.2 highlights the genuinely expanded row
+        await page.evaluate(() => {
+          const nav = document.querySelector("#elementor-navigator");
+          if (!nav) return;
+          const w = nav.querySelector(".elementor-navigator__element-widget") as HTMLElement | null;
+          const parentRow = w ? (w.parentElement?.closest(".elementor-navigator__element") as HTMLElement | null) : null;
+          const item = parentRow ? (parentRow.querySelector(":scope > .elementor-navigator__item") as HTMLElement | null) : null;
+          if (item) item.setAttribute("data-el2-expanded", "1");
+        }).catch(() => undefined);
         process.stdout.write(`[section-3-elementor-2:ensure-expanded] already expanded (${before} widgets visible), skipping clicks\n`);
+        return { before, after: before };
       }
-      await page.waitForTimeout(600).catch(() => undefined);
-      let after = await visibleWidgetCount();
-      if (attempted && after <= before) {
-        // Toggle may be hover-hidden: reveal it, then force-click via Playwright.
-        const row = page.locator("#elementor-navigator .elementor-navigator__element:not(.elementor-navigator__element-widget)").first();
-        await row.hover({ timeout: 3000 }).catch(() => undefined);
-        await row.locator(".elementor-navigator__element__list-toggle").first().click({ force: true, timeout: 4000 }).catch(() => undefined);
-        await page.waitForTimeout(600).catch(() => undefined);
+
+      // Iterate through the first top-level section/container rows until clicking a toggle actually reveals child widgets
+      let after = before;
+      await clickFirstToggle();
+      await page.waitForTimeout(350).catch(() => undefined);
+      after = await visibleWidgetCount();
+
+      const rowLocator = page.locator("#elementor-navigator .elementor-navigator__element:not(.elementor-navigator__element-widget)");
+      if (after <= 0 && typeof rowLocator.count === "function" && typeof rowLocator.nth === "function") {
+        const topRowCount = await rowLocator.count().catch(() => 0);
+        const limit = Math.min(topRowCount, 5);
+        for (let rIdx = 0; rIdx < limit && after <= 0; rIdx++) {
+          const row = rowLocator.nth(rIdx);
+          await row.hover({ timeout: 2000 }).catch(() => undefined);
+          const toggle = row.locator(".elementor-navigator__element__list-toggle, [class*='toggle'], svg, i").first();
+          await toggle.click({ force: true, timeout: 2500 }).catch(() => undefined);
+          await page.waitForTimeout(350).catch(() => undefined);
+          after = await visibleWidgetCount();
+          if (after > 0) {
+            await row
+              .locator(":scope > .elementor-navigator__item")
+              .first()
+              .evaluate((el) => el.setAttribute("data-el2-expanded", "1"))
+              .catch(() => undefined);
+            break;
+          }
+        }
+      } else if (after <= 0) {
+        const firstRow = rowLocator.first();
+        if (typeof firstRow.hover === "function") {
+          await firstRow.hover({ timeout: 2000 }).catch(() => undefined);
+        }
+        if (typeof firstRow.locator === "function") {
+          await firstRow.locator(".elementor-navigator__element__list-toggle").first().click({ force: true, timeout: 3000 }).catch(() => undefined);
+        }
+        await page.waitForTimeout(400).catch(() => undefined);
+        after = await visibleWidgetCount();
+      }
+
+      if (after > 0) {
+        await page.evaluate(() => {
+          const nav = document.querySelector("#elementor-navigator");
+          if (!nav || nav.querySelector("[data-el2-expanded='1']")) return;
+          const w = nav.querySelector(".elementor-navigator__element-widget") as HTMLElement | null;
+          const parentRow = w ? (w.parentElement?.closest(".elementor-navigator__element") as HTMLElement | null) : null;
+          const item = parentRow ? (parentRow.querySelector(":scope > .elementor-navigator__item") as HTMLElement | null) : null;
+          if (item) item.setAttribute("data-el2-expanded", "1");
+        }).catch(() => undefined);
+      } else if (typeof page.screenshot === "function") {
+        // AI Set-of-Mark fallback when Elementor v4 uses custom React/MUI tree toggles without legacy classes
+        await aiClickTargetWithVision(
+          page,
+          "el2-ai-expand",
+          "Expand First Section Row in Structure Panel",
+          "Click the small expand arrow chevron next to the first section/container row inside the floating Structure panel to reveal its nested widgets.",
+          "Section Expand Arrow",
+        ).catch(() => undefined);
         after = await visibleWidgetCount();
       }
       return { before, after };
@@ -219,8 +278,24 @@ export async function prepareEl2Step(page: Page, stepKey: string): Promise<void>
     }
     if (stepKey === "select-widget" && (await panelOpen())) {
       const row = page.locator("#elementor-navigator .elementor-navigator__element-widget > .elementor-navigator__item").first();
-      await row.click({ force: true, timeout: 5000 }).catch(() => undefined);
-      await page.waitForTimeout(400);
+      const canCheckVis = typeof row.isVisible === "function";
+      const rowVisible = canCheckVis ? await row.isVisible({ timeout: 1500 }).catch(() => false) : true;
+      if (rowVisible) {
+        if (typeof row.evaluate === "function") {
+          await row.evaluate((el) => el.setAttribute("data-el2-widget", "1")).catch(() => undefined);
+        }
+        await row.click({ force: true, timeout: 5000 }).catch(() => undefined);
+        await page.waitForTimeout(500);
+      } else {
+        await aiClickTargetWithVision(
+          page,
+          "el2-ai-select-widget",
+          "Select a Widget Row in Structure Panel",
+          "Click a nested widget row (such as Heading, Image, Text, or Button) inside the Structure panel tree so its settings open in the left panel.",
+          "Widget Row",
+        ).catch(() => undefined);
+      }
+      await dismissBlockingModals(page, "el2:select-widget:after-click");
       const dataId = await page.evaluate(() => {
         const frame = document.querySelector("#elementor-preview-iframe") as HTMLIFrameElement | null;
         const doc = frame?.contentDocument;
@@ -251,52 +326,63 @@ export async function restoreEl2Step(page: Page, stepKey: string): Promise<void>
   try {
     const open = await page.$("#elementor-navigator");
     if (open && (await open.isVisible().catch(() => false))) {
-      await page.click("header button[aria-label='Structure']");
-      await page.waitForTimeout(300);
+      const closedViaEval = await closeFloatingStructurePanel(page, tag);
+      if (!closedViaEval) {
+        await page.click("header button[aria-label='Structure']");
+        await page.waitForTimeout(300);
+      }
     }
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
     throw new Error(`${tag}: panel close failed (${detail})`);
   }
   const dataId = selectedByPage.get(page);
-  if (!dataId) return;
-  await page.keyboard.press("Escape").catch(() => {
-    process.stdout.write(`[${tag}] Escape keypress failed, verifying state anyway\n`);
-  });
-  await page.waitForTimeout(300);
-  const stillActive = await page.evaluate((id) => {
-    const frame = document.querySelector("#elementor-preview-iframe") as HTMLIFrameElement | null;
-    const doc = frame?.contentDocument;
-    if (!doc) return null;
-    const el = doc.querySelector(`[data-id="${id}"]`);
-    if (!el) return false;
-    return (el.className || "").toString().indexOf("-active") !== -1;
-  }, dataId).catch(() => null);
-  if (stillActive === null) {
-    throw new Error(`${tag}: could not verify deselect (Widget Row)`);
-  }
-  if (stillActive) {
-    // Last resort: focus neutral panel chrome, then re-check.
-    const header = await page.$("#elementor-navigator__header").catch(() => null);
-    if (header) {
-      await header.click({ force: true }).catch(() => {
-        process.stdout.write(`[${tag}] neutral-focus click failed, re-checking anyway\n`);
-      });
-    }
+  if (dataId) {
+    await page.keyboard.press("Escape").catch(() => {
+      process.stdout.write(`[${tag}] Escape keypress failed, verifying state anyway\n`);
+    });
     await page.waitForTimeout(300);
-    const again = await page.evaluate((id) => {
-      const frame = document.querySelector("#elementor-preview-iframe") as HTMLIFrameElement | null;
-      const doc = frame?.contentDocument;
-      if (!doc) return null;
-      const el = doc.querySelector(`[data-id="${id}"]`);
-      if (!el) return false;
-      return (el.className || "").toString().indexOf("-active") !== -1;
-    }, dataId).catch(() => null);
-    if (again !== false) {
-      throw new Error(`${tag}: element still selected after deselect (Widget Row)`);
+    const stillActive = await page
+      .evaluate((id) => {
+        const frame = document.querySelector("#elementor-preview-iframe") as HTMLIFrameElement | null;
+        const doc = frame?.contentDocument;
+        if (!doc) return null;
+        const el = doc.querySelector(`[data-id="${id}"]`);
+        if (!el) return false;
+        return (el.className || "").toString().indexOf("-active") !== -1;
+      }, dataId)
+      .catch(() => null);
+    if (stillActive === null) {
+      throw new Error(`${tag}: could not verify deselect (Widget Row)`);
     }
+    if (stillActive) {
+      const header = await page.$("#elementor-navigator__header").catch(() => null);
+      if (header) {
+        await header.click({ force: true }).catch(() => {
+          process.stdout.write(`[${tag}] neutral-focus click failed, re-checking anyway\n`);
+        });
+      }
+      await page.waitForTimeout(300);
+      const again = await page
+        .evaluate((id) => {
+          const frame = document.querySelector("#elementor-preview-iframe") as HTMLIFrameElement | null;
+          const doc = frame?.contentDocument;
+          if (!doc) return null;
+          const el = doc.querySelector(`[data-id="${id}"]`);
+          if (!el) return false;
+          return (el.className || "").toString().indexOf("-active") !== -1;
+        }, dataId)
+        .catch(() => null);
+      if (again !== false) {
+        throw new Error(`${tag}: element still selected after deselect (Widget Row)`);
+      }
+    }
+    selectedByPage.delete(page);
   }
-  selectedByPage.delete(page);
+  if (stepKey === "close-structure") {
+    // Return left sidebar from "Edit Heading" back to "Elements" so subsequent chapters start clean
+    await resetEditorWorkspace(page, { tag: "el2:restore:final" });
+  }
 }
 
 export interface El2AnnotationResult {
@@ -305,10 +391,53 @@ export interface El2AnnotationResult {
 }
 
 const EL2_TARGETS: Record<string, { selectors: string[]; texts: Array<string | null>; labels: string[]; inPanel: boolean }> = {
-  "open-structure": { selectors: ["header button[aria-label='Structure']"], texts: [null], labels: ["Structure Panel"], inPanel: false },
-  "expand-container": { selectors: ["#elementor-navigator .elementor-navigator__element-container:not(.elementor-navigator__element-widget) > .elementor-navigator__item", "#elementor-navigator .elementor-navigator__element:not(.elementor-navigator__element-widget) > .elementor-navigator__item", "#elementor-navigator .elementor-navigator__element:not(.elementor-navigator__element-widget)"], texts: [null, null, null], labels: ["Section Row"], inPanel: true },
-  "select-widget": { selectors: ["#elementor-navigator .elementor-navigator__element-widget > .elementor-navigator__item", "#elementor-navigator .elementor-navigator__element-widget", "#elementor-navigator .elementor-navigator__element"], texts: [null, null, null], labels: ["Widget Row"], inPanel: true },
-  "close-structure": { selectors: ["header button[aria-label='Structure']"], texts: [null], labels: ["Close Panel"], inPanel: false },
+  "open-structure": {
+    selectors: [
+      "header button[aria-label='Structure']",
+      "header button[aria-label='Navigator']",
+      "#elementor-panel-footer-navigator",
+      ".elementor-panel-footer-tool#elementor-panel-footer-navigator",
+      "button[aria-label*='Structure' i]",
+      "button[aria-label*='Navigator' i]",
+      ".eicon-navigator",
+    ],
+    texts: [null, null, null, null, null, null, null],
+    labels: ["Structure Panel"],
+    inPanel: false,
+  },
+  "expand-container": {
+    selectors: [
+      "#elementor-navigator [data-el2-expanded='1']",
+      "#elementor-navigator .elementor-navigator__element:not(.elementor-navigator__element-widget) > .elementor-navigator__item",
+    ],
+    texts: [null, null],
+    labels: ["Section Row"],
+    inPanel: true,
+  },
+  "select-widget": {
+    selectors: [
+      "#elementor-navigator [data-el2-widget='1']",
+      "#elementor-navigator .elementor-navigator__element-widget > .elementor-navigator__item",
+      "#elementor-navigator .elementor-navigator__element-widget",
+    ],
+    texts: [null, null, null],
+    labels: ["Widget Row"],
+    inPanel: true,
+  },
+  "close-structure": {
+    selectors: [
+      "header button[aria-label='Structure']",
+      "header button[aria-label='Navigator']",
+      "#elementor-panel-footer-navigator",
+      ".elementor-panel-footer-tool#elementor-panel-footer-navigator",
+      "button[aria-label*='Structure' i]",
+      "button[aria-label*='Navigator' i]",
+      ".eicon-navigator",
+    ],
+    texts: [null, null, null, null, null, null, null],
+    labels: ["Close Panel"],
+    inPanel: false,
+  },
 };
 
 export async function annotateEl2Step(page: Page, stepKey: string): Promise<El2AnnotationResult> {
@@ -321,26 +450,37 @@ export async function annotateEl2Step(page: Page, stepKey: string): Promise<El2A
       const vw = window.innerWidth;
       const vh = window.innerHeight;
       const drawn: string[] = [];
-      // Single most-precise box only: collect the smallest visible match
-      // across all selectors (a broad wrapper must never add a second box
-      // around the precise row — that rendered "Section Row + Section Row").
-      let best: { el: HTMLElement; left: number; top: number; width: number; height: number; right: number; bottom: number; area: number; s: number } | null = null;
-      for (let s = 0; s < selectors.length; s++) {
+      // Strict selector priority order (first visible, in-viewport match wins):
+      //   - When inPanel=false (6.1/6.4 Structure toggle button): NEVER match buttons inside #elementor-navigator
+      //     or Close ("X") buttons (fixing the bug where area < best.area picked Close Structure!).
+      //   - When inPanel=true (6.2/6.3 Navigator tree rows): require the row to sit strictly inside
+      //     #elementor-navigator's visible bounds AND inside the browser viewport (0..vh-12) so off-screen
+      //     rows never clamp a stray arrow to the bottom of the screen!
+      const navEl = document.querySelector("#elementor-navigator") as HTMLElement | null;
+      const navRect = navEl ? navEl.getBoundingClientRect() : null;
+      let best: { el: HTMLElement; left: number; top: number; width: number; height: number; right: number; bottom: number; s: number } | null = null;
+      for (let s = 0; s < selectors.length && !best; s++) {
         const els = document.querySelectorAll(selectors[s]);
         for (let e = 0; e < els.length; e++) {
           const h = els[e] as HTMLElement;
           const style = window.getComputedStyle(h);
           if (style.display === "none" || style.visibility === "hidden" || style.opacity === "0") continue;
           const r = h.getBoundingClientRect();
-          if (r.width === 0 || r.height === 0) continue;
+          if (r.width < 8 || r.height < 8) continue;
+          if (r.top < 2 || r.bottom > vh - 8 || r.left < 2 || r.right > vw - 2) continue;
           const wantText = texts[s];
           if (wantText && (h.innerText || "").indexOf(wantText) === -1) continue;
-          // Panel steps must resolve inside the Navigator panel.
-          if (inPanel && !h.closest("#elementor-navigator")) continue;
-          const area = r.width * r.height;
-          if (!best || area < best.area) {
-            best = { el: h, left: r.left, top: r.top, width: r.width, height: r.height, right: r.right, bottom: r.bottom, area, s };
+          if (inPanel) {
+            if (!h.closest("#elementor-navigator")) continue;
+            if (navRect && (r.top < navRect.top + 16 || r.bottom > Math.min(navRect.bottom - 4, vh - 12))) continue;
+          } else {
+            // Toolbar button: never match anything inside the floating Structure window or any Close button
+            if (h.closest("#elementor-navigator, .elementor-navigator")) continue;
+            const aria = ((h.getAttribute("aria-label") || h.getAttribute("title") || "") + " " + ((h.className || "") as unknown as string)).toLowerCase();
+            if (aria.indexOf("close") !== -1) continue;
           }
+          best = { el: h, left: r.left, top: r.top, width: r.width, height: r.height, right: r.right, bottom: r.bottom, s };
+          break;
         }
       }
       if (best) {

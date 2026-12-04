@@ -3,10 +3,24 @@ import type { AutomationPlan } from "../ai/planner";
 import type { GuidebookOutput } from "../ai/synthesizer";
 import type { SiteSystemUnderstanding } from "../ai/system-understanding";
 
+export const GUIDE_PROFILES = ["informative", "ecommerce", "full"] as const;
+export type GuideProfile = (typeof GUIDE_PROFILES)[number];
+
+export const GUIDE_ADDONS = ["blog", "menus", "users", "elementor_advanced"] as const;
+export type GuideAddon = (typeof GUIDE_ADDONS)[number];
+
+export interface GuideSelection {
+  profile: GuideProfile;
+  addons?: GuideAddon[];
+}
+
 export interface ScanLimits {
   maxUrls: number;
   maxDurationMinutes: number;
   maxArtifactBytes: number;
+  guideProfile?: GuideProfile;
+  guideAddons?: GuideAddon[];
+  hiddenChapters?: string[];
 }
 
 export const DEFAULT_SCAN_LIMITS: ScanLimits = {
@@ -20,8 +34,11 @@ export const createScanSchema = z.object({
   siteUrl: z.string().trim().url().max(2_048).optional(),
   username: z.string().trim().min(1).max(320).optional(),
   password: z.string().min(1).max(1_024).optional(),
+  apiKey: z.string().trim().min(1).max(128).optional(),
   prompt: z.string().trim().max(5_000).optional(),
   fastTestMode: z.boolean().optional(),
+  guideProfile: z.enum(GUIDE_PROFILES).optional(),
+  guideAddons: z.array(z.enum(GUIDE_ADDONS)).max(GUIDE_ADDONS.length).optional(),
   limits: z
     .object({
       maxUrls: z.number().int().min(10).max(10_000).optional(),
@@ -140,6 +157,16 @@ export interface CoverageReport {
   capturedWorkflows: number;
 }
 
+export interface ScanFindingEntry {
+  id: string;
+  severity: "info" | "warning" | "error";
+  kind: string;
+  url?: string;
+  message: string;
+  metadata: Record<string, unknown>;
+  createdAt: string;
+}
+
 export interface ScanSnapshot {
   id: string;
   siteUrl: string;
@@ -168,9 +195,11 @@ export interface ScanSnapshot {
     skipped: number;
   };
   recentLinks: LinkCheck[];
+  recentFindings?: ScanFindingEntry[];
 }
 
 export interface ScanCredentials {
-  username: string;
-  password: string;
+  username?: string;
+  password?: string;
+  apiKey?: string;
 }
