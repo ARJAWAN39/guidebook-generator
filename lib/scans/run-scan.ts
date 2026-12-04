@@ -1326,6 +1326,20 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
               }
             }
           }
+          if (planStep.id === "opt-ecom-product-acf" && annotationResult.count === 0) {
+            process.stdout.write(
+              `[${tabName.toUpperCase()} Step ${stepNum}/${planSteps.length}] ${planStep.title} -> No ACF field group attached to Products on this site; skipping cleanly\n`,
+            );
+            return {
+              step: planStep,
+              success: false,
+              pageTitle: await targetPage.title().catch(() => ""),
+              currentUrl: targetPage.url(),
+              evidenceQuality: "excluded",
+              exclusionReason: "No ACF custom field group is attached to the Products editor on this site.",
+              evidence: { buttons: [], headings: [], tableRows: [], tabs: [] },
+            };
+          }
           if (!isUnannotatedStep && annotationResult.count === 0) {
             stepSomUsed = true;
             process.stdout.write(`[${tabName.toUpperCase()} Step ${stepNum}/${planSteps.length}] ${planStep.title} -> DOM missed after retry; Vision AI (Set-of-Mark) fallback taking over (instruction locked)\n`);

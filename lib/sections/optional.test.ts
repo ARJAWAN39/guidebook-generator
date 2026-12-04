@@ -173,4 +173,40 @@ describe("capability-gated optional modules", () => {
       expect(formSteps[0].preferPlanHighlights).toBe(true);
     });
   });
+
+  it("adds ACF Custom Product Fields and direct HPOS Orders URL when detected on an E-Commerce site", () => {
+    const ACF_SHOP_CTX = {
+      siteUrl: "https://med.test/wp-admin",
+      adminUrl: "https://med.test/wp-admin/",
+      adminMenus: [
+        {
+          title: "WooCommerce",
+          url: "admin.php?page=wc-admin",
+          subItems: [{ title: "Orders", url: "admin.php?page=wc-orders" }],
+        },
+        { title: "Products", url: "edit.php?post_type=product" },
+        { title: "ACF", url: "edit.php?post_type=acf-field-group" },
+      ],
+      detectedComponents: ["woocommerce", "elementor"],
+      postTypes: ["product", "shop_coupon", "acf-field-group"],
+    };
+
+    withEnv(() => {
+      const sections = guideSections(ACF_SHOP_CTX, undefined, { profile: "ecommerce" });
+      const steps = planGuideSteps(ACF_SHOP_CTX, () => undefined, sections);
+      const ecomSteps = steps.filter((s) => s.id.startsWith("opt-ecom-"));
+      expect(ecomSteps.map((s) => s.id)).toEqual([
+        "opt-ecom-products",
+        "opt-ecom-add-product",
+        "opt-ecom-product-acf",
+        "opt-ecom-product-price",
+        "opt-ecom-product-image",
+        "opt-ecom-categories",
+        "opt-ecom-orders",
+        "opt-ecom-coupons",
+      ]);
+      const ordersStep = ecomSteps.find((s) => s.id === "opt-ecom-orders");
+      expect(ordersStep?.urlPath).toBe("admin.php?page=wc-orders");
+    });
+  });
 });

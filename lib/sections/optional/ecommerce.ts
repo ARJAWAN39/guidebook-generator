@@ -28,6 +28,33 @@ function hasCouponsEnabled(ctx: SiteDiscoveryContext): boolean {
   return false;
 }
 
+function hasAcfPlugin(ctx: SiteDiscoveryContext): boolean {
+  const signal = [
+    ...(ctx.detectedComponents || []),
+    ...(ctx.postTypes || []),
+  ]
+    .join(" ")
+    .toLowerCase();
+  if (/advanced-custom-fields|acf-field-group|\bacf\b/.test(signal)) return true;
+  for (const menu of ctx.adminMenus || []) {
+    if (/post_type=acf-field-group|\bacf\b|custom fields/i.test(`${menu.title || ""} ${menu.url || ""}`)) return true;
+    for (const sub of menu.subItems || []) {
+      if (/post_type=acf-field-group/i.test(sub.url || "")) return true;
+    }
+  }
+  return false;
+}
+
+function resolveOrdersUrlPath(ctx: SiteDiscoveryContext): string {
+  for (const menu of ctx.adminMenus || []) {
+    if (/page=wc-orders/i.test(menu.url || "")) return "admin.php?page=wc-orders";
+    for (const sub of menu.subItems || []) {
+      if (/page=wc-orders/i.test(sub.url || "")) return "admin.php?page=wc-orders";
+    }
+  }
+  return "edit.php?post_type=shop_order";
+}
+
 function specs(ctx: SiteDiscoveryContext): AdminScreenSpec[] {
   const list: AdminScreenSpec[] = [
     {
@@ -37,8 +64,8 @@ function specs(ctx: SiteDiscoveryContext): AdminScreenSpec[] {
       highlightSelector: 'a.page-title-action, a[href*="post-new.php?post_type=product"]',
       label: "Add New Product",
       instruction:
-        "1. In the left sidebar, click **Products → All Products** to view your store catalogue (SKU, stock status, price, and category).\n2. Click **Add new product** at the top to create a new listing, or click any product name in the table to edit an existing item.",
-      calloutNote: "Use Add new product for a new item, or click an existing product title to update its price or stock.",
+        "1. In the left sidebar, click **Products → All Products** to view your store catalogue (stock status, category, and filters).\n2. Click **Add new product** at the top to create a new listing, or click any product name in the table to edit an existing item.",
+      calloutNote: "Use Add new product for a new item, or click an existing product title to update its details or stock.",
     },
     {
       id: "opt-ecom-add-product",
@@ -51,6 +78,23 @@ function specs(ctx: SiteDiscoveryContext): AdminScreenSpec[] {
         "1. Type the clear customer-facing **Product name** in the top field.\n2. Enter the product description in the main editor below. Nothing appears on the live store until you click **Publish**.",
       calloutNote: "Keep product names short and searchable — customers see this exact title on the store page.",
     },
+  ];
+
+  if (hasAcfPlugin(ctx)) {
+    list.push({
+      id: "opt-ecom-product-acf",
+      title: "Fill Custom Product Fields (ACF)",
+      urlPath: "post-new.php?post_type=product",
+      action: "click",
+      highlightSelector: '.postbox.acf-postbox, [id^="acf-group_"], .acf-fields',
+      label: "Custom Product Fields (ACF)",
+      instruction:
+        "1. Scroll to the **Custom Fields** box below the description — these fields populate your store's custom product layout (such as subtitle, technical specifications, or downloadable brochure link).\n2. Fill in only the fields needed for this item. Never edit **ACF → Field Groups** in the left sidebar.",
+      calloutNote: "Enter product content here only — editing ACF Field Groups in the left menu can break page layouts.",
+    });
+  }
+
+  list.push(
     {
       id: "opt-ecom-product-price",
       title: "Set Price & Stock (Product Data)",
@@ -59,7 +103,7 @@ function specs(ctx: SiteDiscoveryContext): AdminScreenSpec[] {
       highlightSelector: '#woocommerce-product-data, #_regular_price, .woocommerce_options_panel, [data-template-block-id="product-pricing-group-field"]',
       label: "Product Data — Price & Stock",
       instruction:
-        "1. Scroll down to the **Product data** box and open the **General** tab to enter the **Regular price** (and optional **Sale price**).\n2. Open the **Inventory** tab in the same box to enter the **SKU** and set **Stock status** (*In stock* or *Out of stock*).",
+        "1. Scroll down to the **Product data** box and open the **General** tab to enter the **Regular price** and optional **Sale price** (leave blank if this product is an enquiry-only catalogue item).\n2. Open the **Inventory** tab in the same box to enter the **SKU** and set **Stock status** (*In stock* or *Out of stock*).",
       calloutNote: "Prices and stock status go live immediately after you click Publish or Update.",
     },
     {
@@ -71,7 +115,7 @@ function specs(ctx: SiteDiscoveryContext): AdminScreenSpec[] {
       label: "Product Image",
       instruction:
         "1. In the right sidebar, tick the appropriate **Product categories** and click **Set product image** to upload the main photo (use **Product gallery** below it for extra angles).\n2. Click **Save Draft** to preview safely, or click **Publish** (or **Update**) in the top-right box to make the product live.",
-      calloutNote: "Always check the product photo, price, and stock before clicking Publish.",
+      calloutNote: "Always check the product photo, custom fields, and categories before clicking Publish.",
     },
     {
       id: "opt-ecom-categories",
@@ -86,14 +130,14 @@ function specs(ctx: SiteDiscoveryContext): AdminScreenSpec[] {
     {
       id: "opt-ecom-orders",
       title: "View & Manage Customer Orders",
-      urlPath: "edit.php?post_type=shop_order",
+      urlPath: resolveOrdersUrlPath(ctx),
       highlightSelector: '#wc-orders-filter table.wp-list-table, #posts-filter table.wp-list-table, .wc-orders-list-table, .woocommerce-BlankState, .wrap .wp-list-table',
       label: "Customer Orders",
       instruction:
         "1. Open **WooCommerce → Orders** in the left sidebar to see incoming customer purchases, payment status, and order totals.\n2. Click an order number to review shipping details and update its status (for example, from **Processing** to **Completed** once dispatched).",
       calloutNote: "Treat Orders as a fulfilment record — never edit product catalogue prices from an order screen.",
     },
-  ];
+  );
 
   if (hasCouponsEnabled(ctx)) {
     list.push({
@@ -132,7 +176,7 @@ function renderEcommerceChapter(ctx: GuideRenderContext, steps: ExecutedStep[]):
     md += `${ctx.renderScreenshot(step, title, `${chapter}.${index}`)}\n`;
   }
 
-  md += `> Never change WooCommerce **Settings → Payments, Shipping, or Tax** without contacting Shinjiru Support. Do not delete products that have past customer orders — change their status to **Draft** instead.\n\n`;
+  md += `> Never change WooCommerce **Settings → Payments, Shipping, or Tax** and never edit **ACF → Field Groups** without contacting Shinjiru Support. Do not delete products that have past customer orders — change their status to **Draft** instead.\n\n`;
   md += `*Tip: After publishing or updating a product price, open the product page in a private/incognito browser window to confirm the price, photo, and stock display properly.*\n\n`;
   return md;
 }
