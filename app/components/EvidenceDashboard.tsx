@@ -126,8 +126,26 @@ export default function EvidenceDashboard({ snapshot, session, onReset, onSnapsh
   const htmlContent = useMemo(() => {
     if (!handbookMarkdown) return "";
     try {
+      const escapeAttr = (value: string) =>
+        value.replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch] || ch);
+      const renderer = new marked.Renderer();
+      renderer.html = () => "";
+      renderer.link = ({ href, title, tokens }) => {
+        const text = renderer.parser.parseInline(tokens);
+        const safeHref = href.startsWith("#") || /^https?:\/\//i.test(href) ? escapeAttr(href) : "#";
+        const safeTitle = title ? ` title="${escapeAttr(title)}"` : "";
+        return `<a href="${safeHref}"${safeTitle} rel="noopener noreferrer">${text}</a>`;
+      };
+      renderer.image = ({ href, text }) => {
+        const safeSrc =
+          href.startsWith("/api/scans/") || /^data:image\/(?:png|jpeg|webp);base64,/i.test(href)
+            ? escapeAttr(href)
+            : "";
+        if (!safeSrc) return "";
+        return `<img src="${safeSrc}" alt="${escapeAttr(text || "Guidebook screenshot")}">`;
+      };
       let chapterIndex = 0;
-      return (marked.parse(handbookMarkdown, { async: false }) as string).replace(/<h2(?:\s[^>]*)?>([\s\S]*?)<\/h2>/g, (_heading, content) => {
+      return (marked.parse(handbookMarkdown, { async: false, renderer }) as string).replace(/<h2(?:\s[^>]*)?>([\s\S]*?)<\/h2>/g, (_heading, content) => {
         chapterIndex += 1;
         return `<h2 id="chapter-${chapterIndex}">${content}</h2>`;
       });

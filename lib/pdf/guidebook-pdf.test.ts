@@ -202,10 +202,11 @@ describe("guidebook PDF", () => {
         ].join("\n"),
       },
     };
-    const html = await buildGuidebookHtml(previewSnapshot, { mode: "preview" });
+    const html = await buildGuidebookHtml(previewSnapshot, { mode: "preview", scriptNonce: "test-nonce-123" });
     expect(html).toContain('id="guidebook-print-css"');
     expect(html).toContain('data-pagedjs-ignore');
-    expect(html).toContain('src="/api/assets/pagedjs');
+    expect(html).toContain('src="/api/assets/pagedjs?v=0.4.3" nonce="test-nonce-123"');
+    expect(html).toContain('<script nonce="test-nonce-123">');
     expect(html).toContain('src="/brand/shinjiru-logo.png"');
     expect(html).toContain('src="/api/scans/scan-preview-1/screens/scans/scan-preview-1/screens/step-1.png"');
     expect(html).not.toContain("https://evil.example/track.png");

@@ -20,7 +20,7 @@ export async function POST(request: Request) {
       },
     );
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Logout failed";
-    return NextResponse.json({ error: message }, { status: 500 });
+    console.error("Logout failed", error);
+    return NextResponse.json({ error: "Logout failed" }, { status: 500 });
   }
 }

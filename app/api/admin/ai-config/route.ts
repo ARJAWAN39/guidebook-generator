@@ -10,6 +10,7 @@ import {
 } from "@/lib/scans/db";
 import { callLlm, getLastLlmCallTelemetry, syncRuntimeAiEnv, testProviderById } from "@/lib/ai/provider";
 import { HttpBodyError, readJsonBody } from "@/lib/scans/http";
+import { assertPublicHttpUrl } from "@/lib/scans/security";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -183,6 +184,11 @@ export async function POST(request: Request) {
       if (!name) return NextResponse.json({ error: "Provider name is required" }, { status: 400 });
       if (!baseUrl || !isValidHttpUrl(baseUrl)) {
         return NextResponse.json({ error: "Enter a valid http:// or https:// base URL" }, { status: 400 });
+      }
+      try {
+        await assertPublicHttpUrl(baseUrl);
+      } catch {
+        return NextResponse.json({ error: "Custom provider base URL must resolve to a public address" }, { status: 400 });
       }
       if (!model) return NextResponse.json({ error: "Model ID is required" }, { status: 400 });
 

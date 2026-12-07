@@ -16,7 +16,19 @@ const SAFE_AJAX_ACTIONS = new Set([
   "get-community-events",
 ]);
 const UNSAFE_AJAX_PATTERNS = /save_builder|autosave|save_document|"publish"|publish_post|delete_post|trash|wp_autosave/i;
+const CHECKED_HOST_TTL_MS = 30_000;
+const MAX_CHECKED_HOSTS = 2_000;
+const ALLOWED_NON_HTTP_SCHEMES = new Set(["data:", "blob:", "about:"]);
 const checkedHosts = new Map<string, number>();
+
+export function isAllowedBrowserScheme(url: string): boolean {
+  if (url.startsWith("http://") || url.startsWith("https://")) return true;
+  try {
+    return ALLOWED_NON_HTTP_SCHEMES.has(new URL(url).protocol);
+  } catch {
+    return false;
+  }
+}
 
 export function isSafeAjaxPostBody(body: string | null | undefined): boolean {
   if (!body) return false;
@@ -100,7 +112,12 @@ export async function installBrowserGuards(
     const request = route.request();
     const url = request.url();
     if (!url.startsWith("http://") && !url.startsWith("https://")) {
-      await safeContinue(route);
+      if (isAllowedBrowserScheme(url)) {
+        await safeContinue(route);
+      } else {
+        await options.onBlocked?.({ method: request.method(), url, reason: "Blocked non-HTTP(S) scheme" });
+        await safeAbort(route);
+      }
       return;
     }
 
@@ -190,9 +207,12 @@ export async function installBrowserGuards(
     try {
       const parsed = new URL(url);
       const cacheKey = `${parsed.protocol}//${parsed.host}`;
-      if (!checkedHosts.has(cacheKey)) {
+      const now = Date.now();
+      const cachedAt = checkedHosts.get(cacheKey);
+      if (cachedAt === undefined || now - cachedAt > CHECKED_HOST_TTL_MS) {
         await assertPublicHttpUrl(parsed);
-        checkedHosts.set(cacheKey, Date.now());
+        if (checkedHosts.size >= MAX_CHECKED_HOSTS) checkedHosts.clear();
+        checkedHosts.set(cacheKey, now);
       }
     } catch (error) {
       await options.onBlocked?.({

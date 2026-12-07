@@ -151,6 +151,15 @@ export interface DeveloperSystemSnapshot {
 }
 
 function inspectWorkerContainer(containerName: string): Promise<DeveloperSystemSnapshot["worker"]> {
+  if (process.env.WORKER_CONTROL_ENABLED !== "true") {
+    return Promise.resolve({
+      available: false,
+      running: false,
+      status: "disabled",
+      container: containerName,
+      detail: "Docker socket control is disabled",
+    });
+  }
   return new Promise((resolve) => {
     const req = http.request(
       {

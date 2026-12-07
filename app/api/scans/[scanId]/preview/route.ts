@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { NextResponse } from "next/server";
 import { getScanSnapshot } from "@/lib/scans/db";
 import { ownsScan } from "@/lib/scans/session";
@@ -30,11 +31,24 @@ export async function GET(request: Request, { params }: { params: Promise<{ scan
       });
     }
 
-    const html = await buildGuidebookHtml(snapshot, { mode: "preview" });
+    const scriptNonce = randomBytes(16).toString("base64");
+    const html = await buildGuidebookHtml(snapshot, { mode: "preview", scriptNonce });
+    const csp = [
+      "default-src 'none'",
+      `script-src 'self' 'nonce-${scriptNonce}'`,
+      "style-src 'unsafe-inline'",
+      "img-src 'self' data:",
+      "font-src 'self'",
+      "connect-src 'none'",
+      "form-action 'none'",
+      "base-uri 'none'",
+      "frame-ancestors 'self'",
+    ].join("; ");
     return new NextResponse(html, {
       headers: {
         "Content-Type": "text/html; charset=utf-8",
         "Cache-Control": "no-store, private",
+        "Content-Security-Policy": csp,
         "X-Frame-Options": "SAMEORIGIN",
         "X-Guidebook-Template": GUIDEBOOK_PDF_TEMPLATE_VERSION,
       },

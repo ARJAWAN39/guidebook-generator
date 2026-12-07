@@ -10,6 +10,36 @@ interface GuidebookViewProps {
   onReset: () => void;
 }
 
+function escapeHtmlAttr(value: string): string {
+  return value.replace(/[&<>"']/g, (ch) => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;",
+  })[ch] || ch);
+}
+
+function renderSafeMarkdown(markdown: string): string {
+  const renderer = new marked.Renderer();
+  renderer.html = () => "";
+  renderer.link = ({ href, title, tokens }) => {
+    const text = renderer.parser.parseInline(tokens);
+    const safeHref = href.startsWith("#") || /^https?:\/\//i.test(href) ? escapeHtmlAttr(href) : "#";
+    const safeTitle = title ? ` title="${escapeHtmlAttr(title)}"` : "";
+    return `<a href="${safeHref}"${safeTitle} rel="noopener noreferrer">${text}</a>`;
+  };
+  renderer.image = ({ href, text }) => {
+    const safeSrc =
+      href.startsWith("/api/scans/") || /^data:image\/(?:png|jpeg|webp);base64,/i.test(href)
+        ? escapeHtmlAttr(href)
+        : "";
+    if (!safeSrc) return "";
+    return `<img src="${safeSrc}" alt="${escapeHtmlAttr(text || "Guidebook screenshot")}">`;
+  };
+  return marked.parse(markdown, { async: false, renderer }) as string;
+}
+
 export default function GuidebookView({ guidebook, onReset }: GuidebookViewProps) {
   const [activeTab, setActiveTab] = useState<"rendered" | "raw" | "steps">("rendered");
   const [copied, setCopied] = useState(false);
@@ -35,7 +65,7 @@ export default function GuidebookView({ guidebook, onReset }: GuidebookViewProps
   );
   const htmlContent = useMemo(() => {
     try {
-      return marked.parse(cleanedMarkdown, { async: false }) as string;
+      return renderSafeMarkdown(cleanedMarkdown);
     } catch {
       return "<p>Error parsing markdown guidebook content.</p>";
     }
@@ -149,19 +179,18 @@ export default function GuidebookView({ guidebook, onReset }: GuidebookViewProps
           {/* Sticky TOC sidebar */}
           <aside className="reader-toc">
             <strong>Contents</strong>
-            <div
-              dangerouslySetInnerHTML={{
-                __html: (htmlContent
-                  .match(/<h[23][^>]*>(.*?)<\/h[23]>/gi) ?? [])
-                  .map((h) => {
-                    const level = parseInt(h[2], 10);
-                    const text = h.replace(/<[^>]+>/g, "");
-                    const truncated = text.length > 32 ? text.slice(0, 32) + "…" : text;
-                    return `<div class="reader-toc-level-${level}"><a href="#" title="${text}">${truncated}</a></div>`;
-                  })
-                  .join("")
-              }}
-            />
+            <div>
+              {(htmlContent.match(/<h[23][^>]*>(.*?)<\/h[23]>/gi) ?? []).map((h, idx) => {
+                const level = parseInt(h[2], 10);
+                const text = h.replace(/<[^>]+>/g, "");
+                const truncated = text.length > 32 ? `${text.slice(0, 32)}…` : text;
+                return (
+                  <div key={idx} className={`reader-toc-level-${level}`}>
+                    <a href="#" title={text}>{truncated}</a>
+                  </div>
+                );
+              })}
+            </div>
           </aside>
           {/* Main guidebook content */}
           <article className="reader-document">

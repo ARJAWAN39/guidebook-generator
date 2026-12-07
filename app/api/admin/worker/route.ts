@@ -9,7 +9,14 @@ export const dynamic = "force-dynamic";
 
 const WORKER_CONTAINER = process.env.WORKER_CONTAINER_NAME || "guidebook-gen-worker-1";
 
+function workerControlEnabled(): boolean {
+  return process.env.WORKER_CONTROL_ENABLED === "true";
+}
+
 function dockerRequest(path: string, method = "GET"): Promise<{ status: number; body: string }> {
+  if (!workerControlEnabled()) {
+    return Promise.reject(new Error("EACCES: Docker control disabled"));
+  }
   return new Promise((resolve, reject) => {
     const req = http.request({ socketPath: "/var/run/docker.sock", path, method }, (res) => {
       let data = "";

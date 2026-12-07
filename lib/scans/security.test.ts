@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { assertPublicHttpUrl, canonicalizeUrl, normalizeSiteUrl, redactSensitiveText, redactUrl, wordpressBaseUrl } from "./security";
+import { isAllowedBrowserScheme } from "./browser-guards";
+import { checkKeyRateLimit, checkRateLimit, resetRateLimitsForTests } from "./rate-limit";
 
 describe("target security", () => {
   it("requires HTTPS for credential-bearing scan targets", () => {
@@ -36,5 +38,35 @@ describe("canonicalizeUrl", () => {
     expect(redactUrl("mailto:owner@example.com")).toBe("mailto:[redacted]");
     expect(redactUrl("tel:+60123456789")).toBe("tel:[redacted]");
     expect(redactSensitiveText("owner@example.com token=secret-value")).toBe("[email redacted] token=[redacted]");
+  });
+});
+
+describe("browser scheme allowlist", () => {
+  it("allows safe web/data schemes and blocks file/ftp/ws schemes", () => {
+    expect(isAllowedBrowserScheme("https://example.com")).toBe(true);
+    expect(isAllowedBrowserScheme("data:image/png;base64,AA==")).toBe(true);
+    expect(isAllowedBrowserScheme("blob:https://example.com/1")).toBe(true);
+    expect(isAllowedBrowserScheme("about:blank")).toBe(true);
+    expect(isAllowedBrowserScheme("file:///etc/passwd")).toBe(false);
+    expect(isAllowedBrowserScheme("ftp://example.com/file")).toBe(false);
+    expect(isAllowedBrowserScheme("ws://127.0.0.1:6379")).toBe(false);
+  });
+});
+
+describe("rate limiting hardening", () => {
+  it("ignores spoofed CF-Connecting-IP headers by default and enforces IP-independent key limits", () => {
+    resetRateLimitsForTests();
+    const req1 = new Request("https://guidebook.six.my/api/auth/login", {
+      headers: { "cf-connecting-ip": "1.1.1.1", "x-real-ip": "203.0.113.10" },
+    });
+    const req2 = new Request("https://guidebook.six.my/api/auth/login", {
+      headers: { "cf-connecting-ip": "2.2.2.2", "x-real-ip": "203.0.113.10" },
+    });
+    expect(checkRateLimit(req1, "login-test", 1, 60_000, 1000).allowed).toBe(true);
+    expect(checkRateLimit(req2, "login-test", 1, 60_000, 1001).allowed).toBe(false);
+
+    expect(checkKeyRateLimit("auth-reset-user:alice", 2, 60_000, 1000).allowed).toBe(true);
+    expect(checkKeyRateLimit("auth-reset-user:alice", 2, 60_000, 1001).allowed).toBe(true);
+    expect(checkKeyRateLimit("auth-reset-user:alice", 2, 60_000, 1002).allowed).toBe(false);
   });
 });

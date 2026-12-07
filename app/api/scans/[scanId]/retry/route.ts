@@ -97,7 +97,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ sca
       throw error;
     }
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Unable to start section retry";
-    return NextResponse.json({ error: message }, { status: 503 });
+    console.error("Section retry failed:", error);
+    return NextResponse.json({ error: "Unable to start section retry" }, { status: 503 });
   }
 }

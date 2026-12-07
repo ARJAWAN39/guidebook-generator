@@ -6,7 +6,7 @@ import {
   SESSION_TTL_SECONDS,
   sessionCookieHeader,
 } from "@/lib/scans/session";
-import { checkRateLimit } from "@/lib/scans/rate-limit";
+import { checkKeyRateLimit, checkRateLimit } from "@/lib/scans/rate-limit";
 import { HttpBodyError, readJsonBody } from "@/lib/scans/http";
 import { generateRecoveryCode, hashRecoveryCode, verifyRecoveryCode } from "@/lib/scans/recovery";
 import { validateNewPassword } from "@/lib/scans/auth-input";
@@ -38,8 +38,7 @@ export async function POST(request: Request) {
 
     // Per-username throttle on top of the per-IP limit so a single account
     // cannot be brute-forced from many source addresses in one window.
-    const usernameLimit = checkRateLimit(
-      request,
+    const usernameLimit = checkKeyRateLimit(
       `auth-reset-user:${username.trim().toLowerCase()}`,
       5,
       60 * 60 * 1000,

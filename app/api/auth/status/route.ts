@@ -17,7 +17,7 @@ export async function GET(request: Request) {
       needsSetup: totalUsers === 0,
     });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Authentication status unavailable";
-    return NextResponse.json({ error: message }, { status: 500 });
+    console.error("Auth status check failed", error);
+    return NextResponse.json({ error: "Authentication status unavailable" }, { status: 500 });
   }
 }

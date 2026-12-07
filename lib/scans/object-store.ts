@@ -4,13 +4,11 @@ import {
   PutObjectCommand,
   S3Client,
 } from "@aws-sdk/client-s3";
-import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { objectStorageConfig } from "./config";
 import { decryptJson, encryptJson } from "./crypto";
 import type { ScanCredentials } from "./types";
 
 let client: S3Client | undefined;
-let publicSigningClient: S3Client | undefined;
 
 function storage() {
   const config = objectStorageConfig();
@@ -68,18 +66,4 @@ export async function getArtifactBytes(key: string): Promise<{ bytes: Buffer; co
 export async function deleteArtifact(key: string): Promise<void> {
   const target = storage();
   await target.client.send(new DeleteObjectCommand({ Bucket: target.bucket, Key: key }));
-}
-
-export async function signedArtifactUrl(key: string): Promise<string> {
-  const target = storage();
-  const config = objectStorageConfig();
-  if (!publicSigningClient) {
-    publicSigningClient = new S3Client({
-      endpoint: config.publicEndpoint,
-      region: config.region,
-      forcePathStyle: config.forcePathStyle,
-      credentials: { accessKeyId: config.accessKeyId, secretAccessKey: config.secretAccessKey },
-    });
-  }
-  return getSignedUrl(publicSigningClient, new GetObjectCommand({ Bucket: target.bucket, Key: key }), { expiresIn: 604_800 });
 }

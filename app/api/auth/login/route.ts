@@ -6,7 +6,7 @@ import {
   SESSION_TTL_SECONDS,
   sessionCookieHeader,
 } from "@/lib/scans/session";
-import { checkRateLimit } from "@/lib/scans/rate-limit";
+import { checkKeyRateLimit, checkRateLimit } from "@/lib/scans/rate-limit";
 import { HttpBodyError, readJsonBody } from "@/lib/scans/http";
 
 export const runtime = "nodejs";
@@ -27,6 +27,18 @@ export async function POST(request: Request) {
     }>(request, 2 * 1024);
     if (!username || !password || username.length > 64 || password.length > 256) {
       return NextResponse.json({ error: "Username and password are required" }, { status: 400 });
+    }
+
+    const userLimit = checkKeyRateLimit(
+      `auth-login-user:${username.trim().toLowerCase()}`,
+      10,
+      15 * 60 * 1000,
+    );
+    if (!userLimit.allowed) {
+      return NextResponse.json(
+        { error: "Too many login attempts. Try again later." },
+        { status: 429, headers: { "Retry-After": String(userLimit.retryAfterSeconds) } },
+      );
     }
 
     const user = await getUserByUsername(username);

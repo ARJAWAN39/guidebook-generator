@@ -5,21 +5,21 @@ services:
     restart: unless-stopped
     shm_size: '2gb'
     env_file: .env
-    volumes:
-      # Docker control socket: lets the signed-in dashboard restart the
-      # worker container via /api/admin/worker (restart-only use).
-      - /var/run/docker.sock:/var/run/docker.sock
+    # Do not mount /var/run/docker.sock into the internet-facing web container;
+    # Docker socket access is root-equivalent on the host. Restart the worker
+    # via `docker compose restart worker` or a single-container allowlist proxy.
     environment:
-      DATABASE_URL: postgres://guidebook:guidebook@postgres:5432/guidebook
+      DATABASE_URL: postgres://guidebook:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/guidebook
       DATABASE_SSL: "false"
-      REDIS_URL: redis://redis:6379
+      REDIS_URL: redis://:${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}@redis:6379
       S3_ENDPOINT: http://minio:9000
       S3_PUBLIC_ENDPOINT: https://guidebook.six.my
       GUIDEBOOK_SECTION_SCOPE: "guide"
       GUIDEBOOK_FULL_GUIDE: "1"
       ELEMENTOR_TASKS_EXTRA: "1"
+      WORKER_CONTROL_ENABLED: "false"
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     depends_on:
       postgres:
         condition: service_healthy
@@ -35,14 +35,12 @@ services:
     restart: unless-stopped
     shm_size: '2gb'
     volumes:
-      - .:/app
-      - /app/node_modules
-      - /app/.next
+      - worker-cache:/app/.cache
     env_file: .env
     environment:
-      DATABASE_URL: postgres://guidebook:guidebook@postgres:5432/guidebook
+      DATABASE_URL: postgres://guidebook:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/guidebook
       DATABASE_SSL: "false"
-      REDIS_URL: redis://redis:6379
+      REDIS_URL: redis://:${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}@redis:6379
       S3_ENDPOINT: http://minio:9000
       S3_PUBLIC_ENDPOINT: https://guidebook.six.my
       GUIDEBOOK_SECTION_SCOPE: "guide"
@@ -62,7 +60,7 @@ services:
     environment:
       POSTGRES_DB: guidebook
       POSTGRES_USER: guidebook
-      POSTGRES_PASSWORD: guidebook
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U guidebook"]
       interval: 5s
@@ -78,9 +76,11 @@ services:
   redis:
     image: redis:7-alpine
     restart: unless-stopped
-    command: redis-server --appendonly yes
+    command: ["sh", "-c", "exec redis-server --appendonly yes --requirepass \"$$REDIS_PASSWORD\""]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" ping"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -94,11 +94,11 @@ services:
     restart: unless-stopped
     command: server /data --console-address ":9001"
     environment:
-      MINIO_ROOT_USER: guidebook
-      MINIO_ROOT_PASSWORD: guidebook-development
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-guidebook}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD in .env}
     ports:
-      - "9002:9000"
-      - "9003:9001"
+      - "127.0.0.1:9002:9000"
+      - "127.0.0.1:9003:9001"
     volumes:
       - minio-data:/data
 
@@ -106,8 +106,11 @@ services:
     image: minio/mc:latest
     depends_on:
       - minio
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-guidebook}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD in .env}
     entrypoint: >
-      /bin/sh -c "until mc alias set local http://minio:9000 guidebook guidebook-development; do sleep 1; done;
+      /bin/sh -c "until mc alias set local http://minio:9000 \"$$MINIO_ROOT_USER\" \"$$MINIO_ROOT_PASSWORD\"; do sleep 1; done;
       mc mb --ignore-existing local/guidebook-evidence;
       exit 0"
 
@@ -115,3 +118,4 @@ volumes:
   postgres-data:
   redis-data:
   minio-data:
+  worker-cache:

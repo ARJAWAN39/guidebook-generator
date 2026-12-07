@@ -192,9 +192,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ sca
     );
   } catch (error) {
     console.error("Resynthesize failed:", error);
-    return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Unable to resynthesize guidebook" },
-      { status: 500 },
-    );
+    return NextResponse.json({ error: "Unable to resynthesize guidebook" }, { status: 500 });
   }
 }

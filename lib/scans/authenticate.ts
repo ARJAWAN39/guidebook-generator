@@ -1,6 +1,9 @@
+import http from "node:http";
+import https from "node:https";
+import net from "node:net";
 import { chromium, type BrowserContextOptions, type Page } from "playwright";
 import { installBrowserGuards } from "./browser-guards";
-import { chromiumHostResolverRule, redactUrl, wordpressBaseUrl } from "./security";
+import { chromiumHostResolverRule, redactUrl, resolvePublicHttpUrl, wordpressBaseUrl } from "./security";
 import type { ScanCredentials } from "./types";
 
 export class AuthenticationBlockedError extends Error {
@@ -14,10 +17,59 @@ export interface AuthenticationResult {
   title: string;
 }
 
-// Last-resort password for the frontend protection gate (Hide My Site /
-// Password Protected) on the shared staging network, tried only when the
-// configured gate password cannot be extracted and the scan credentials fail.
-const STAGING_GATE_FALLBACK = "tms6";
+// Optional last-resort password for frontend protection gates (Hide My Site /
+// Password Protected), configured via environment rather than hardcoded.
+const STAGING_GATE_FALLBACK = process.env.STAGING_GATE_FALLBACK?.trim() || "";
+
+/**
+ * Performs an SSRF-safe HTTP(S) request pinned to a validated public IP with
+ * redirects disabled so a malicious WordPress host cannot redirect requests
+ * (and Bearer headers) to internal services or cloud metadata endpoints.
+ */
+async function pinnedPublicRequest(
+  endpoint: URL,
+  options: { method: "GET" | "POST"; headers: Record<string, string>; timeoutMs: number },
+): Promise<{ status: number; body: string }> {
+  const resolved = await resolvePublicHttpUrl(endpoint);
+  const pinnedAddress = resolved.addresses[0];
+  const transport = resolved.url.protocol === "https:" ? https : http;
+  const MAX_BODY_BYTES = 2 * 1024 * 1024;
+
+  return new Promise((resolve, reject) => {
+    const req = transport.request(
+      resolved.url,
+      {
+        method: options.method,
+        headers: options.headers,
+        lookup: (_hostname, _opts, callback) => {
+          callback(null, pinnedAddress, net.isIP(pinnedAddress) as 4 | 6);
+        },
+      },
+      (res) => {
+        const status = res.statusCode || 0;
+        if (status >= 300 && status < 400) {
+          res.resume();
+          reject(new Error(`Unexpected redirect (${status}) from Bridge endpoint`));
+          return;
+        }
+        const chunks: Buffer[] = [];
+        let total = 0;
+        res.on("data", (chunk: Buffer) => {
+          total += chunk.byteLength;
+          if (total > MAX_BODY_BYTES) {
+            req.destroy(new Error("Bridge response exceeded size limit"));
+            return;
+          }
+          chunks.push(chunk);
+        });
+        res.on("end", () => resolve({ status, body: Buffer.concat(chunks).toString("utf8") }));
+      },
+    );
+    req.setTimeout(options.timeoutMs, () => req.destroy(new Error("Bridge request timed out")));
+    req.on("error", reject);
+    req.end();
+  });
+}
 
 async function isAuthenticatedAdmin(page: Page) {
   const title = (await page.title().catch(() => "")) || "";
@@ -194,10 +246,10 @@ export async function loginWordPressPage(
             page.locator("button[type='submit'], input[type='submit']").first().click(),
           ]).catch(() => undefined);
 
-          // Retry with the shared staging gate key if still gated and the
-          // credentials password did not open it.
+          // Retry with the configured staging gate fallback if still gated and
+          // the credentials password did not open it.
           const stillGated = await page.locator("input[name='hwsp_motech']").first().isVisible({ timeout: 2000 }).catch(() => false);
-          if (stillGated && gatePassword !== STAGING_GATE_FALLBACK) {
+          if (stillGated && STAGING_GATE_FALLBACK && gatePassword !== STAGING_GATE_FALLBACK) {
             await page.locator("input[name='hwsp_motech']").first().fill(STAGING_GATE_FALLBACK);
             await Promise.all([
               page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 15_000 }),
@@ -271,17 +323,18 @@ export interface BridgeManifest {
 
 export async function fetchSiteManifest(target: URL, apiKey: string): Promise<BridgeManifest | null> {
   const base = wordpressBaseUrl(target);
-  const manifestEndpoint = new URL("wp-json/guidebook/v1/manifest", base).toString();
+  const manifestEndpoint = new URL("wp-json/guidebook/v1/manifest", base);
   try {
-    const res = await fetch(manifestEndpoint, {
+    const res = await pinnedPublicRequest(manifestEndpoint, {
+      method: "GET",
       headers: {
         Authorization: `Bearer ${apiKey}`,
         Accept: "application/json",
       },
-      signal: AbortSignal.timeout(15_000),
+      timeoutMs: 15_000,
     });
-    if (!res.ok) return null;
-    return (await res.json()) as BridgeManifest;
+    if (res.status < 200 || res.status >= 300) return null;
+    return JSON.parse(res.body) as BridgeManifest;
   } catch {
     return null;
   }
@@ -293,21 +346,21 @@ export async function authenticateWithBridge(
   apiKey: string,
 ): Promise<{ adminUrl: string; siteBaseUrl: string; title: string }> {
   const base = wordpressBaseUrl(target);
-  const sessionEndpoint = new URL("wp-json/guidebook/v1/session", base).toString();
+  const sessionEndpoint = new URL("wp-json/guidebook/v1/session", base);
 
   let sessionData: { success?: boolean; login_url?: string; message?: string; code?: string };
   try {
-    const res = await fetch(sessionEndpoint, {
+    const res = await pinnedPublicRequest(sessionEndpoint, {
       method: "POST",
       headers: {
         Authorization: `Bearer ${apiKey}`,
         Accept: "application/json",
       },
-      signal: AbortSignal.timeout(20_000),
+      timeoutMs: 20_000,
     });
 
-    if (!res.ok) {
-      const errText = await res.text().catch(() => "");
+    if (res.status < 200 || res.status >= 300) {
+      const errText = res.body;
       let msg = `HTTP ${res.status}`;
       try {
         const json = JSON.parse(errText);
@@ -316,14 +369,14 @@ export async function authenticateWithBridge(
         if (errText) msg = errText.slice(0, 150);
       }
       throw new AuthenticationBlockedError(
-        `Guidebook Bridge authentication rejected (${msg}). Verify the Bridge API Key in WordPress (Settings → Guidebook Bridge) and ensure scanner IP 111.90.147.90 is permitted.`,
+        `Guidebook Bridge authentication rejected (${msg}). Verify the Bridge API Key in WordPress (Settings → Guidebook Bridge) and confirm the scanner server IP is permitted.`,
       );
     }
-    sessionData = (await res.json()) as { success?: boolean; login_url?: string; message?: string; code?: string };
+    sessionData = JSON.parse(res.body) as { success?: boolean; login_url?: string; message?: string; code?: string };
   } catch (err) {
     if (err instanceof AuthenticationBlockedError) throw err;
     throw new AuthenticationBlockedError(
-      `Unable to reach Guidebook Bridge at ${sessionEndpoint}: ${err instanceof Error ? err.message : String(err)}. Ensure the Shinjiru Guidebook Bridge plugin is installed and activated.`,
+      `Unable to reach Guidebook Bridge at ${sessionEndpoint.toString()}: ${err instanceof Error ? err.message : String(err)}. Ensure the Shinjiru Guidebook Bridge plugin is installed and activated.`,
     );
   }
 
@@ -331,14 +384,24 @@ export async function authenticateWithBridge(
     throw new AuthenticationBlockedError("Guidebook Bridge did not return a valid login URL.");
   }
 
+  let validatedLoginUrl: URL;
+  try {
+    validatedLoginUrl = new URL(sessionData.login_url);
+  } catch {
+    throw new AuthenticationBlockedError("Guidebook Bridge returned a malformed login URL.");
+  }
+  if (validatedLoginUrl.protocol !== "https:" || validatedLoginUrl.origin !== base.origin) {
+    throw new AuthenticationBlockedError("Guidebook Bridge returned a login URL outside the target site origin.");
+  }
+
   page.setDefaultTimeout(60_000);
   page.setDefaultNavigationTimeout(60_000);
 
   try {
-    await page.goto(sessionData.login_url, { waitUntil: "domcontentloaded", timeout: 60_000 });
+    await page.goto(validatedLoginUrl.toString(), { waitUntil: "domcontentloaded", timeout: 60_000 });
   } catch {
     if (!page.url() || page.url() === "about:blank") {
-      await page.goto(sessionData.login_url, { waitUntil: "commit", timeout: 60_000 });
+      await page.goto(validatedLoginUrl.toString(), { waitUntil: "commit", timeout: 60_000 });
     }
   }
 

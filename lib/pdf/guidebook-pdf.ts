@@ -297,8 +297,8 @@ function renderMarkdown(
   return { html, chapters };
 }
 
-function buildPreviewHeadExtras(): string {
-  return `<script>(function(){try{var t=window.parent&&window.parent!==window&&window.parent.document&&window.parent.document.documentElement.dataset.theme;if(t!=="dark"&&t!=="light")t=window.localStorage.getItem("guidebook-theme");document.documentElement.dataset.previewTheme=t==="dark"?"dark":"light";}catch(e){document.documentElement.dataset.previewTheme="light";}})();</script>
+function buildPreviewHeadExtras(nonceAttr: string): string {
+  return `<script${nonceAttr}>(function(){try{var t=window.parent&&window.parent!==window&&window.parent.document&&window.parent.document.documentElement.dataset.theme;if(t!=="dark"&&t!=="light")t=window.localStorage.getItem("guidebook-theme");document.documentElement.dataset.previewTheme=t==="dark"?"dark":"light";}catch(e){document.documentElement.dataset.previewTheme="light";}})();</script>
 <style data-pagedjs-ignore>
 html[data-preview-theme="light"] {
   --desk-bg: #ece9e2;
@@ -376,10 +376,10 @@ html, body {
 </style>`;
 }
 
-function buildPreviewBootstrapScript(): string {
-  return `<script>window.PagedConfig = { auto: false };</script>
-<script src="/api/assets/pagedjs?v=0.4.3"></script>
-<script>(function(){
+function buildPreviewBootstrapScript(nonceAttr: string): string {
+  return `<script${nonceAttr}>window.PagedConfig = { auto: false };</script>
+<script src="/api/assets/pagedjs?v=0.4.3"${nonceAttr}></script>
+<script${nonceAttr}>(function(){
   var origin = window.location.origin;
   function post(payload) {
     if (window.parent && window.parent !== window) {
@@ -628,11 +628,12 @@ function buildPreviewBootstrapScript(): string {
 
 export async function buildGuidebookHtml(
   snapshot: ScanSnapshot,
-  options?: { mode?: GuidebookHtmlMode },
+  options?: { mode?: GuidebookHtmlMode; scriptNonce?: string },
 ): Promise<string> {
   if (!snapshot.guidebook?.markdown) throw new Error("Guidebook content is unavailable");
   const mode: GuidebookHtmlMode = options?.mode ?? "pdf";
   const isPreview = mode === "preview";
+  const nonceAttr = options?.scriptNonce ? ` nonce="${escapeHtml(options.scriptNonce)}"` : "";
   const siteName = new URL(snapshot.siteUrl).hostname.replace(/^www\./, "");
   const publicWebsite = cleanPublicWebsiteUrl(snapshot.siteUrl);
   const strippedMarkdown = applyHiddenChapters(
@@ -673,9 +674,9 @@ export async function buildGuidebookHtml(
 <main class="content">${rendered.html}<footer data-keep-id="k-end" class="guidebook-end"><div class="guidebook-end-card"><p>Should you encounter any issues or challenges while navigating your website, we encourage you to promptly submit a report to our dedicated support channel on Telegram for swift assistance. Simply visit <a href="https://t.me/ShinjiruHosting">https://t.me/ShinjiruHosting</a> and provide details of the problem you are facing. Your understanding and proactive collaboration during the project commencement are greatly appreciated.</p></div><p class="guidebook-end-mark">-End-</p></footer></main>`;
 
   const styleTag = isPreview ? '<style id="guidebook-print-css">' : "<style>";
-  const headExtras = isPreview ? `\n${buildPreviewHeadExtras()}` : "";
+  const headExtras = isPreview ? `\n${buildPreviewHeadExtras(nonceAttr)}` : "";
   const bodyContent = isPreview
-    ? `<div id="preview-source">${documentBody}</div>\n<div id="preview-stage" aria-live="polite"></div>\n${buildPreviewBootstrapScript()}`
+    ? `<div id="preview-source">${documentBody}</div>\n<div id="preview-stage" aria-live="polite"></div>\n${buildPreviewBootstrapScript(nonceAttr)}`
     : documentBody;
 
   return `<!doctype html>
@@ -795,6 +796,15 @@ export async function generateGuidebookPdf(snapshot: ScanSnapshot): Promise<{ by
   const browser = await launchPdfBrowser();
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: A4_CONTENT_HEIGHT_PX } });
+    // PDF HTML embeds all fonts and screenshots as data: URIs; block every
+    // outbound/internal network request from the headless Chromium instance.
+    await page.route("**/*", (route) => {
+      const url = route.request().url();
+      if (url.startsWith("data:") || url.startsWith("about:")) {
+        return route.continue();
+      }
+      return route.abort("blockedbyclient");
+    });
     await page.addInitScript("window.__name = window.__name || function(f){ return f; }; window.PagedConfig = { auto: false };");
     await page.setContent(html, { waitUntil: "load", timeout: 30_000 });
     await page.evaluate("window.__name = window.__name || function(f){ return f; }; window.PagedConfig = { auto: false };");

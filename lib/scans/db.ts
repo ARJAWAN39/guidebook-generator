@@ -23,7 +23,10 @@ function getPool(): Pool {
     pool = new Pool({
       connectionString: databaseUrl(),
       max: Number(process.env.DATABASE_POOL_SIZE || 10),
-      ssl: process.env.DATABASE_SSL === "false" ? undefined : { rejectUnauthorized: false },
+      ssl:
+        process.env.DATABASE_SSL === "false"
+          ? undefined
+          : { rejectUnauthorized: process.env.DATABASE_SSL_REJECT_UNAUTHORIZED !== "false" },
     });
   }
   return pool;

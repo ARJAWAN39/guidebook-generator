@@ -33,8 +33,8 @@ export async function GET(request: Request) {
     const scans = await getUserScans(authUser.role === "developer" || authUser.role === "admin" ? undefined : authUser.id);
     return NextResponse.json({ scans });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Unable to list scans";
-    return NextResponse.json({ error: message }, { status: 500 });
+    console.error("Unable to list scans", error);
+    return NextResponse.json({ error: "Unable to list scans" }, { status: 500 });
   }
 }
 
