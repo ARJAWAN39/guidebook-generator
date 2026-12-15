@@ -165,6 +165,15 @@ export async function ensureEditorReady(page: Page, options: EditorRecoveryOptio
   return state;
 }
 
+/** Matches button labels that safely dismiss promotional modals or guided onboarding tours. */
+export const DISMISS_BUTTON_TEXT_RE =
+  /^(close|continue|got it|dismiss|skip|skip tour|skip this tour|end tour|exit tour|maybe later|not now|no thanks|don't leave|stay on page)$/i;
+
+export function isDismissButtonText(text: string): boolean {
+  const clean = text.trim().toLowerCase();
+  return DISMISS_BUTTON_TEXT_RE.test(clean) || /close dialog|dismiss this notice|got it|skip tour/i.test(clean);
+}
+
 /**
  * Automatically dismisses promotional modals, onboarding guides, AI feature announcements,
  * and backdrop overlays in Elementor and WordPress admin.
@@ -189,7 +198,10 @@ export async function dismissBlockingModals(page: Page, tag = "modal-dismiss"): 
         sp.textContent =
           ".MuiSnackbar-root, [class*='MuiSnackbar'], #elementor-toast, " +
           "#e-announcements-root, .e-announcements-root, [class*='announcements-screen'], " +
-          ".elementor-nerd-box, .elementor-panel-nerd-box, [class*='nerd-box'], [class*='ally-promo'] " +
+          ".elementor-nerd-box, .elementor-panel-nerd-box, [class*='nerd-box'], [class*='ally-promo'], " +
+          ".googlesitekit-tour-tooltip, .react-joyride__tooltip, .react-joyride__overlay, .react-joyride__spotlight, " +
+          "#react-joyride-portal, .shepherd-element, .shepherd-modal-overlay-container, " +
+          ".introjs-tooltip, .introjs-overlay, .wp-pointer " +
           "{ display: none !important; visibility: hidden !important; opacity: 0 !important; pointer-events: none !important; }";
         document.head.appendChild(sp);
       }
@@ -224,6 +236,11 @@ export async function dismissBlockingModals(page: Page, tag = "modal-dismiss"): 
         ".components-modal__header button[aria-label*='Close' i]",
         ".wp-pointer-buttons a.close",
         ".wp-pointer-buttons button",
+        ".googlesitekit-tour-tooltip button",
+        ".react-joyride__tooltip button",
+        ".shepherd-element button",
+        "[class*='tour'] button",
+        "[class*='onboarding'] button",
         ".e-notice__dismiss",
         ".elementor-control-notice-dismiss",
         "[class*='MuiPopover'] button",
@@ -259,8 +276,8 @@ export async function dismissBlockingModals(page: Page, tag = "modal-dismiss"): 
               btn.classList.contains("elementor-control-notice-dismiss") ||
               btn.classList.contains("eicon-close") ||
               btn.querySelector(".eicon-close, i.eicon-close") !== null ||
-              /^(close|continue|got it|dismiss|skip|no thanks|don't leave|stay on page)$/i.test(text) ||
-              /close dialog|dismiss this notice|got it/i.test(text);
+              /^(close|continue|got it|dismiss|skip|skip tour|skip this tour|end tour|exit tour|maybe later|not now|no thanks|don't leave|stay on page)$/i.test(text) ||
+              /close dialog|dismiss this notice|got it|skip tour/i.test(text);
 
             if (isDismissAction) {
               const r = btn.getBoundingClientRect();
@@ -275,17 +292,34 @@ export async function dismissBlockingModals(page: Page, tag = "modal-dismiss"): 
         }
       }
 
-      // 1b. Specifically catch Elementor's wp-admin "The Editor has a new home" floating callout (Got it / Dismiss)
-      const allButtons = document.querySelectorAll("button, a[role='button'], span[role='button']");
+      // 1b. Catch floating callouts & onboarding tours ("The Editor has a new home", "Welcome, Ann! / Skip tour")
+      const allButtons = document.querySelectorAll("button, a, span[role='button']");
       for (let i = 0; i < allButtons.length; i++) {
         const b = allButtons[i] as HTMLElement;
-        if (b.closest("#elementor-navigator, .elementor-navigator, .media-modal, #wpbody-content table")) continue;
+        if (b.closest("#elementor-navigator, .elementor-navigator, .media-modal, #wpbody-content table, #adminmenu, #wpadminbar")) continue;
         const txt = (b.innerText || b.textContent || "").trim().toLowerCase();
-        if (txt !== "got it" && txt !== "dismiss") continue;
+        const isTourSkip =
+          txt === "skip tour" || txt === "skip this tour" || txt === "end tour" || txt === "exit tour";
+        if (txt !== "got it" && txt !== "dismiss" && !isTourSkip) continue;
         const r = b.getBoundingClientRect();
         if (r.width > 0 && r.height > 0 && r.width < 220 && r.height < 80) {
           b.click();
           dismissed = true;
+          if (isTourSkip) {
+            let cur: HTMLElement | null = b.parentElement;
+            for (let d = 0; d < 6 && cur; d++) {
+              const id = (cur.id || "").toLowerCase();
+              if (id === "wpbody" || id === "wpcontent" || id === "wpbody-content" || id === "wpwrap" || cur === document.body) break;
+              const cs = window.getComputedStyle(cur);
+              const cr = cur.getBoundingClientRect();
+              if ((cs.position === "fixed" || cs.position === "absolute") && cr.width <= 640 && cr.height <= 520) {
+                cur.style.setProperty("display", "none", "important");
+                cur.style.setProperty("pointer-events", "none", "important");
+                break;
+              }
+              cur = cur.parentElement;
+            }
+          }
         }
       }
 
