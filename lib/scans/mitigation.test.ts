@@ -129,6 +129,8 @@ describe("Guidebook QA mitigation helpers", () => {
       "ERR-019",
       "ERR-020",
       "ERR-021",
+      "ERR-022",
+      "ERR-023",
     ]);
     const checklist = buildVisionMistakeChecklistForStep({
       id: "el4-open-library",

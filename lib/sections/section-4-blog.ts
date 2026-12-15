@@ -343,10 +343,16 @@ async function ensureBlogDraft(page: Page): Promise<number | null> {
     await blogWaitForList(page);
   }
 
+  // ERR-022: Dismiss onboarding tour popovers (e.g. Site Kit 'Welcome, ...') BEFORE clicking Add Post,
+  // and if the click still fails to leave edit.php, navigate directly to post-new.php so 8.3-8.8 never stall on the list page.
+  await dismissBlockingModals(page, "blog:ensure-draft");
   const add = page.locator("a.page-title-action").first();
   if (await add.isVisible().catch(() => false)) {
     await add.click({ timeout: 8000 }).catch(() => undefined);
-  } else {
+    await page.waitForTimeout(800).catch(() => undefined);
+  }
+  if (/\/wp-admin\/edit\.php(?:[?#]|$)/.test(page.url())) {
+    process.stdout.write(`[section-4-blog] Add Post click did not leave edit.php; navigating directly to post-new.php\n`);
     await page.goto(new URL("post-new.php", base).toString(), { waitUntil: "domcontentloaded", timeout: 30000 }).catch(() => undefined);
   }
   await blogWaitForEditor(page);
@@ -544,7 +550,45 @@ export async function prepareBlogStep(page: Page, stepKey: string): Promise<void
 
   if (stepKey === "scheduling") {
     await scrollPostSidebar(page, false);
-    const tagged = await tagBlogTarget(page, "button.editor-post-schedule__dialog-toggle, button.edit-post-post-schedule__toggle", stepKey);
+    let tagged = await tagBlogTarget(
+      page,
+      "button.editor-post-schedule__dialog-toggle, button.edit-post-post-schedule__toggle, .editor-post-schedule__panel-dropdown button",
+      stepKey,
+    );
+    if (!tagged) {
+      // ERR-022: WordPress 6.7+/7.x Gutenberg Post Summary renders Date -> Immediately inside .editor-post-panel__row.
+      tagged = await page
+        .evaluate((tag: string) => {
+          const sidebar = (document.querySelector(".editor-sidebar, .interface-complementary-area") || document.body) as HTMLElement;
+          const rows = sidebar.querySelectorAll(".editor-post-panel__row, .components-panel__row, .components-h-stack");
+          for (let i = 0; i < rows.length; i++) {
+            const row = rows[i] as HTMLElement;
+            const labelEl = row.querySelector(".editor-post-panel__row-label, label, span, div") as HTMLElement | null;
+            const labelText = (labelEl?.innerText || "").replace(/\s+/g, " ").trim().toLowerCase();
+            const rowText = (row.innerText || "").replace(/\s+/g, " ").trim().toLowerCase();
+            if (labelText !== "date" && labelText !== "publish" && !/^(date|publish)\b/.test(rowText)) continue;
+            const target = (row.querySelector("button") || row.querySelector(".editor-post-panel__row-control") || row) as HTMLElement;
+            const cs = window.getComputedStyle(target);
+            const r = target.getBoundingClientRect();
+            if (cs.display === "none" || cs.visibility === "hidden" || r.width < 4 || r.height < 4) continue;
+            target.setAttribute("data-blog-target", tag);
+            return true;
+          }
+          const btns = sidebar.querySelectorAll("button, [role='button']");
+          for (let i = 0; i < btns.length; i++) {
+            const b = btns[i] as HTMLElement;
+            const txt = (b.innerText || "").replace(/\s+/g, " ").trim().toLowerCase();
+            if (txt !== "immediately") continue;
+            const cs = window.getComputedStyle(b);
+            const r = b.getBoundingClientRect();
+            if (cs.display === "none" || cs.visibility === "hidden" || r.width < 4 || r.height < 4) continue;
+            b.setAttribute("data-blog-target", tag);
+            return true;
+          }
+          return false;
+        }, stepKey)
+        .catch(() => false);
+    }
     if (!tagged) {
       process.stdout.write(`[section-4-blog:prepare:${stepKey}] Publish timing control not found\n`);
     } else {
@@ -556,7 +600,31 @@ export async function prepareBlogStep(page: Page, stepKey: string): Promise<void
 
   if (stepKey === "excerpt") {
     await scrollPostSidebar(page, false);
-    let tagged = await tagBlogTarget(page, ".editor-post-excerpt__dropdown button", stepKey);
+    let tagged = await tagBlogTarget(page, ".editor-post-excerpt__dropdown button, .editor-post-excerpt button", stepKey);
+    if (!tagged) {
+      // ERR-022: WordPress 6.7+/7.x Post Summary renders Excerpt -> "(no excerpt)" / "Add an excerpt…" inside .editor-post-panel__row or .editor-post-summary.
+      tagged = await page
+        .evaluate((tag: string) => {
+          const sidebar = (document.querySelector(".editor-sidebar, .interface-complementary-area") || document.body) as HTMLElement;
+          const rows = sidebar.querySelectorAll(".editor-post-panel__row, .components-panel__row, .editor-post-excerpt__dropdown, .editor-post-summary > div, .editor-post-summary button");
+          for (let i = 0; i < rows.length; i++) {
+            const row = rows[i] as HTMLElement;
+            const txt = (row.innerText || "").replace(/\s+/g, " ").trim().toLowerCase();
+            if (!txt || txt.length > 80) continue;
+            if (txt !== "excerpt" && txt !== "add an excerpt…" && txt !== "add an excerpt..." && !/^excerpt\b/.test(txt) && txt.indexOf("(no excerpt)") === -1) {
+              continue;
+            }
+            const target = (row.querySelector("button") || row) as HTMLElement;
+            const cs = window.getComputedStyle(target);
+            const r = target.getBoundingClientRect();
+            if (cs.display === "none" || cs.visibility === "hidden" || r.width < 4 || r.height < 4 || r.height > 120) continue;
+            target.setAttribute("data-blog-target", tag);
+            return true;
+          }
+          return false;
+        }, stepKey)
+        .catch(() => false);
+    }
     if (!tagged) {
       await scrollPanelIntoView(page, "Excerpt");
       tagged = await tagBlogTarget(page, "button.components-panel__body-toggle", stepKey, "Excerpt");

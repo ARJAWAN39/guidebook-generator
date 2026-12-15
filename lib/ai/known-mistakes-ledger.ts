@@ -205,6 +205,24 @@ export const KNOWN_MISTAKES_LEDGER: KnownMistakeEntry[] = [
     playwrightPrevention: "Filter out candidates with desktop-hidden (.elementor-hidden-desktop), dimmed (opacity < 0.45), pointer-events:none, or non-editable nested template ancestors; iterate ranked candidates across sections until one opens its editable panel controls (Text/URL for el5, Choose Image for el4); refuse to annotate if no candidate is verified selectable; and in el4 5.3 skip canvas clicks when .media-modal is already open.",
     visionRejectRule: "FAIL (ok: false) if 5.1/6.1 highlights a greyed-out/hidden-on-desktop/unclickable section or leaves the left Elementor panel on the generic Elements/Widgets grid instead of Edit Image or Edit Button.",
   },
+  {
+    id: "ERR-022",
+    stepPatterns: ["blog-post-settings", "blog-categories", "blog-tags", "blog-scheduling", "blog-excerpt"],
+    title: "Onboarding Tour Blocking Add Post Click & WP 6.7+/7.x Gutenberg Date/Excerpt Sidebar Rows Missed",
+    symptom: "On priscelaannco.com, 8.3 (Post Settings) and 8.7 (Scheduling) failed with zero boxes, 8.4/8.5 (Categories/Tags) fell back to boxing the edit.php Posts sidebar instead of the Post editor, and 8.8 (Excerpt) boxed the Post tab instead of the Excerpt row.",
+    rootCause: "section-4-blog.ts ran ensureBlogDraft before dismissBlockingModals so the Site Kit tour popover blocked the Add Post click with no fallback to post-new.php; and WP 6.7+/7.x renders Scheduling as Date -> Immediately and Excerpt as Excerpt -> (no excerpt) inside .editor-post-panel__row rather than legacy toggle classes.",
+    playwrightPrevention: "In ensureBlogDraft, call dismissBlockingModals before clicking a.page-title-action and fall back directly to page.goto('post-new.php') if the URL stays on edit.php; match WP 6.7+/7.x .editor-post-panel__row labels ('Date'/'Publish' -> 'Immediately' and 'Excerpt' -> '(no excerpt)'/'Add an excerpt') in scheduling and excerpt steps.",
+    visionRejectRule: "FAIL (ok: false) if Categories/Tags screenshots show the edit.php Posts list instead of the Post editor, or if Excerpt boxes the Post tab instead of the Excerpt control.",
+  },
+  {
+    id: "ERR-023",
+    stepPatterns: ["media-edit-image"],
+    title: "Media Library Edit Image Failing When Top-Left Tile Blocked by Popover or First Asset Lacks Edit Image",
+    symptom: "On priscelaannco.com, 16.7 / 9.7 (Media — Edit Image / media-edit-image) failed with zero boxes when opening Attachment Details.",
+    rootCause: "openFirstImageDetails in section-5-media.ts clicked the first grid tile without calling dismissBlockingModals first and never tried subsequent raster image tiles when the first asset did not expose button.edit-attachment.",
+    playwrightPrevention: "Call dismissBlockingModals before clicking grid tiles in openFirstImageDetails, rank jpg/png/gif/webp tiles ahead of SVG/non-image icons, and iterate through up to 6 tiles (closing modals without button.edit-attachment) until Edit Image is visible.",
+    visionRejectRule: "FAIL (ok: false) if Media Edit Image highlights anything other than the visible Edit Image button inside Attachment Details.",
+  },
 ];
 
 export function getApplicableMistakes(planStep: PlanStep): KnownMistakeEntry[] {

@@ -328,7 +328,7 @@ async function tagFirstImageTile(page: Page, key: string): Promise<boolean> {
  */
 async function openFirstImageDetails(page: Page): Promise<boolean> {
   const modal = page.locator(".media-modal");
-  const edit = page.locator("button.edit-attachment").first();
+  const edit = page.locator("button.edit-attachment, a.edit-attachment").first();
   if ((await modal.isVisible().catch(() => false)) && (await edit.isVisible().catch(() => false))) {
     return true;
   }
@@ -342,27 +342,86 @@ async function openFirstImageDetails(page: Page): Promise<boolean> {
   }
   await waitForMediaStable(page);
   await cleanMediaChrome(page);
+  // ERR-023: Dismiss floating onboarding/Site Kit popovers BEFORE clicking top-left media tiles.
+  await dismissBlockingModals(page, "media:open-details");
 
   if ((await modal.isVisible().catch(() => false)) && (await edit.isVisible().catch(() => false))) {
     return true;
   }
 
-  const tile = await firstImageTile(page);
-  if (!tile) {
-    process.stdout.write("[section-5-media:prepare:edit-image] no image tile found; refusing to open a non-image\n");
+  await page.waitForSelector(".attachments .attachment, ul.attachments li, .media-frame-content .attachment", {
+    state: "visible",
+    timeout: 8000,
+  }).catch(() => undefined);
+
+  // Rank raster image tiles (jpg/png/gif first, then webp, then any non-icon image) so we can try
+  // multiple tiles if the first attachment is an SVG/PDF/unsupported format lacking Edit Image.
+  const tileIndices = await page
+    .evaluate(() => {
+      const nodes = document.querySelectorAll(".attachments .attachment, ul.attachments li, .media-frame-content .attachment");
+      const primary: number[] = [];
+      const secondary: number[] = [];
+      const fallback: number[] = [];
+      for (let i = 0; i < nodes.length; i++) {
+        const img = nodes[i].querySelector("img") as HTMLImageElement | null;
+        if (!img) continue;
+        const src = (img.getAttribute("src") || "").toLowerCase();
+        if (!src || src.includes("/wp-includes/images/media/")) continue;
+        if (/\.(jpe?g|png|gif)(\?|#|$)/i.test(src)) primary.push(i);
+        else if (/\.webp(\?|#|$)/i.test(src)) secondary.push(i);
+        else if (!/\.svg(\?|#|$)/i.test(src)) fallback.push(i);
+      }
+      return primary.concat(secondary, fallback).slice(0, 6);
+    })
+    .catch(() => [] as number[]);
+
+  const tileLoc = page.locator(".attachments .attachment, ul.attachments li, .media-frame-content .attachment");
+  if (tileIndices.length === 0) {
+    const first = await firstImageTile(page);
+    if (!first) {
+      process.stdout.write("[section-5-media:prepare:edit-image] no image tile found; refusing to open a non-image\n");
+      return false;
+    }
+    await first.scrollIntoViewIfNeeded().catch(() => undefined);
+    await first.click({ timeout: 8000 }).catch(() => undefined);
+    await page.waitForSelector(".media-modal", { state: "visible", timeout: 10000 }).catch(() => undefined);
+    await edit.waitFor({ state: "visible", timeout: 6000 }).catch(() => undefined);
+    if (await edit.isVisible().catch(() => false)) {
+      process.stdout.write("[section-5-media:prepare:edit-image] opened Attachment details preview; nothing saved\n");
+      return true;
+    }
+    process.stdout.write("[section-5-media:prepare:edit-image] Attachment details did not expose Edit Image\n");
     return false;
   }
 
-  await tile.click({ timeout: 8000 }).catch(() => undefined);
-  await page.waitForSelector(".media-modal", { state: "visible", timeout: 12000 }).catch(() => undefined);
-  await edit.waitFor({ state: "visible", timeout: 12000 }).catch(() => undefined);
-  await page.waitForTimeout(900);
+  for (let t = 0; t < tileIndices.length; t++) {
+    const idx = tileIndices[t];
+    // Close any open modal from a previous non-editable tile before clicking the next tile
+    if (await modal.isVisible().catch(() => false)) {
+      const closeBtn = page.locator(".media-modal .media-modal-close").first();
+      if (await closeBtn.isVisible().catch(() => false)) {
+        await closeBtn.click({ timeout: 3000 }).catch(() => undefined);
+      } else {
+        await page.keyboard.press("Escape").catch(() => undefined);
+      }
+      await page.waitForTimeout(350).catch(() => undefined);
+    }
 
-  if (await edit.isVisible().catch(() => false)) {
-    process.stdout.write("[section-5-media:prepare:edit-image] opened Attachment details preview; nothing saved\n");
-    return true;
+    const tile = tileLoc.nth(idx);
+    await tile.scrollIntoViewIfNeeded().catch(() => undefined);
+    await tile.click({ timeout: 8000 }).catch(() => undefined);
+    await page.waitForSelector(".media-modal", { state: "visible", timeout: 10000 }).catch(() => undefined);
+    await edit.waitFor({ state: "visible", timeout: 4500 }).catch(() => undefined);
+    await page.waitForTimeout(450).catch(() => undefined);
+
+    if (await edit.isVisible().catch(() => false)) {
+      process.stdout.write(`[section-5-media:prepare:edit-image] opened Attachment details preview on tile #${idx}; nothing saved\n`);
+      return true;
+    }
+    process.stdout.write(`[section-5-media:prepare:edit-image] tile #${idx} did not expose Edit Image; trying next image tile\n`);
   }
-  process.stdout.write("[section-5-media:prepare:edit-image] Attachment details did not expose Edit Image\n");
+
+  process.stdout.write("[section-5-media:prepare:edit-image] Attachment details did not expose Edit Image across candidate tiles\n");
   return false;
 }
 
@@ -444,7 +503,8 @@ export async function prepareMediaStep(page: Page, stepKey: string): Promise<voi
     const ready = await openFirstImageDetails(page);
     if (!ready) return;
     await cleanMediaChrome(page);
-    const tagged = await tagMediaTarget(page, "button.edit-attachment", stepKey);
+    let tagged = await tagMediaTarget(page, "button.edit-attachment, a.edit-attachment", stepKey);
+    if (!tagged) tagged = await tagMediaTarget(page, ".media-modal button, .media-modal a", stepKey, "Edit Image");
     if (!tagged) process.stdout.write(`[section-5-media:prepare:${stepKey}] Edit Image button not found\n`);
     return;
   }
