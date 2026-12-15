@@ -187,6 +187,15 @@ export const KNOWN_MISTAKES_LEDGER: KnownMistakeEntry[] = [
     playwrightPrevention: "In dismissBlockingModals (lib/sections/editor-recovery.ts), suppress .googlesitekit-tour-tooltip, .react-joyride__tooltip, .shepherd-element, .introjs-tooltip, and .wp-pointer via CSS, click 'Skip tour' / 'Skip this tour' / 'End tour' / 'Exit tour' / 'Maybe later' buttons on floating popovers, and hide their ancestor fixed/absolute popover container immediately so read-only AJAX blocks cannot leave the tour visible.",
     visionRejectRule: "FAIL (ok: false) if a floating WordPress/plugin guided tour or welcome popover (e.g. 'STEP 1 OF 3', 'Welcome, ...', 'Skip tour', Site Kit / Joyride / Shepherd tooltip) covers any part of the admin dashboard or editor screenshot.",
   },
+  {
+    id: "ERR-020",
+    stepPatterns: ["el4-select-image", "el4-open-library", "el4-pick-image"],
+    title: "9.1 Selecting Faint/Buried Hero Watermark Leaving Left Panel on Widgets Grid & Cascading 9.2/9.3 Media Library Timeout",
+    symptom: "On priscelaannco.com, 9.1 (Select Hero Image) boxed a faint 'AP' watermark behind the hero headline while the left Elementor panel stayed on the Elements/Widgets grid instead of Edit Image, causing 9.2 (Open Media Library) and 9.3 (Pick Replacement) to time out after 25s.",
+    rootCause: "section-3-elementor-4.ts ranked image widgets purely by area without filtering low-opacity/pointer-events:none or elementFromPoint-obscured images, and relied solely on canvas mouse clicks that got intercepted by overlapping hero text containers.",
+    playwrightPrevention: "Deprioritize faint (opacity < 0.45), pointer-events:none, or elementFromPoint-obscured image widgets in favor of unobstructed photos; if a canvas click fails to open Edit Image in the left panel, programmatically select the widget via Elementor's $e.run('document/elements/select', { container }) or open the Structure/Navigator tree and click the Image item before closing Structure.",
+    visionRejectRule: "FAIL (ok: false) if 9.1 (Select the Hero Image) leaves the left Elementor panel on the generic Elements/Widgets grid instead of Edit Image or Edit Container/Section Style.",
+  },
 ];
 
 export function getApplicableMistakes(planStep: PlanStep): KnownMistakeEntry[] {

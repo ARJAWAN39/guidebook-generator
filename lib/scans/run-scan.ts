@@ -1348,8 +1348,8 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
             annotationResult = { count: somFallback.count, labels: somFallback.labels };
           }
           if (annotationResult.count === 0 && fullGuideEnabled()) {
-            const d4 = getLastEl4Diagnostics(targetPage);
-            const d6 = getLastEl6Diagnostics(targetPage);
+            const d4 = sectionTag === "section-3-elementor-4" ? getLastEl4Diagnostics(targetPage) : undefined;
+            const d6 = sectionTag === "section-3-elementor-6" ? getLastEl6Diagnostics(targetPage) : undefined;
             const diagNotes = [...(d4?.notes || []), ...(d6?.notes || [])].join("; ");
             throw new Error(
               `Annotation produced zero boxes for "${planStep.title}" (${planStep.id})${diagNotes ? ` [${diagNotes}]` : ""}${stepGeoReason !== "ok" ? ` [geo: ${stepGeoReason}]` : ""}; refusing a figure with no pointer`,
@@ -1375,8 +1375,8 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
             geometryCheck: stepGeoReason,
             somTakeover: stepSomUsed,
             visionVerdict: stepVisionVerdict,
-            el4Diagnostics: getLastEl4Diagnostics(targetPage),
-            el6Diagnostics: getLastEl6Diagnostics(targetPage),
+            el4Diagnostics: sectionTag === "section-3-elementor-4" ? getLastEl4Diagnostics(targetPage) : undefined,
+            el6Diagnostics: sectionTag === "section-3-elementor-6" ? getLastEl6Diagnostics(targetPage) : undefined,
             worker: {
               host: hostname(),
               mode: process.env.HEADED === "1" ? "local-watch-headed" : "vps-worker",
@@ -1714,8 +1714,8 @@ export async function runScan(scanId: string, options: { finalAttempt?: boolean 
         // Keep the exact failure as an excluded step so the guide can show
         // the real cause in plain words instead of dropping the workflow.
         progress.skippedActions += 1;
-        const d4Err = getLastEl4Diagnostics(targetPage);
-        const d6Err = getLastEl6Diagnostics(targetPage);
+        const d4Err = planStep.id.startsWith("el4-") ? getLastEl4Diagnostics(targetPage) : undefined;
+        const d6Err = planStep.id.startsWith("el6-") ? getLastEl6Diagnostics(targetPage) : undefined;
         await recordFinding({
           scanId,
           severity: "warning",

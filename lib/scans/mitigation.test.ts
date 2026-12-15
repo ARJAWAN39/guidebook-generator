@@ -106,7 +106,7 @@ describe("Guidebook QA mitigation helpers", () => {
     expect(upper.headline).toBe("DEMO HEADLINE");
   });
 
-  it("maintains all 19 reported QA regressions in KNOWN_MISTAKES_LEDGER and builds step checklists", () => {
+  it("maintains all 20 reported QA regressions in KNOWN_MISTAKES_LEDGER and builds step checklists", () => {
     expect(KNOWN_MISTAKES_LEDGER.map((m) => m.id)).toEqual([
       "ERR-001",
       "ERR-002",
@@ -127,6 +127,7 @@ describe("Guidebook QA mitigation helpers", () => {
       "ERR-017",
       "ERR-018",
       "ERR-019",
+      "ERR-020",
     ]);
     const checklist = buildVisionMistakeChecklistForStep({
       id: "el4-open-library",
@@ -144,6 +145,7 @@ describe("Guidebook QA mitigation helpers", () => {
     expect(checklist).toContain("[ERR-002]");
     expect(checklist).toContain("[ERR-005]");
     expect(checklist).toContain("[ERR-019]");
+    expect(checklist).toContain("[ERR-020]");
   });
 
   it("renders clean 10.1 heading instead of scraped button label and includes 11.7 section removal", () => {

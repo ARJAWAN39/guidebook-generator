@@ -254,6 +254,12 @@ export async function prepareEl4Step(page: Page, stepKey: string): Promise<void>
         let heroWidgetSrc = "";
         let heroWidgetTop = 0;
 
+        let buriedHeroWidget: Element | null = null;
+        let buriedHeroWidgetArea = 0;
+        let buriedHeroWidgetId = "";
+        let buriedHeroWidgetSrc = "";
+        let buriedHeroWidgetTop = 0;
+
         let pageWidget: Element | null = null;
         let pageWidgetArea = 0;
         let pageWidgetId = "";
@@ -274,15 +280,41 @@ export async function prepareEl4Step(page: Page, stepKey: string): Promise<void>
           const area = r.width * r.height;
           const wid = wEl.getAttribute("data-id") || "";
           const src = ((photo.src || "").split("/").pop() || "").split("?")[0];
-          if (docTop >= -20 && docTop < 680) {
-            if (area > heroWidgetArea) {
-              heroWidgetArea = area;
-              heroWidget = photo;
-              heroWidgetId = wid;
-              heroWidgetSrc = src;
-              heroWidgetTop = Math.round(docTop);
+
+          // ERR-020: detect decorative watermarks (low opacity / pointer-events:none) or
+          // images buried underneath overlapping hero text containers so canvas clicks don't miss.
+          const wCs = window.getComputedStyle(wEl);
+          const pCs = window.getComputedStyle(photo);
+          const isFaintOrNonInteractive =
+            parseFloat(wCs.opacity || "1") < 0.45 ||
+            parseFloat(pCs.opacity || "1") < 0.45 ||
+            wCs.pointerEvents === "none" ||
+            pCs.pointerEvents === "none";
+          let isBuried = isFaintOrNonInteractive;
+          if (!isBuried && r.top >= 0 && r.bottom <= window.innerHeight && r.left >= 0 && r.right <= window.innerWidth) {
+            const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) as HTMLElement | null;
+            if (hit && !wEl.contains(hit) && hit !== wEl) {
+              isBuried = true;
             }
-          } else if (area > pageWidgetArea) {
+          }
+
+          if (docTop >= -20 && docTop < 680) {
+            if (!isBuried) {
+              if (area > heroWidgetArea) {
+                heroWidgetArea = area;
+                heroWidget = photo;
+                heroWidgetId = wid;
+                heroWidgetSrc = src;
+                heroWidgetTop = Math.round(docTop);
+              }
+            } else if (area > buriedHeroWidgetArea) {
+              buriedHeroWidgetArea = area;
+              buriedHeroWidget = photo;
+              buriedHeroWidgetId = wid;
+              buriedHeroWidgetSrc = src;
+              buriedHeroWidgetTop = Math.round(docTop);
+            }
+          } else if (!isFaintOrNonInteractive && area > pageWidgetArea) {
             pageWidgetArea = area;
             pageWidget = photo;
             pageWidgetId = wid;
@@ -347,6 +379,14 @@ export async function prepareEl4Step(page: Page, stepKey: string): Promise<void>
           id = pageWidgetId;
           src = pageWidgetSrc;
           docTop = pageWidgetTop;
+        } else if (buriedHeroWidget) {
+          // Only layered/watermark image available in hero; select via Elementor $e / Structure panel below.
+          el = buriedHeroWidget;
+          kind = "widget";
+          mode = "hero-widget";
+          id = buriedHeroWidgetId;
+          src = buriedHeroWidgetSrc;
+          docTop = buriedHeroWidgetTop;
         } else if (bg) {
           el = bg;
           kind = "background";
@@ -437,6 +477,71 @@ export async function prepareEl4Step(page: Page, stepKey: string): Promise<void>
             await page.waitForTimeout(500).catch(() => undefined);
             s = await readSel();
           }
+          // ERR-020: If overlapping hero text intercepted the canvas click (leaving the panel on
+          // Widgets/Elements), select the exact Image widget via Elementor's $e API or Structure tree.
+          if (!/image/i.test(s.panel) && hero.id) {
+            const apiSelected = await page
+              .evaluate((targetId: string) => {
+                const w = window as unknown as {
+                  elementor?: { getContainer?: (id: string) => unknown };
+                  $e?: { run?: (cmd: string, args: { container: unknown }) => void };
+                };
+                const container = w.elementor?.getContainer?.(targetId);
+                if (container && w.$e?.run) {
+                  try {
+                    w.$e.run("document/elements/select", { container });
+                    return "e-api";
+                  } catch {
+                    // fall through
+                  }
+                }
+                return "none";
+              }, hero.id)
+              .catch(() => "none");
+            if (apiSelected === "e-api") {
+              await page.waitForTimeout(500).catch(() => undefined);
+              s = await readSel();
+              process.stdout.write(`[section-3-elementor-4:prepare:${stepKey}] selected via $e API panel="${s.panel}"\n`);
+            }
+          }
+          if (!/image/i.test(s.panel)) {
+            // Structure (Navigator) fallback: open Structure, expand containers, click the first Image item
+            const structToggle = page
+              .locator("header button[aria-label='Structure'], header button[aria-label='Navigator'], #elementor-panel-footer-navigator")
+              .first();
+            if (await structToggle.isVisible({ timeout: 800 }).catch(() => false)) {
+              await structToggle.click({ timeout: 2000 }).catch(() => undefined);
+              await page.waitForTimeout(450).catch(() => undefined);
+            }
+            const structClicked = await page
+              .evaluate(() => {
+                const nav = (document.querySelector("#elementor-navigator") ||
+                  Array.from(document.querySelectorAll("aside, section, div")).find(
+                    (el) => ((el as HTMLElement).innerText || "").includes("Structure") && el.getBoundingClientRect().width > 180 && el.getBoundingClientRect().width < 460,
+                  )) as HTMLElement | null;
+                if (!nav) return "no-nav";
+                // Expand collapsed top containers so nested Image items appear in the tree
+                const expanders = nav.querySelectorAll(".elementor-navigator__item .elementor-navigator__element__list-toggle, [aria-expanded='false']");
+                for (let i = 0; i < Math.min(expanders.length, 6); i++) {
+                  (expanders[i] as HTMLElement).click();
+                }
+                const items = nav.querySelectorAll(".elementor-navigator__element-image .elementor-navigator__item, .elementor-navigator__item, [role='treeitem']");
+                for (let i = 0; i < items.length; i++) {
+                  const row = items[i] as HTMLElement;
+                  const txt = (row.innerText || "").trim().toLowerCase();
+                  if (txt === "image" || txt.startsWith("image\n") || row.closest(".elementor-navigator__element-image")) {
+                    row.click();
+                    return "clicked-image-row";
+                  }
+                }
+                return "no-image-row";
+              })
+              .catch(() => "err");
+            await page.waitForTimeout(500).catch(() => undefined);
+            s = await readSel();
+            process.stdout.write(`[section-3-elementor-4:prepare:${stepKey}] structure fallback=${structClicked} panel="${s.panel}"\n`);
+          }
+          diag.selectedPanelTitle = s.panel;
           process.stdout.write(`[section-3-elementor-4:prepare:${stepKey}] widget select selected=${s.type}/${s.widget} panel="${s.panel}"\n`);
         } else if (off && rect) {
           // Banner: select the section/container itself via its own Elementor edit
