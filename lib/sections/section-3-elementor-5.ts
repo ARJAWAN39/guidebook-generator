@@ -96,15 +96,23 @@ export async function waitForEl5Panel(page: Page, stepKey: string): Promise<bool
  *  The worker runs one scan at a time, so module state is safe; a label
  *  mismatch or missing element drops the lock and hunts fresh. */
 let lockedButton: { id: string; label: string } | null = null;
+const el5SelectionVerifiedByPage = new WeakMap<object, boolean>();
 const el5OriginalInputsByPage = new WeakMap<
   object,
   { text?: string; textSelector?: string; url?: string; urlSelector?: string }
 >();
 
+const EL5_TEXT_CONTROL_SEL =
+  "input[data-setting='text'], input[data-setting='button_text'], input[data-setting='btn_text'], input[data-setting$='_button_text']";
+const EL5_URL_CONTROL_SEL =
+  "input[data-setting='url'], input[placeholder*='URL' i], input[placeholder*='http' i], input[type='url']";
+const EL5_ANY_CONTROL_SEL = `${EL5_TEXT_CONTROL_SEL}, ${EL5_URL_CONTROL_SEL}`;
+
 /** Select the CTA button, edit its label, set its URL (all unsaved, reverted in-place). */
 export async function prepareEl5Step(page: Page, stepKey: string): Promise<void> {
   if (stepKey === "select-button") {
     lockedButton = null;
+    el5SelectionVerifiedByPage.set(page, false);
   }
   await waitForEl5Stable(page);
   await closeFloatingStructurePanel(page, `el5:${stepKey}`);
@@ -118,135 +126,197 @@ export async function prepareEl5Step(page: Page, stepKey: string): Promise<void>
       await page.locator("#elementor-panel-header-add-button").click({ timeout: 1500 }).catch(() => undefined);
       await page.waitForTimeout(250);
     }
-    if (stepKey === "select-button" || stepKey === "edit-button-text" || stepKey === "set-button-url") {
-      // Understand the page first: list every button-like control with its
-      // real label and link, rank call-to-action likeness, pick the best.
-      // No hardcoded labels: gx says VIEW PRODUCTS, Earthen says Get a Quote.
-      // Header/footer-template buttons are skipped: they live in a separate
-      // Elementor document needing a document switch first (Header-Ejaj).
-      // Understand the page first: look at the visible area before touching
-      // the scrollbar. Scroll slowly downward only while nothing is found,
-      // hunting after every step and stopping at the first pick.
-      let found: { via: string; label: string; doc: string; wid?: string } | null = null;
+
+    // Fast path for 6.2 / 6.3: if 6.1 already selected the locked button and the
+    // Content control is already visible in #elementor-panel, avoid re-clicking the canvas.
+    const wantControlSel = stepKey === "edit-button-text" ? EL5_TEXT_CONTROL_SEL : EL5_URL_CONTROL_SEL;
+    const panelAlreadyReady =
+      stepKey !== "select-button" &&
+      lockedButton !== null &&
+      (await page.locator(wantControlSel).first().isVisible().catch(() => false));
+
+    if (!panelAlreadyReady && (stepKey === "select-button" || stepKey === "edit-button-text" || stepKey === "set-button-url")) {
+      type El5Cand = { idx: number; via: string; label: string; doc: "frame" | "page"; wid: string; score: number };
+      let candidates: El5Cand[] = [];
       let headerSkipped: string[] = [];
       let diag = "";
-      // Locked pick first: 10.2/10.3 go straight back to 10.1's button by
-      // widget id — no search, no scroll. A label mismatch drops the lock.
-      if (!found && stepKey !== "select-button" && lockedButton) {
+
+      // Locked pick first: 10.2/10.3 go straight back to 10.1's verified button by
+      // widget id — no search, no scroll. A missing element drops the lock.
+      if (stepKey !== "select-button" && lockedButton) {
         const relock = await frame.evaluate((wanted) => {
+          const old = document.querySelectorAll("[data-el5-cand], [data-el5btn='1']");
+          for (let i = 0; i < old.length; i++) {
+            old[i].removeAttribute("data-el5-cand");
+            old[i].removeAttribute("data-el5btn");
+          }
           const host = document.querySelector(`[data-id="${wanted}"]`) as HTMLElement | null;
           if (!host) return null;
           const btn = (host.matches("a.elementor-button, .elementor-button, a.wp-element-button, .wp-block-button__link") ? host : host.querySelector("a.elementor-button, .elementor-button, a.wp-element-button, .wp-block-button__link")) as HTMLElement | null;
           const target = btn || host;
           const r = target.getBoundingClientRect();
           if (r.width < 40 || r.height < 10) return null;
-          target.scrollIntoView({ block: "center", inline: "nearest" });
-          try { (target.dataset as Record<string, string>).el5btn = "1"; } catch { /* ignore */ }
-          (document as unknown as { __el5btn?: Element }).__el5btn = target;
+          target.setAttribute("data-el5-cand", "0");
           return { label: ((target.innerText || "").replace(/\s+/g, " ").trim().slice(0, 40)) };
         }, lockedButton.id).catch(() => null);
         if (relock && (!lockedButton.label || !relock.label || relock.label === lockedButton.label)) {
-          found = { via: "locked-id", label: relock.label || lockedButton.label, doc: "frame" };
-          process.stdout.write(`[section-3-elementor-5:prepare:${stepKey}] locked id=${lockedButton.id} reused label="${found.label}"\n`);
+          candidates = [{ idx: 0, via: "locked-id", label: relock.label || lockedButton.label, doc: "frame", wid: lockedButton.id, score: 999 }];
+          process.stdout.write(`[section-3-elementor-5:prepare:${stepKey}] locked id=${lockedButton.id} reused label="${candidates[0].label}"\n`);
         } else {
           process.stdout.write(`[section-3-elementor-5:prepare:${stepKey}] locked id=${lockedButton.id} stale, hunting\n`);
           lockedButton = null;
         }
       }
+
       const huntFrame = async (): Promise<boolean> => {
-        const res: { via: string; label: string; doc: string } | { skipped: string[] } | { counts: string } | { evalError: string } | null = await frame.evaluate(() => {
-        try {
-        const CTA_WORDS = ["view", "product", "quote", "contact", "shop", "buy", "get", "learn", "more", "read", "sign", "start", "book", "call", "demo", "trial", "order", "price", "service"];
-        // Stay inside the page document. Header and footer templates are
-        // separate Elementor documents; a click there selects the wrong
-        // document (or nothing) and produces a misleading figure.
-        const pageRoot = (document.querySelector(
-          '.elementor-edit-area, [data-elementor-type="wp-page"], [data-elementor-type="page"], .elementor-section-wrap',
-        ) || document.body) as HTMLElement;
-        // Your exact CTA shape first, plus Elementor v4 Atomic & custom button links.
-        const els = pageRoot.querySelectorAll(
-          "a.elementor-button-link, a.elementor-button, .elementor-button a, .elementor-button, button.elementor-button, a.wp-element-button, .wp-block-button__link, [data-e-type*='button'] a, [data-e-type*='button'], a[class*='btn'], a[class*='button']",
-        );
-        const table: { text: string; href: string; score: number }[] = [];
-        const skipped: string[] = [];
-        let best: Element | null = null;
-        let bestScore = -1;
-        let bestLabel = "";
-        let bestWid = "";
-        let total = 0;
-        let sized = 0;
-        let withText = 0;
-        for (let i = 0; i < els.length; i++) {
-          const h = els[i] as HTMLElement;
-          const r = h.getBoundingClientRect();
-          total++;
-          if (r.width < 40 || r.height < 10) continue;
-          sized++;
-          // Label from the inner text span (both CTA shapes agree on it);
-          // whole-anchor text only as backup. Inline: no nested helpers
-          // (they get __name-wrapped and throw in the browser).
-          const _t = h.querySelector(".elementor-button-text") as HTMLElement | null;
-          const _raw = _t && _t.textContent ? _t.textContent : (h.innerText || "");
-          const text = (_raw.replace(/\s+/g, " ").trim()).slice(0, 40);
-          if (text) withText++;
-          // Size alone keeps candidacy: labels stream in late on slow
-          // canvases, and filtering them early hunts an empty page.
-          // Theme-builder templates AND plain header bars are skipped: header
-          // buttons live in a separate Elementor document (Header-Ejaj) and
-          // clicks from the page select nothing. Heroes live in sections,
-          // so in-page CTAs stay eligible. Inline, same reason.
-          const _hdr = h.closest('header,[data-elementor-type="header"],[data-elementor-type="footer"],.elementor-location-header,.elementor-location-footer') as HTMLElement | null;
-          const chrome = _hdr ? (((_hdr.getAttribute && _hdr.getAttribute("data-elementor-type")) || _hdr.tagName || "header").toLowerCase()) : "";
-          if (chrome) {
-            if (skipped.length < 6) skipped.push(`${text} (${chrome})`);
-            continue;
+        const res = await frame.evaluate(() => {
+          try {
+            const old = document.querySelectorAll("[data-el5-cand], [data-el5btn='1']");
+            for (let i = 0; i < old.length; i++) {
+              old[i].removeAttribute("data-el5-cand");
+              old[i].removeAttribute("data-el5btn");
+            }
+            const CTA_WORDS = ["view", "product", "quote", "contact", "shop", "buy", "get", "learn", "more", "read", "sign", "start", "book", "call", "demo", "trial", "order", "price", "service", "book", "consult", "start", "speak", "whatsapp"];
+            // Prefer the active editable page root so nested non-editable templates are ignored.
+            const activeEditArea = document.querySelector(".elementor-edit-area-active") as HTMLElement | null;
+            const pageRoot = (activeEditArea ||
+              document.querySelector('.elementor-edit-area, [data-elementor-type="wp-page"], [data-elementor-type="page"], .elementor-section-wrap') ||
+              document.body) as HTMLElement;
+            const els = pageRoot.querySelectorAll(
+              "a.elementor-button-link, a.elementor-button, .elementor-button a, .elementor-button, button.elementor-button, a.wp-element-button, .wp-block-button__link, [data-e-type*='button'] a, [data-e-type*='button'], a[class*='btn'], a[class*='button']",
+            );
+            const table: { text: string; href: string; score: number; wid: string }[] = [];
+            const skipped: string[] = [];
+            const ranked: { el: HTMLElement; score: number; label: string; wid: string; via: string }[] = [];
+            const seenWids: Record<string, boolean> = {};
+            let total = 0;
+            let sized = 0;
+            let withText = 0;
+            let skippedHidden = 0;
+            for (let i = 0; i < els.length; i++) {
+              const h = els[i] as HTMLElement;
+              const r = h.getBoundingClientRect();
+              total++;
+              if (r.width < 40 || r.height < 10) continue;
+              sized++;
+
+              // ERR-021: Skip greyed-out / responsive-hidden-on-desktop / dimmed / non-clickable sections
+              // and non-editable nested templates so we move on to a real clickable section instead.
+              let unclickableReason = "";
+              let cur: HTMLElement | null = h;
+              while (cur && cur !== document.body && cur !== document.documentElement) {
+                const cls = ((cur.className || "") as unknown as string).toString();
+                if (/\belementor-hidden-desktop\b|\belementor-hidden-widescreen\b|\belementor-hidden-laptop\b/.test(cls)) {
+                  unclickableReason = "hidden-desktop";
+                  break;
+                }
+                const cs = window.getComputedStyle(cur);
+                if (cs.display === "none" || cs.visibility === "hidden") {
+                  unclickableReason = "hidden-css";
+                  break;
+                }
+                const op = parseFloat(cs.opacity || "1");
+                if (!Number.isNaN(op) && op < 0.45) {
+                  unclickableReason = "dimmed-opacity";
+                  break;
+                }
+                if (cs.pointerEvents === "none") {
+                  unclickableReason = "pointer-events-none";
+                  break;
+                }
+                // Nested Elementor document (saved template / loop / popup) without active edit area
+                if (cur !== activeEditArea && cur.hasAttribute("data-elementor-id") && !cur.classList.contains("elementor-edit-area-active")) {
+                  const docType = (cur.getAttribute("data-elementor-type") || "").toLowerCase();
+                  if (docType && docType !== "wp-page" && docType !== "page") {
+                    unclickableReason = `nested-${docType}`;
+                    break;
+                  }
+                  if (activeEditArea && activeEditArea.contains(cur)) {
+                    unclickableReason = "nested-template";
+                    break;
+                  }
+                }
+                cur = cur.parentElement;
+              }
+              if (unclickableReason) {
+                skippedHidden++;
+                continue;
+              }
+
+              const _t = h.querySelector(".elementor-button-text") as HTMLElement | null;
+              const _raw = _t && _t.textContent ? _t.textContent : (h.innerText || "");
+              const text = (_raw.replace(/\s+/g, " ").trim()).slice(0, 40);
+              if (text) withText++;
+
+              const _hdr = h.closest('header,[data-elementor-type="header"],[data-elementor-type="footer"],.elementor-location-header,.elementor-location-footer') as HTMLElement | null;
+              const chrome = _hdr ? (((_hdr.getAttribute && _hdr.getAttribute("data-elementor-type")) || _hdr.tagName || "header").toLowerCase()) : "";
+              if (chrome) {
+                if (skipped.length < 6) skipped.push(`${text} (${chrome})`);
+                continue;
+              }
+
+              const widgetHost = h.closest("[data-element_type='widget'][data-id]") as HTMLElement | null;
+              const anyHost = (widgetHost || h.closest("[data-id]")) as HTMLElement | null;
+              const wid = anyHost ? (anyHost.getAttribute("data-id") || "") : "";
+              const wtype = widgetHost ? (widgetHost.getAttribute("data-widget_type") || "").toLowerCase() : "";
+              if (wid && seenWids[wid]) continue;
+              if (wid) seenWids[wid] = true;
+
+              const href = (h as HTMLAnchorElement).href || h.getAttribute("href") || "";
+              const words = text ? text.split(" ").length : 0;
+              let score = 0;
+              if (wtype.indexOf("button") !== -1) score += 4;
+              else if (widgetHost) score += 2;
+              if (h.matches("a.elementor-button-link")) score += 2;
+              if (href && href.indexOf("#") !== 0) score += 2;
+              if (words >= 1 && words <= 4) score += 1;
+              const low = text.toLowerCase();
+              for (let w = 0; w < CTA_WORDS.length; w++) {
+                if (low.indexOf(CTA_WORDS[w]) !== -1) { score += 2; break; }
+              }
+              score += Math.min(2, Math.round((r.width * r.height) / 50000));
+              table.push({ text, href: href.slice(0, 60), score, wid });
+              ranked.push({ el: h, score, label: text, wid, via: `cta-link-${score}` });
+            }
+            ranked.sort((a, b) => b.score - a.score);
+            const top = ranked.slice(0, 8);
+            const out: { idx: number; via: string; label: string; doc: "frame"; wid: string; score: number }[] = [];
+            for (let k = 0; k < top.length; k++) {
+              top[k].el.setAttribute("data-el5-cand", String(k));
+              out.push({ idx: k, via: top[k].via, label: top[k].label, doc: "frame", wid: top[k].wid, score: top[k].score });
+            }
+            try {
+              (window as unknown as { __el5table?: unknown }).__el5table = table.slice(0, 8);
+            } catch { /* ignore */ }
+            if (out.length > 0) {
+              return { candidates: out, counts: `total=${total} sized=${sized} text=${withText} hiddenSkipped=${skippedHidden}` };
+            }
+            if (skipped.length > 0) return { skipped };
+            return { counts: `total=${total} sized=${sized} text=${withText} hiddenSkipped=${skippedHidden}` };
+          } catch (e) {
+            return { evalError: e instanceof Error ? e.message : String(e) };
           }
-          const href = (h as HTMLAnchorElement).href || h.getAttribute("href") || "";
-          const words = text.split(" ").length;
-          let score = 0;
-          if (h.matches("a.elementor-button-link")) score += 2;
-          if (href && href.indexOf("#") !== 0) score += 2;
-          if (words >= 1 && words <= 4) score += 1;
-          const low = text.toLowerCase();
-          for (let w = 0; w < CTA_WORDS.length; w++) {
-            if (low.indexOf(CTA_WORDS[w]) !== -1) { score += 2; break; }
-          }
-          score += Math.min(2, Math.round((r.width * r.height) / 50000));
-          table.push({ text, href: href.slice(0, 60), score });
-          if (score > bestScore) {
-            bestScore = score; best = els[i]; bestLabel = text;
-            bestWid = ((els[i] as HTMLElement).closest("[data-id]") as HTMLElement | null)?.getAttribute("data-id") || "";
-          }
-        }
-        try {
-          (window as unknown as { __el5table?: unknown }).__el5table = table.slice(0, 8);
-        } catch { /* ignore */ }
-        if (best) {
-          (best as HTMLElement).scrollIntoView({ block: "center", inline: "nearest" });
-          try { ((best as HTMLElement).dataset as Record<string, string>).el5btn = "1"; } catch { /* ignore */ }
-          (document as unknown as { __el5btn?: Element }).__el5btn = best;
-          return { via: `cta-link-${bestScore}`, label: bestLabel, doc: "frame", wid: bestWid, counts: `total=${total} sized=${sized} text=${withText}` };
-        }
-        if (skipped.length > 0) return { skipped };
-        return { counts: `total=${total} sized=${sized} text=${withText}` };
-        } catch (e) {
-          return { evalError: e instanceof Error ? e.message : String(e) };
-        }
-      }).catch(() => null);
+        }).catch(() => null);
         if (res && "evalError" in res) {
           diag = `eval-error: ${(res as { evalError: string }).evalError}`.slice(0, 200);
           process.stdout.write(`[section-3-elementor-5:prepare:${stepKey}] hunt failed: ${diag}\n`);
           return false;
         }
-        if (res && "skipped" in res) { headerSkipped = (res as { skipped: string[] }).skipped; return true; }
-        if (res && "counts" in res && !("via" in res)) {
-          diag = (res as { counts: string }).counts;
-          return false;
+        if (res && "skipped" in res && Array.isArray(res.skipped)) {
+          headerSkipped = res.skipped;
+          return true;
         }
-        found = res as { via: string; label: string; doc: string; wid?: string } | null;
-        if (found) diag = "";
-        return found !== null;
+        if (res && "candidates" in res && Array.isArray(res.candidates)) {
+          candidates = res.candidates;
+          diag = "";
+          return candidates.length > 0;
+        }
+        if (res && "counts" in res && typeof res.counts === "string") {
+          diag = res.counts;
+        }
+        return false;
       };
+
       // Settle first: never hunt a blank page. The panel loads before the
       // canvas paints, so wait until content exists (or ~10s cap).
       for (let t = 0; t < 20; t++) {
@@ -261,21 +331,21 @@ export async function prepareEl5Step(page: Page, stepKey: string): Promise<void>
         if (content) break;
         await page.waitForTimeout(500).catch(() => undefined);
       }
+
       // Visible area first: no scrolling (skipped when the lock hit).
-      if (!found) await huntFrame();
-      if (found) {
-        process.stdout.write(`[section-3-elementor-5:prepare:${stepKey}] visible check: found "${found.label}"\n`);
+      if (candidates.length === 0) await huntFrame();
+      if (candidates.length > 0) {
+        process.stdout.write(`[section-3-elementor-5:prepare:${stepKey}] visible check: found ${candidates.length} candidate(s), top="${candidates[0].label}"\n`);
       } else if (headerSkipped.length === 0) {
         process.stdout.write(`[section-3-elementor-5:prepare:${stepKey}] visible check: none (${diag || "no counts"})\n`);
       }
-      if (!found && headerSkipped.length === 0) {
-        // Slow human-visible sweep: small steps with watchable pauses.
+      if (candidates.length === 0 && headerSkipped.length === 0) {
         const sweepMax = await frame.evaluate(() => {
           const el = (document.scrollingElement || document.documentElement) as HTMLElement;
           return Math.max(0, el.scrollHeight - window.innerHeight);
         }).catch(() => 0);
         const sweepStep = 400;
-        for (let y = sweepStep; y <= sweepMax && !found && headerSkipped.length === 0; y += sweepStep) {
+        for (let y = sweepStep; y <= sweepMax && candidates.length === 0 && headerSkipped.length === 0; y += sweepStep) {
           const top = Math.min(y, sweepMax);
           await frame.evaluate((pos) => {
             const el = (document.scrollingElement || document.documentElement) as HTMLElement;
@@ -285,8 +355,7 @@ export async function prepareEl5Step(page: Page, stepKey: string): Promise<void>
           process.stdout.write(`[section-3-elementor-5:prepare:${stepKey}] sweep y=${top}/${sweepMax}\n`);
           await huntFrame();
         }
-        // One last look at the top: late paint may have finished behind us.
-        if (!found && headerSkipped.length === 0 && sweepMax > 0) {
+        if (candidates.length === 0 && headerSkipped.length === 0 && sweepMax > 0) {
           await frame.evaluate(() => {
             const el = (document.scrollingElement || document.documentElement) as HTMLElement;
             el.scrollTop = 0;
@@ -295,24 +364,34 @@ export async function prepareEl5Step(page: Page, stepKey: string): Promise<void>
           await huntFrame();
         }
       }
-      if (!found && headerSkipped.length > 0) {
+      if (candidates.length === 0 && headerSkipped.length > 0) {
         process.stdout.write(`[section-3-elementor-5:prepare:${stepKey}] only header-template buttons, skipping (needs document switch): ${JSON.stringify(headerSkipped).slice(0, 200)}\n`);
       }
-      if (!found && headerSkipped.length === 0) {
-        // Whole-window fallback: the canvas sometimes renders outside the
-        // preview iframe. Canvas containers only — never panel, admin bar,
-        // top bar, navigator, or modal (clicking those would save or stray).
+      if (candidates.length === 0 && headerSkipped.length === 0) {
         const pres = await page.evaluate(() => {
+          const old = document.querySelectorAll("[data-el5-cand], [data-el5btn='1']");
+          for (let i = 0; i < old.length; i++) {
+            old[i].removeAttribute("data-el5-cand");
+            old[i].removeAttribute("data-el5btn");
+          }
           const CTA_WORDS = ["view", "product", "quote", "contact", "shop", "buy", "get", "learn", "more", "read", "sign", "start", "book", "call", "demo", "trial", "order", "price", "service"];
           const els = document.querySelectorAll("#elementor-preview a.elementor-button-link, #elementor-preview a.elementor-button, #elementor-preview .elementor-button, .elementor-editor-preview a.elementor-button-link, .elementor-editor-preview a.elementor-button, .elementor-editor-preview .elementor-button, #elementor-canvas a.elementor-button-link, #elementor-canvas a.elementor-button, #elementor-canvas .elementor-button");
-          let best: Element | null = null;
-          let bestScore = -1;
-          let bestLabel = "";
-        let bestWid = "";
+          const ranked: { el: HTMLElement; score: number; label: string; wid: string }[] = [];
           for (let i = 0; i < els.length; i++) {
             const h = els[i] as HTMLElement;
             if (h.closest("#elementor-panel,#wpadminbar,.elementor-panel,.elementor-top-bar,#elementor-navigator,.media-modal,.dialog-widget")) continue;
             if (h.closest('header,[data-elementor-type="header"],[data-elementor-type="footer"],.elementor-location-header,.elementor-location-footer')) continue;
+            let hidden = false;
+            let cur: HTMLElement | null = h;
+            while (cur && cur !== document.body && cur !== document.documentElement) {
+              const cls = ((cur.className || "") as unknown as string).toString();
+              if (/\belementor-hidden-desktop\b|\belementor-hidden-widescreen\b|\belementor-hidden-laptop\b/.test(cls)) { hidden = true; break; }
+              const cs = window.getComputedStyle(cur);
+              const op = parseFloat(cs.opacity || "1");
+              if (cs.display === "none" || cs.visibility === "hidden" || (!Number.isNaN(op) && op < 0.45) || cs.pointerEvents === "none") { hidden = true; break; }
+              cur = cur.parentElement;
+            }
+            if (hidden) continue;
             const r = h.getBoundingClientRect();
             if (r.width < 40 || r.height < 10) continue;
             const t = h.querySelector(".elementor-button-text") as HTMLElement | null;
@@ -331,85 +410,23 @@ export async function prepareEl5Step(page: Page, stepKey: string): Promise<void>
               }
             }
             score += Math.min(2, Math.round((r.width * r.height) / 50000));
-            if (score > bestScore) {
-            bestScore = score; best = els[i]; bestLabel = text;
-            bestWid = ((els[i] as HTMLElement).closest("[data-id]") as HTMLElement | null)?.getAttribute("data-id") || "";
+            const wid = ((h.closest("[data-id]") as HTMLElement | null)?.getAttribute("data-id")) || "";
+            ranked.push({ el: h, score, label: text, wid });
           }
+          ranked.sort((a, b) => b.score - a.score);
+          const out: { idx: number; via: string; label: string; doc: "page"; wid: string; score: number }[] = [];
+          for (let k = 0; k < Math.min(ranked.length, 6); k++) {
+            ranked[k].el.setAttribute("data-el5-cand", String(k));
+            out.push({ idx: k, via: `page-cta-score-${ranked[k].score}`, label: ranked[k].label, doc: "page", wid: ranked[k].wid, score: ranked[k].score });
           }
-          if (best) {
-            (best as HTMLElement).scrollIntoView({ block: "center", inline: "nearest" });
-            try { ((best as HTMLElement).dataset as Record<string, string>).el5btn = "1"; } catch { /* ignore */ }
-            (document as unknown as { __el5btn?: Element }).__el5btn = best;
-            return { via: `page-cta-score-${bestScore}`, label: bestLabel, doc: "page", wid: bestWid };
-          }
-          return null;
-        }).catch(() => null);
-        if (pres) {
-          found = pres as { via: string; label: string; doc: string; wid?: string };
-          process.stdout.write(`[section-3-elementor-5:prepare:${stepKey}] page fallback picked label="${found.label}"\n`);
+          return out;
+        }).catch(() => [] as El5Cand[]);
+        if (pres.length > 0) {
+          candidates = pres;
+          process.stdout.write(`[section-3-elementor-5:prepare:${stepKey}] page fallback picked ${pres.length} candidate(s), top="${pres[0].label}"\n`);
         }
       }
-      if (found && !found.label) {
-        // Label streams in late: re-read the marked button before clicking.
-        for (let t = 0; t < 10 && !found.label; t++) {
-          await page.waitForTimeout(500).catch(() => undefined);
-          const late = await (found.doc === "page" ? page.evaluate(() => {
-            const doc = document as unknown as { __el5btn?: Element };
-            const b = (doc.__el5btn || document.querySelector("[data-el5btn='1']")) as HTMLElement | null;
-            return b ? ((b.innerText || "").replace(/\s+/g, " ").trim().slice(0, 40)) : "";
-          }).catch(() => "") : frame.evaluate(() => {
-            const doc = document as unknown as { __el5btn?: Element };
-            const b = (doc.__el5btn || document.querySelector("[data-el5btn='1']")) as HTMLElement | null;
-            return b ? ((b.innerText || "").replace(/\s+/g, " ").trim().slice(0, 40)) : "";
-          }).catch(() => ""));
-          if (late) {
-            found.label = late;
-            process.stdout.write(`[section-3-elementor-5:prepare:${stepKey}] label arrived late="${late}"\n`);
-          }
-        }
-      }
-      if (!found) {
-        process.stdout.write(`[section-3-elementor-5:prepare:${stepKey}] button not found after retries (${diag || "no counts"})\n`);
-      }
-      if (found && found.wid) {
-        lockedButton = { id: found.wid, label: found.label };
-        process.stdout.write(`[section-3-elementor-5:prepare:${stepKey}] locked id=${found.wid} label="${found.label}"\n`);
-      }
-      if (found) {
-        const table = await frame.evaluate(() => {
-          try {
-            return (window as unknown as { __el5table?: unknown }).__el5table as { text: string; href: string; score: number }[];
-          } catch { return []; }
-        }).catch(() => []);
-        process.stdout.write(`[section-3-elementor-5:prepare:${stepKey}] buttons=${JSON.stringify(table || []).slice(0, 400)}\n`);
-      }
-      // Settle: wait until the button stops moving and is on-screen, in
-      // whichever document holds the pick (frame preview or main page).
-      const inPage = found !== null && found.doc === "page";
-      const readMark = () => {
-        const doc = document as unknown as { __el5btn?: Element };
-        const b = (doc.__el5btn || document.querySelector("[data-el5btn='1']")) as HTMLElement | null;
-        if (!b) return null;
-        const r = b.getBoundingClientRect();
-        return { left: Math.round(r.left), top: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height), vw: window.innerWidth, vh: window.innerHeight };
-      };
-      let rect: { left: number; top: number; width: number; height: number } | null = null;
-      for (let t = 0; t < 6; t++) {
-        const cur = await (inPage ? page.evaluate(readMark) : frame.evaluate(readMark)).catch(() => null);
-        if (cur && cur.left < cur.vw && cur.top < cur.vh && cur.left + cur.width > 0 && cur.top + cur.height > 0) {
-          if (rect && rect.left === cur.left && rect.top === cur.top && rect.width === cur.width && rect.height === cur.height) { rect = cur; break; }
-          rect = cur;
-        }
-        await page.waitForTimeout(400).catch(() => undefined);
-      }
-      const off = inPage
-        ? { left: 0, top: 0 }
-        : await page.evaluate(() => {
-          const f = document.querySelector("#elementor-preview-iframe") as HTMLElement | null;
-          if (!f) return null;
-          const r = f.getBoundingClientRect();
-          return { left: r.left, top: r.top };
-        }).catch(() => null);
+
       const readSel = async (): Promise<{ type: string; widget: string; panel: string }> => {
         const readEd = () => {
           const ed = document.querySelector(".elementor-element-editable");
@@ -429,10 +446,97 @@ export async function prepareEl5Step(page: Page, stepKey: string): Promise<void>
         }).catch(() => "unknown");
         return { type: sel.type, widget: sel.widget, panel };
       };
-      if (off && rect && found) {
-        // The button may sit under a sticky header or overlay: check the top
-        // element at each candidate point, skip covered ones, and stop at
-        // the first click that actually selects the button widget.
+
+      const ensureContentTab = async (): Promise<void> => {
+        const contentTab = page.locator('.elementor-panel-navigation-tab[data-tab="content"]').first();
+        if (await contentTab.isVisible({ timeout: 300 }).catch(() => false)) {
+          const isActive = await contentTab.evaluate((el) => el.classList.contains("elementor-active")).catch(() => true);
+          if (!isActive) {
+            await contentTab.click({ timeout: 2000 }).catch(() => undefined);
+            await page.waitForTimeout(300).catch(() => undefined);
+          }
+        }
+      };
+
+      // ERR-021: Iterate across ranked CTA candidates in DIFFERENT sections until one
+      // ACTUALLY opens an editable panel (preferably with Content Text/URL inputs).
+      // Never randomly annotate an unclickable/greyed-out section!
+      let verifiedPick: El5Cand | null = null;
+      let fallbackOpenedPick: El5Cand | null = null;
+
+      for (let c = 0; c < candidates.length; c++) {
+        const cand = candidates[c];
+        const inPage = cand.doc === "page";
+
+        // Mark ONLY this candidate and scroll it into view
+        const scrolled = await (inPage
+          ? page.evaluate((idx: number) => {
+              const old = document.querySelectorAll("[data-el5btn='1']");
+              for (let i = 0; i < old.length; i++) old[i].removeAttribute("data-el5btn");
+              const el = document.querySelector(`[data-el5-cand="${idx}"]`) as HTMLElement | null;
+              if (!el) return false;
+              el.scrollIntoView({ block: "center", inline: "nearest" });
+              el.setAttribute("data-el5btn", "1");
+              (document as unknown as { __el5btn?: Element }).__el5btn = el;
+              return true;
+            }, cand.idx)
+          : frame.evaluate((idx: number) => {
+              const old = document.querySelectorAll("[data-el5btn='1']");
+              for (let i = 0; i < old.length; i++) old[i].removeAttribute("data-el5btn");
+              const el = document.querySelector(`[data-el5-cand="${idx}"]`) as HTMLElement | null;
+              if (!el) return false;
+              el.scrollIntoView({ block: "center", inline: "nearest" });
+              el.setAttribute("data-el5btn", "1");
+              (document as unknown as { __el5btn?: Element }).__el5btn = el;
+              return true;
+            }, cand.idx)
+        ).catch(() => false);
+        if (!scrolled) continue;
+
+        if (!cand.label) {
+          for (let t = 0; t < 4 && !cand.label; t++) {
+            await page.waitForTimeout(350).catch(() => undefined);
+            const late = await (inPage
+              ? page.evaluate(() => {
+                  const b = document.querySelector("[data-el5btn='1']") as HTMLElement | null;
+                  return b ? ((b.innerText || "").replace(/\s+/g, " ").trim().slice(0, 40)) : "";
+                })
+              : frame.evaluate(() => {
+                  const b = document.querySelector("[data-el5btn='1']") as HTMLElement | null;
+                  return b ? ((b.innerText || "").replace(/\s+/g, " ").trim().slice(0, 40)) : "";
+                })
+            ).catch(() => "");
+            if (late) cand.label = late;
+          }
+        }
+
+        const readMark = () => {
+          const doc = document as unknown as { __el5btn?: Element };
+          const b = (doc.__el5btn || document.querySelector("[data-el5btn='1']")) as HTMLElement | null;
+          if (!b) return null;
+          const r = b.getBoundingClientRect();
+          return { left: Math.round(r.left), top: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height), vw: window.innerWidth, vh: window.innerHeight };
+        };
+        let rect: { left: number; top: number; width: number; height: number } | null = null;
+        for (let t = 0; t < 5; t++) {
+          const cur = await (inPage ? page.evaluate(readMark) : frame.evaluate(readMark)).catch(() => null);
+          if (cur && cur.left < cur.vw && cur.top < cur.vh && cur.left + cur.width > 0 && cur.top + cur.height > 0) {
+            if (rect && rect.left === cur.left && rect.top === cur.top && rect.width === cur.width && rect.height === cur.height) { rect = cur; break; }
+            rect = cur;
+          }
+          await page.waitForTimeout(300).catch(() => undefined);
+        }
+        const off = inPage
+          ? { left: 0, top: 0 }
+          : await page.evaluate(() => {
+              const f = document.querySelector("#elementor-preview-iframe") as HTMLElement | null;
+              if (!f) return null;
+              const r = f.getBoundingClientRect();
+              return { left: r.left, top: r.top };
+            }).catch(() => null);
+
+        if (!off || !rect) continue;
+
         const pointsFn = () => {
           const doc = document as unknown as { __el5btn?: Element };
           const heroEl = (doc.__el5btn || document.querySelector("[data-el5btn='1']")) as HTMLElement | null;
@@ -462,44 +566,164 @@ export async function prepareEl5Step(page: Page, stepKey: string): Promise<void>
           }
           return { pts };
         };
+
+        const isPanelSelected = (s: { type: string; widget: string; panel: string }): boolean => {
+          const p = (s.panel || "").trim().toLowerCase();
+          if (!p || p === "elements" || p === "widgets" || p === "empty" || p === "no-panel-title" || p === "unknown") {
+            return false;
+          }
+          return true;
+        };
+
         const points = await (inPage ? page.evaluate(pointsFn) : frame.evaluate(pointsFn)).catch(() => null);
-        let done = false;
+        let selected = false;
+        let lastSel = { type: "none", widget: "", panel: "Elements" };
+
         if (points) {
-          for (let i = 0; i < points.pts.length && !done; i++) {
+          for (let i = 0; i < points.pts.length && !selected; i++) {
             const p = points.pts[i];
             if (p.coveredBy) {
-              process.stdout.write(`[section-3-elementor-5:prepare:${stepKey}] point #${i} covered by ${p.coveredBy}\n`);
+              process.stdout.write(`[section-3-elementor-5:prepare:${stepKey}] cand #${c} point #${i} covered by ${p.coveredBy}\n`);
               continue;
             }
             await page.mouse.click(off.left + p.x, off.top + p.y).catch(() => undefined);
-            await page.waitForTimeout(500).catch(() => undefined);
-            const s = await readSel();
-            process.stdout.write(`[section-3-elementor-5:prepare:${stepKey}] click #${i} selected=${s.type}/${s.widget} panel="${s.panel}"\n`);
-            if (s.widget.indexOf("button") !== -1) done = true;
+            await page.waitForTimeout(450).catch(() => undefined);
+            lastSel = await readSel();
+            process.stdout.write(`[section-3-elementor-5:prepare:${stepKey}] cand #${c} click #${i} selected=${lastSel.type}/${lastSel.widget} panel="${lastSel.panel}"\n`);
+            if (isPanelSelected(lastSel)) selected = true;
           }
         }
-        if (!done) {
-          // The coordinate pass can miss when Elementor's overlay handles
-          // sit over the button. A locator click targets the marked anchor
-          // directly; force is safe here because the editor intercepts the
-          // click and selects the widget instead of following the href.
+        if (!selected && cand.wid && !inPage) {
+          const pencil = frame.locator(`[data-id="${cand.wid}"] .elementor-editor-element-edit`).first();
+          if (await pencil.isVisible({ timeout: 500 }).catch(() => false)) {
+            await pencil.click({ timeout: 2500 }).catch(() => undefined);
+            await page.waitForTimeout(450).catch(() => undefined);
+            lastSel = await readSel();
+            if (isPanelSelected(lastSel)) selected = true;
+          }
+        }
+        if (!selected && !inPage) {
           const marked = frame.locator('[data-el5btn="1"]').first();
           if (await marked.count().catch(() => 0)) {
-            await marked.click({ timeout: 5000, force: true }).catch(() => undefined);
-            await page.waitForTimeout(700).catch(() => undefined);
-            const s = await readSel();
-            process.stdout.write(
-              `[section-3-elementor-5:prepare:${stepKey}] locator click selected=${s.type}/${s.widget} panel="${s.panel}"\n`,
-            );
-            if (s.widget.indexOf("button") !== -1) done = true;
+            await marked.click({ timeout: 4000, force: true }).catch(() => undefined);
+            await page.waitForTimeout(550).catch(() => undefined);
+            lastSel = await readSel();
+            process.stdout.write(`[section-3-elementor-5:prepare:${stepKey}] cand #${c} locator click selected=${lastSel.type}/${lastSel.widget} panel="${lastSel.panel}"\n`);
+            if (isPanelSelected(lastSel)) selected = true;
           }
         }
-        if (!done) {
-          const s = await readSel();
-          process.stdout.write(`[section-3-elementor-5:prepare:${stepKey}] button via=${found.via} label="${found.label}" selected=${s.type}/${s.widget} panel="${s.panel}" (unselected)\n`);
+        if (!selected && cand.wid) {
+          const apiOk = await page.evaluate((targetId: string) => {
+            const w = window as unknown as {
+              elementor?: { getContainer?: (id: string) => unknown };
+              $e?: { run?: (cmd: string, args: { container: unknown }) => void };
+            };
+            const container = w.elementor?.getContainer?.(targetId);
+            if (container && w.$e?.run) {
+              try {
+                w.$e.run("document/elements/select", { container });
+                return true;
+              } catch { /* ignore */ }
+            }
+            return false;
+          }, cand.wid).catch(() => false);
+          if (apiOk) {
+            await page.waitForTimeout(450).catch(() => undefined);
+            lastSel = await readSel();
+            process.stdout.write(`[section-3-elementor-5:prepare:${stepKey}] cand #${c} $e select panel="${lastSel.panel}"\n`);
+            if (isPanelSelected(lastSel)) selected = true;
+          }
         }
-      } else {
-        process.stdout.write(`[section-3-elementor-5:prepare:${stepKey}] no button (found=${found ? found.via : "none"} settled=${rect ? "ok" : "none"} off=${off ? "ok" : "none"})\n`);
+
+        if (!selected) {
+          process.stdout.write(`[section-3-elementor-5:prepare:${stepKey}] cand #${c} "${cand.label}" (wid=${cand.wid}) NOT clickable (panel="${lastSel.panel}"), moving to next section\n`);
+          continue;
+        }
+
+        await ensureContentTab();
+        const hasEditableControl = await page.locator(EL5_ANY_CONTROL_SEL).first().isVisible({ timeout: 600 }).catch(() => false);
+        if (hasEditableControl) {
+          verifiedPick = cand;
+          process.stdout.write(`[section-3-elementor-5:prepare:${stepKey}] verified clickable CTA cand #${c} "${cand.label}" (wid=${cand.wid}) panel="${lastSel.panel}"\n`);
+          break;
+        }
+
+        // Panel opened (e.g. a third-party widget with custom input names), remember as backup
+        // while still checking if another section has a standard editable button widget.
+        if (!fallbackOpenedPick) {
+          fallbackOpenedPick = cand;
+        }
+        process.stdout.write(`[section-3-elementor-5:prepare:${stepKey}] cand #${c} "${cand.label}" opened panel="${lastSel.panel}" without standard Text/URL control; checking other sections first\n`);
+      }
+
+      // If no candidate had standard Text/URL controls, re-select the first clickable panel candidate
+      if (!verifiedPick && fallbackOpenedPick) {
+        verifiedPick = fallbackOpenedPick;
+        const inPage = verifiedPick.doc === "page";
+        await (inPage ? page : frame).evaluate((idx: number) => {
+          const old = document.querySelectorAll("[data-el5btn='1']");
+          for (let i = 0; i < old.length; i++) old[i].removeAttribute("data-el5btn");
+          const el = document.querySelector(`[data-el5-cand="${idx}"]`) as HTMLElement | null;
+          if (el) {
+            el.scrollIntoView({ block: "center", inline: "nearest" });
+            el.setAttribute("data-el5btn", "1");
+            (document as unknown as { __el5btn?: Element }).__el5btn = el;
+          }
+        }, verifiedPick.idx).catch(() => undefined);
+        if (verifiedPick.wid) {
+          await page.evaluate((targetId: string) => {
+            const w = window as unknown as {
+              elementor?: { getContainer?: (id: string) => unknown };
+              $e?: { run?: (cmd: string, args: { container: unknown }) => void };
+            };
+            const container = w.elementor?.getContainer?.(targetId);
+            if (container && w.$e?.run) {
+              try { w.$e.run("document/elements/select", { container }); } catch { /* ignore */ }
+            }
+          }, verifiedPick.wid).catch(() => undefined);
+          await page.waitForTimeout(450).catch(() => undefined);
+          await ensureContentTab();
+        }
+      }
+
+      if (!verifiedPick) {
+        // ERR-021: Never leave a dead unclickable marker behind to be randomly annotated!
+        await frame.evaluate(() => {
+          const old = document.querySelectorAll("[data-el5btn='1'], [data-el5-cand]");
+          for (let i = 0; i < old.length; i++) {
+            old[i].removeAttribute("data-el5btn");
+            old[i].removeAttribute("data-el5-cand");
+          }
+          delete (document as unknown as { __el5btn?: Element }).__el5btn;
+        }).catch(() => undefined);
+        await page.evaluate(() => {
+          const old = document.querySelectorAll("[data-el5btn='1'], [data-el5-cand]");
+          for (let i = 0; i < old.length; i++) {
+            old[i].removeAttribute("data-el5btn");
+            old[i].removeAttribute("data-el5-cand");
+          }
+          delete (document as unknown as { __el5btn?: Element }).__el5btn;
+        }).catch(() => undefined);
+        lockedButton = null;
+        el5SelectionVerifiedByPage.set(page, false);
+        process.stdout.write(`[section-3-elementor-5:prepare:${stepKey}] no clickable CTA button found across ${candidates.length} candidate(s) (${diag || "unclickable"})\n`);
+        throw new El5FigureError(
+          `section-3-elementor-5: ${stepKey} could not find any clickable/editable CTA button on the canvas (tried ${candidates.length} candidate(s)); no figure was taken`,
+        );
+      }
+
+      el5SelectionVerifiedByPage.set(page, true);
+      if (verifiedPick.wid) {
+        lockedButton = { id: verifiedPick.wid, label: verifiedPick.label };
+        process.stdout.write(`[section-3-elementor-5:prepare:${stepKey}] locked id=${verifiedPick.wid} label="${verifiedPick.label}"\n`);
+      }
+      {
+        const table = await frame.evaluate(() => {
+          try {
+            return (window as unknown as { __el5table?: unknown }).__el5table as { text: string; href: string; score: number }[];
+          } catch { return []; }
+        }).catch(() => []);
+        process.stdout.write(`[section-3-elementor-5:prepare:${stepKey}] buttons=${JSON.stringify(table || []).slice(0, 400)}\n`);
       }
       // Close the Structure/navigator popup when open: it covers the canvas.
       // Flat body: no nested helpers (they get __name-wrapped and throw).
@@ -812,6 +1036,10 @@ export async function annotateEl5Step(page: Page, stepKey: string): Promise<El5A
       realLabel = found;
       process.stdout.write(`[section-3-elementor-5:annotate:${stepKey}] label="${realLabel}"\n`);
     }
+  }
+    if (stepKey === "select-button" && el5SelectionVerifiedByPage.get(page) === false) {
+    process.stdout.write(`[section-3-elementor-5:annotate:${stepKey}] selection was not verified; refusing to annotate unclickable button\n`);
+    return { count: 0, labels: [] };
   }
   const box = stepKey === "select-button"
     ? await frameButtonBox(page)

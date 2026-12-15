@@ -22,6 +22,10 @@ export interface El4Diagnostics {
 
 const el4DiagByPage = new WeakMap<object, El4Diagnostics>();
 const el4HeroModeByPage = new WeakMap<object, "hero-widget" | "hero-background" | "page-widget">();
+const el4SelectionVerifiedByPage = new WeakMap<object, boolean>();
+
+const EL4_MEDIA_CONTROL_SEL =
+  ".elementor-control-media__preview, .elementor-control-media__replace, .elementor-control-media-area, button:has-text('Choose Image')";
 
 export function getLastEl4Diagnostics(page: Page): El4Diagnostics | undefined {
   return el4DiagByPage.get(page);
@@ -199,6 +203,9 @@ async function waitForEl4MediaLibraryLoaded(
 export async function prepareEl4Step(page: Page, stepKey: string): Promise<void> {
   const diag: El4Diagnostics = { stepKey, notes: [] };
   el4DiagByPage.set(page, diag);
+  if (stepKey === "select-image") {
+    el4SelectionVerifiedByPage.set(page, false);
+  }
   await waitForEl4Stable(page);
   await closeFloatingStructurePanel(page, `el4:${stepKey}`);
   await dismissBlockingModals(page, `el4:${stepKey}`);
@@ -209,11 +216,35 @@ export async function prepareEl4Step(page: Page, stepKey: string): Promise<void>
   try {
     const frame = await editorFrame(page);
     if (!frame) return;
-    if (await page.locator("#elementor-panel-page-menu").isVisible({ timeout: 400 }).catch(() => false)) {
-      await page.locator("#elementor-panel-header-add-button").click({ timeout: 1500 }).catch(() => undefined);
-      await page.waitForTimeout(250);
+
+    // ERR-021 / 5.3 fix: If the Insert Media modal is ALREADY open from 5.2 (open-library)
+    // when entering 5.3 (pick-image), do NOT scroll or click the canvas behind the modal!
+    const modalAlreadyOpenAtStart =
+      (stepKey === "open-library" || stepKey === "pick-image") &&
+      (await page
+        .evaluate(() => {
+          const m = document.querySelector(".media-modal") as HTMLElement | null;
+          if (!m) return false;
+          const cs = window.getComputedStyle(m);
+          const r = m.getBoundingClientRect();
+          return cs.display !== "none" && cs.visibility !== "hidden" && r.width > 200 && r.height > 200;
+        })
+        .catch(() => false));
+
+    // Fast path for 5.2 (open-library): if 5.1 already selected the image and Choose Image
+    // is already visible in #elementor-panel, skip re-hunting/re-clicking the canvas.
+    const chooseAlreadyReadyAtStart =
+      !modalAlreadyOpenAtStart &&
+      (stepKey === "open-library" || stepKey === "pick-image") &&
+      (await page.locator(EL4_MEDIA_CONTROL_SEL).first().isVisible({ timeout: 300 }).catch(() => false));
+
+    if (!modalAlreadyOpenAtStart && !chooseAlreadyReadyAtStart) {
+      if (await page.locator("#elementor-panel-page-menu").isVisible({ timeout: 400 }).catch(() => false)) {
+        await page.locator("#elementor-panel-header-add-button").click({ timeout: 1500 }).catch(() => undefined);
+        await page.waitForTimeout(250);
+      }
     }
-    if (stepKey === "select-image" || stepKey === "open-library" || stepKey === "pick-image") {
+    if (!modalAlreadyOpenAtStart && !chooseAlreadyReadyAtStart && (stepKey === "select-image" || stepKey === "open-library" || stepKey === "pick-image")) {
       // Only run the full top-to-bottom lazy-image wakeup sweep on 9.1 (select-image)
       // or when no hero has been tagged yet — saves ~20s across 9.2 and 9.3.
       const alreadyTagged =
@@ -238,51 +269,89 @@ export async function prepareEl4Step(page: Page, stepKey: string): Promise<void>
         await page.waitForTimeout(250).catch(() => undefined);
         process.stdout.write(`[section-3-elementor-4:prepare:${stepKey}] canvas scroll-through max=${scrollMax}\n`);
       }
-      // ERR-004 Hero-Zone Priority (docTop < 680px):
-      // 1. Editable Image Widget inside the top Hero section (docTop < 680px, excluding header/footer logos)
-      // 2. Top Hero Section/Container Background Image (docTop < 680px — e.g. Multico's truck banner!)
-      // 3. Fallback Image Widget lower on the page ONLY if the hero has neither an image widget nor a background photo
-      const hero = await frame.evaluate(() => {
-        const old = document.querySelectorAll("[data-el4hero='1']");
-        for (let i = 0; i < old.length; i++) old[i].removeAttribute("data-el4hero");
+      // ERR-004 + ERR-020 + ERR-021: Collect ranked clickable/desktop-visible candidates across sections
+      // (skipping .elementor-hidden-desktop, dimmed/non-clickable ancestors, and nested non-editable templates)
+      // so if candidate #1 isn't clickable we immediately move on to another section instead of randomly boxing it.
+      type El4Cand = {
+        idx: number;
+        kind: "widget" | "background";
+        mode: "hero-widget" | "hero-background" | "page-widget";
+        id: string;
+        src: string;
+        docTop: number;
+      };
+      const candidates = await frame.evaluate(() => {
+        const old = document.querySelectorAll("[data-el4hero='1'], [data-el4-cand]");
+        for (let i = 0; i < old.length; i++) {
+          old[i].removeAttribute("data-el4hero");
+          old[i].removeAttribute("data-el4-cand");
+        }
         const scroller = (document.scrollingElement || document.documentElement) as HTMLElement;
         scroller.scrollTop = 0;
 
-        let heroWidget: Element | null = null;
-        let heroWidgetArea = 0;
-        let heroWidgetId = "";
-        let heroWidgetSrc = "";
-        let heroWidgetTop = 0;
+        const activeEditArea = document.querySelector(".elementor-edit-area-active") as HTMLElement | null;
+        const pageRoot = (activeEditArea ||
+          document.querySelector('.elementor-edit-area, [data-elementor-type="wp-page"], [data-elementor-type="page"]') ||
+          document) as Document | HTMLElement;
 
-        let buriedHeroWidget: Element | null = null;
-        let buriedHeroWidgetArea = 0;
-        let buriedHeroWidgetId = "";
-        let buriedHeroWidgetSrc = "";
-        let buriedHeroWidgetTop = 0;
+        type RawCand = {
+          el: Element;
+          tier: number;
+          sortVal: number;
+          kind: "widget" | "background";
+          mode: "hero-widget" | "hero-background" | "page-widget";
+          id: string;
+          src: string;
+          docTop: number;
+        };
+        const raw: RawCand[] = [];
+        const seenIds: Record<string, boolean> = {};
 
-        let pageWidget: Element | null = null;
-        let pageWidgetArea = 0;
-        let pageWidgetId = "";
-        let pageWidgetSrc = "";
-        let pageWidgetTop = 0;
-
-        const widgets = document.querySelectorAll("[data-widget_type='image.default'], .elementor-widget-image");
+        const widgets = pageRoot.querySelectorAll("[data-widget_type='image.default'], .elementor-widget-image");
         for (let i = 0; i < widgets.length; i++) {
           const wEl = widgets[i] as HTMLElement;
           if (wEl.closest("header, footer, nav, .elementor-location-header, .elementor-location-footer, [data-elementor-type='header'], [data-elementor-type='footer']")) {
             continue;
           }
+          // Skip desktop-hidden / dimmed / non-editable ancestor sections (ERR-021)
+          let blockedAncestor = false;
+          let anc: HTMLElement | null = wEl.parentElement;
+          while (anc && anc !== document.body && anc !== document.documentElement) {
+            const cls = ((anc.className || "") as unknown as string).toString();
+            if (/\belementor-hidden-desktop\b|\belementor-hidden-widescreen\b|\belementor-hidden-laptop\b/.test(cls)) {
+              blockedAncestor = true;
+              break;
+            }
+            const acs = window.getComputedStyle(anc);
+            const aop = parseFloat(acs.opacity || "1");
+            if (acs.display === "none" || acs.visibility === "hidden" || (!Number.isNaN(aop) && aop < 0.45) || acs.pointerEvents === "none") {
+              blockedAncestor = true;
+              break;
+            }
+            if (anc !== activeEditArea && anc.hasAttribute("data-elementor-id") && !anc.classList.contains("elementor-edit-area-active")) {
+              const dt = (anc.getAttribute("data-elementor-type") || "").toLowerCase();
+              if ((dt && dt !== "wp-page" && dt !== "page") || (activeEditArea && activeEditArea.contains(anc))) {
+                blockedAncestor = true;
+                break;
+              }
+            }
+            anc = anc.parentElement;
+          }
+          if (blockedAncestor) continue;
+          const selfCls = ((wEl.className || "") as unknown as string).toString();
+          if (/\belementor-hidden-desktop\b|\belementor-hidden-widescreen\b|\belementor-hidden-laptop\b/.test(selfCls)) continue;
+
           const photo = wEl.querySelector("img") as HTMLImageElement | null;
           if (!photo || !photo.complete || photo.naturalWidth < 10) continue;
           const r = photo.getBoundingClientRect();
           if (r.width < 200 || r.height < 100) continue;
-          const docTop = r.top + window.scrollY;
+          const docTop = Math.round(r.top + window.scrollY);
           const area = r.width * r.height;
           const wid = wEl.getAttribute("data-id") || "";
+          if (wid && seenIds[`w:${wid}`]) continue;
+          if (wid) seenIds[`w:${wid}`] = true;
           const src = ((photo.src || "").split("/").pop() || "").split("?")[0];
 
-          // ERR-020: detect decorative watermarks (low opacity / pointer-events:none) or
-          // images buried underneath overlapping hero text containers so canvas clicks don't miss.
           const wCs = window.getComputedStyle(wEl);
           const pCs = window.getComputedStyle(photo);
           const isFaintOrNonInteractive =
@@ -299,38 +368,59 @@ export async function prepareEl4Step(page: Page, stepKey: string): Promise<void>
           }
 
           if (docTop >= -20 && docTop < 680) {
-            if (!isBuried) {
-              if (area > heroWidgetArea) {
-                heroWidgetArea = area;
-                heroWidget = photo;
-                heroWidgetId = wid;
-                heroWidgetSrc = src;
-                heroWidgetTop = Math.round(docTop);
-              }
-            } else if (area > buriedHeroWidgetArea) {
-              buriedHeroWidgetArea = area;
-              buriedHeroWidget = photo;
-              buriedHeroWidgetId = wid;
-              buriedHeroWidgetSrc = src;
-              buriedHeroWidgetTop = Math.round(docTop);
-            }
-          } else if (!isFaintOrNonInteractive && area > pageWidgetArea) {
-            pageWidgetArea = area;
-            pageWidget = photo;
-            pageWidgetId = wid;
-            pageWidgetSrc = src;
-            pageWidgetTop = Math.round(docTop);
+            raw.push({
+              el: photo,
+              tier: isBuried ? 4 : 1,
+              sortVal: -area,
+              kind: "widget",
+              mode: "hero-widget",
+              id: wid,
+              src,
+              docTop,
+            });
+          } else if (!isFaintOrNonInteractive) {
+            raw.push({
+              el: photo,
+              tier: 3,
+              sortVal: -area,
+              kind: "widget",
+              mode: "page-widget",
+              id: wid,
+              src,
+              docTop,
+            });
           }
         }
 
-        let bg: Element | null = null;
-        let bgTop = Number.POSITIVE_INFINITY;
-        let bgId = "";
-        let bgSrc = "";
-        const secs = document.querySelectorAll("[data-element_type='section'][data-id], [data-element_type='container'][data-id]");
+        const secs = pageRoot.querySelectorAll("[data-element_type='section'][data-id], [data-element_type='container'][data-id]");
         for (let i = 0; i < secs.length; i++) {
           const h = secs[i] as HTMLElement;
           if (h.closest("header, footer, .elementor-location-header, .elementor-location-footer, [data-elementor-type='header'], [data-elementor-type='footer']")) continue;
+          let blockedSec = false;
+          let cur: HTMLElement | null = h;
+          while (cur && cur !== document.body && cur !== document.documentElement) {
+            const cls = ((cur.className || "") as unknown as string).toString();
+            if (/\belementor-hidden-desktop\b|\belementor-hidden-widescreen\b|\belementor-hidden-laptop\b/.test(cls)) {
+              blockedSec = true;
+              break;
+            }
+            const cs = window.getComputedStyle(cur);
+            const op = parseFloat(cs.opacity || "1");
+            if (cs.display === "none" || cs.visibility === "hidden" || (!Number.isNaN(op) && op < 0.45) || cs.pointerEvents === "none") {
+              blockedSec = true;
+              break;
+            }
+            if (cur !== activeEditArea && cur.hasAttribute("data-elementor-id") && !cur.classList.contains("elementor-edit-area-active")) {
+              const dt = (cur.getAttribute("data-elementor-type") || "").toLowerCase();
+              if ((dt && dt !== "wp-page" && dt !== "page") || (activeEditArea && activeEditArea.contains(cur))) {
+                blockedSec = true;
+                break;
+              }
+            }
+            cur = cur.parentElement;
+          }
+          if (blockedSec) continue;
+
           let bi = window.getComputedStyle(h).backgroundImage || "";
           if (bi === "none" || bi.indexOf("url(") === -1) {
             const ov = h.querySelector(
@@ -341,79 +431,110 @@ export async function prepareEl4Step(page: Page, stepKey: string): Promise<void>
           if (bi === "none" || bi.indexOf("url(") === -1) continue;
           const r = h.getBoundingClientRect();
           if (r.width < 300 || r.height < 200) continue;
-          const docTop = r.top + window.scrollY;
-          if (docTop < bgTop) {
-            bgTop = Math.round(docTop);
-            bg = h;
-            bgId = h.getAttribute("data-id") || "";
-            const m = bi.match(/url\(["']?([^"')]+)["']?\)/);
-            bgSrc = m ? ((m[1].split("/").pop() || "").split("?")[0]) : "";
+          const docTop = Math.round(r.top + window.scrollY);
+          const bgId = h.getAttribute("data-id") || "";
+          if (bgId && seenIds[`b:${bgId}`]) continue;
+          if (bgId) seenIds[`b:${bgId}`] = true;
+          const m = bi.match(/url\(["']?([^"')]+)["']?\)/);
+          const bgSrc = m ? ((m[1].split("/").pop() || "").split("?")[0]) : "";
+          raw.push({
+            el: h,
+            tier: docTop < 680 ? 2 : 5,
+            sortVal: docTop,
+            kind: "background",
+            mode: "hero-background",
+            id: bgId,
+            src: bgSrc,
+            docTop,
+          });
+        }
+
+        raw.sort((a, b) => (a.tier !== b.tier ? a.tier - b.tier : a.sortVal - b.sortVal));
+        const top = raw.slice(0, 6);
+        const out: { idx: number; kind: "widget" | "background"; mode: "hero-widget" | "hero-background" | "page-widget"; id: string; src: string; docTop: number }[] = [];
+        for (let k = 0; k < top.length; k++) {
+          (top[k].el as HTMLElement).setAttribute("data-el4-cand", String(k));
+          out.push({ idx: k, kind: top[k].kind, mode: top[k].mode, id: top[k].id, src: top[k].src, docTop: top[k].docTop });
+        }
+        return out;
+      }).catch(() => [] as El4Cand[]);
+
+      process.stdout.write(`[section-3-elementor-4:prepare:${stepKey}] found ${candidates.length} clickable image candidate(s)\n`);
+
+      const readSel = async (): Promise<{ type: string; widget: string; panel: string }> => {
+        const sel = await frame.evaluate(() => {
+          const ed = document.querySelector(".elementor-element-editable");
+          const host = ed ? (ed.closest("[data-element_type]") as HTMLElement | null) : null;
+          return {
+            type: host ? (host.getAttribute("data-element_type") || "?") : "none",
+            widget: host ? (host.getAttribute("data-widget_type") || "") : "",
+          };
+        }).catch(() => ({ type: "unknown", widget: "" }));
+        const panel = await page.evaluate(() => {
+          const t = document.querySelector("#elementor-panel-header-title");
+          return t ? ((((t as HTMLElement).innerText || "").trim().slice(0, 40) || "empty")) : "no-panel-title";
+        }).catch(() => "unknown");
+        return { type: sel.type, widget: sel.widget, panel };
+      };
+
+      const closeStructPopup = async (): Promise<void> => {
+        const structClosed = await page.evaluate(() => {
+          const cands = document.querySelectorAll("button, [role='button']");
+          for (let i = 0; i < cands.length; i++) {
+            const b = cands[i] as HTMLElement;
+            const aria = ((b.getAttribute("aria-label") || "").trim()).toLowerCase();
+            const title = ((b.getAttribute("title") || "").trim()).toLowerCase();
+            const txt = (b.innerText || "").trim();
+            const cls = ((b.className || "") as unknown as string).toString().toLowerCase();
+            const icon = b.querySelector("i,svg");
+            const ic = icon ? (((icon as HTMLElement).className || "") as unknown as string).toString().toLowerCase() : "";
+            const isClose = aria === "close" || title === "close" || txt === "×" || txt === "x" || txt === "Close" || cls.indexOf("close") !== -1 || ic.indexOf("close") !== -1;
+            if (!isClose) continue;
+            let node: HTMLElement | null = b;
+            let ok = false;
+            for (let d = 0; d < 6 && node; d++) {
+              const t = node.innerText || "";
+              if (t.indexOf("Structure") !== -1 && t.length < 8000) { ok = true; break; }
+              node = node.parentElement;
+            }
+            if (!ok) continue;
+            const r = b.getBoundingClientRect();
+            if (r.width < 4 || r.height < 4) continue;
+            b.click();
+            return "clicked";
           }
+          return "none-open";
+        }).catch(() => "probe-failed");
+        if (structClosed !== "none-open") {
+          process.stdout.write(`[section-3-elementor-4:prepare:${stepKey}] structure popup=${structClosed}\n`);
+          await page.waitForTimeout(300).catch(() => undefined);
         }
+      };
 
-        let el: Element | null = null;
-        let kind = "none";
-        let mode: "hero-widget" | "hero-background" | "page-widget" = "hero-widget";
-        let id = "";
-        let src = "";
-        let docTop = 0;
-
-        if (heroWidget) {
-          el = heroWidget;
-          kind = "widget";
-          mode = "hero-widget";
-          id = heroWidgetId;
-          src = heroWidgetSrc;
-          docTop = heroWidgetTop;
-        } else if (bg && bgTop < 680) {
-          el = bg;
-          kind = "background";
-          mode = "hero-background";
-          id = bgId;
-          src = bgSrc;
-          docTop = bgTop;
-        } else if (pageWidget) {
-          el = pageWidget;
-          kind = "widget";
-          mode = "page-widget";
-          id = pageWidgetId;
-          src = pageWidgetSrc;
-          docTop = pageWidgetTop;
-        } else if (buriedHeroWidget) {
-          // Only layered/watermark image available in hero; select via Elementor $e / Structure panel below.
-          el = buriedHeroWidget;
-          kind = "widget";
-          mode = "hero-widget";
-          id = buriedHeroWidgetId;
-          src = buriedHeroWidgetSrc;
-          docTop = buriedHeroWidgetTop;
-        } else if (bg) {
-          el = bg;
-          kind = "background";
-          mode = "hero-background";
-          id = bgId;
-          src = bgSrc;
-          docTop = bgTop;
-        }
-
-        if (el) {
-          (el as HTMLElement).scrollIntoView({ behavior: "instant", block: mode === "hero-background" ? "start" : "center", inline: "nearest" });
-          try { ((el as HTMLElement).dataset as Record<string, string>).el4hero = "1"; } catch { /* ignore */ }
+      let verifiedHero: El4Cand | null = null;
+      for (let c = 0; c < candidates.length; c++) {
+        const hero = candidates[c];
+        const activated = await frame.evaluate(({ idx, isBg }) => {
+          const old = document.querySelectorAll("[data-el4hero='1']");
+          for (let i = 0; i < old.length; i++) old[i].removeAttribute("data-el4hero");
+          const el = document.querySelector(`[data-el4-cand="${idx}"]`) as HTMLElement | null;
+          if (!el) return false;
+          el.scrollIntoView({ behavior: "instant", block: isBg ? "start" : "center", inline: "nearest" });
+          try { (el.dataset as Record<string, string>).el4hero = "1"; } catch { /* ignore */ }
           (document as unknown as { __el4hero?: Element }).__el4hero = el;
-        }
-        return { kind, mode, id, src, docTop };
-      }).catch(() => ({ kind: "unknown", mode: "hero-widget" as const, id: "", src: "", docTop: -1 }));
-      el4HeroModeByPage.set(page, hero.mode);
-      diag.heroKind = hero.kind;
-      diag.isHeroZone = hero.mode !== "page-widget";
-      diag.heroDocTop = hero.docTop;
-      process.stdout.write(`[section-3-elementor-4:prepare:${stepKey}] hero kind=${hero.kind} mode=${hero.mode} docTop=${hero.docTop} id=${hero.id} src=${hero.src}\n`);
-      await page.waitForTimeout(700).catch(() => undefined);
-      if (hero.kind === "widget" || hero.kind === "background") {
-        // Wait for the scrolled position to settle: layout shifts while lazy
-        // content loads, and a click measured mid-shift misses the photo.
+          return true;
+        }, { idx: hero.idx, isBg: hero.mode === "hero-background" }).catch(() => false);
+        if (!activated) continue;
+
+        el4HeroModeByPage.set(page, hero.mode);
+        diag.heroKind = hero.kind;
+        diag.isHeroZone = hero.mode !== "page-widget";
+        diag.heroDocTop = hero.docTop;
+        process.stdout.write(`[section-3-elementor-4:prepare:${stepKey}] trying cand #${c} kind=${hero.kind} mode=${hero.mode} docTop=${hero.docTop} id=${hero.id} src=${hero.src}\n`);
+        await page.waitForTimeout(500).catch(() => undefined);
+
         let rect: { left: number; top: number; width: number; height: number; vw: number; vh: number } | null = null;
-        for (let t = 0; t < 6; t++) {
+        for (let t = 0; t < 5; t++) {
           const cur = await frame.evaluate(() => {
             const doc = document as unknown as { __el4hero?: Element };
             const heroEl = (doc.__el4hero || document.querySelector("[data-el4hero='1']")) as HTMLElement | null;
@@ -429,39 +550,23 @@ export async function prepareEl4Step(page: Page, stepKey: string): Promise<void>
               const heroEl = (doc.__el4hero || document.querySelector("[data-el4hero='1']")) as HTMLElement | null;
               if (heroEl) heroEl.scrollIntoView({ block: "center", inline: "nearest" });
             }).catch(() => undefined);
-            await page.waitForTimeout(400).catch(() => undefined);
+            await page.waitForTimeout(350).catch(() => undefined);
             continue;
           }
           if (rect && rect.left === cur.left && rect.top === cur.top && rect.width === cur.width && rect.height === cur.height) { rect = cur; break; }
           rect = cur;
-          await page.waitForTimeout(400).catch(() => undefined);
+          await page.waitForTimeout(350).catch(() => undefined);
         }
-        if (rect) process.stdout.write(`[section-3-elementor-4:prepare:${stepKey}] settled left=${rect.left} top=${rect.top} w=${rect.width} h=${rect.height} vw=${rect.vw} vh=${rect.vh}\n`);
-        else process.stdout.write(`[section-3-elementor-4:prepare:${stepKey}] hero lost after scroll\n`);
-        // Frame has no mouse API: offset into page coordinates and click.
         const off = await page.evaluate(() => {
           const f = document.querySelector("#elementor-preview-iframe") as HTMLElement | null;
           if (!f) return null;
           const r = f.getBoundingClientRect();
           return { left: r.left, top: r.top };
         }).catch(() => null);
-        const readSel = async (): Promise<{ type: string; widget: string; panel: string }> => {
-          const sel = await frame.evaluate(() => {
-            const ed = document.querySelector(".elementor-element-editable");
-            const host = ed ? (ed.closest("[data-element_type]") as HTMLElement | null) : null;
-            return {
-              type: host ? (host.getAttribute("data-element_type") || "?") : "none",
-              widget: host ? (host.getAttribute("data-widget_type") || "") : "",
-            };
-          }).catch(() => ({ type: "unknown", widget: "" }));
-          const panel = await page.evaluate(() => {
-            const t = document.querySelector("#elementor-panel-header-title");
-            return t ? ((((t as HTMLElement).innerText || "").trim().slice(0, 40) || "empty")) : "no-panel-title";
-          }).catch(() => "unknown");
-          return { type: sel.type, widget: sel.widget, panel };
-        };
-        if (off && rect && hero.kind === "widget") {
-          // Click widget edit pencil if available, otherwise click the photo center.
+
+        if (!off || !rect) continue;
+
+        if (hero.kind === "widget") {
           if (hero.id) {
             const w = frame.locator(`[data-id="${hero.id}"]`).first();
             await w.hover({ timeout: 2000 }).catch(() => undefined);
@@ -477,8 +582,6 @@ export async function prepareEl4Step(page: Page, stepKey: string): Promise<void>
             await page.waitForTimeout(500).catch(() => undefined);
             s = await readSel();
           }
-          // ERR-020: If overlapping hero text intercepted the canvas click (leaving the panel on
-          // Widgets/Elements), select the exact Image widget via Elementor's $e API or Structure tree.
           if (!/image/i.test(s.panel) && hero.id) {
             const apiSelected = await page
               .evaluate((targetId: string) => {
@@ -491,9 +594,7 @@ export async function prepareEl4Step(page: Page, stepKey: string): Promise<void>
                   try {
                     w.$e.run("document/elements/select", { container });
                     return "e-api";
-                  } catch {
-                    // fall through
-                  }
+                  } catch { /* ignore */ }
                 }
                 return "none";
               }, hero.id)
@@ -501,11 +602,10 @@ export async function prepareEl4Step(page: Page, stepKey: string): Promise<void>
             if (apiSelected === "e-api") {
               await page.waitForTimeout(500).catch(() => undefined);
               s = await readSel();
-              process.stdout.write(`[section-3-elementor-4:prepare:${stepKey}] selected via $e API panel="${s.panel}"\n`);
+              process.stdout.write(`[section-3-elementor-4:prepare:${stepKey}] cand #${c} selected via $e API panel="${s.panel}"\n`);
             }
           }
-          if (!/image/i.test(s.panel)) {
-            // Structure (Navigator) fallback: open Structure, expand containers, click the first Image item
+          if (!/image/i.test(s.panel) && c === candidates.length - 1) {
             const structToggle = page
               .locator("header button[aria-label='Structure'], header button[aria-label='Navigator'], #elementor-panel-footer-navigator")
               .first();
@@ -520,7 +620,6 @@ export async function prepareEl4Step(page: Page, stepKey: string): Promise<void>
                     (el) => ((el as HTMLElement).innerText || "").includes("Structure") && el.getBoundingClientRect().width > 180 && el.getBoundingClientRect().width < 460,
                   )) as HTMLElement | null;
                 if (!nav) return "no-nav";
-                // Expand collapsed top containers so nested Image items appear in the tree
                 const expanders = nav.querySelectorAll(".elementor-navigator__item .elementor-navigator__element__list-toggle, [aria-expanded='false']");
                 for (let i = 0; i < Math.min(expanders.length, 6); i++) {
                   (expanders[i] as HTMLElement).click();
@@ -541,11 +640,16 @@ export async function prepareEl4Step(page: Page, stepKey: string): Promise<void>
             s = await readSel();
             process.stdout.write(`[section-3-elementor-4:prepare:${stepKey}] structure fallback=${structClicked} panel="${s.panel}"\n`);
           }
+          await closeStructPopup();
           diag.selectedPanelTitle = s.panel;
-          process.stdout.write(`[section-3-elementor-4:prepare:${stepKey}] widget select selected=${s.type}/${s.widget} panel="${s.panel}"\n`);
-        } else if (off && rect) {
-          // Banner: select the section/container itself via its own Elementor edit
-          // handle (clicking inside a section hits child widgets like Accordion/Heading).
+          const chooseReady = await page.locator(EL4_MEDIA_CONTROL_SEL).first().isVisible({ timeout: 500 }).catch(() => false);
+          process.stdout.write(`[section-3-elementor-4:prepare:${stepKey}] cand #${c} widget select panel="${s.panel}" chooseReady=${chooseReady}\n`);
+          if (chooseReady || /image/i.test(s.panel)) {
+            verifiedHero = hero;
+            break;
+          }
+          process.stdout.write(`[section-3-elementor-4:prepare:${stepKey}] cand #${c} NOT clickable/editable, trying next section\n`);
+        } else {
           let selectedSection = false;
           if (hero.id) {
             const secLoc = frame.locator(`[data-id="${hero.id}"]`).first();
@@ -565,13 +669,32 @@ export async function prepareEl4Step(page: Page, stepKey: string): Promise<void>
             }, hero.id).catch(() => "err");
             await page.waitForTimeout(500).catch(() => undefined);
             const s = await readSel();
-            process.stdout.write(`[section-3-elementor-4:prepare:${stepKey}] section handle=${handleClicked} selected=${s.type}/${s.widget} panel="${s.panel}"\n`);
+            process.stdout.write(`[section-3-elementor-4:prepare:${stepKey}] cand #${c} section handle=${handleClicked} selected=${s.type}/${s.widget} panel="${s.panel}"\n`);
             if (s.type === "section" || s.type === "container" || /edit (section|container)/i.test(s.panel)) {
               selectedSection = true;
             }
           }
+          if (!selectedSection && hero.id) {
+            const apiOk = await page.evaluate((targetId: string) => {
+              const w = window as unknown as {
+                elementor?: { getContainer?: (id: string) => unknown };
+                $e?: { run?: (cmd: string, args: { container: unknown }) => void };
+              };
+              const container = w.elementor?.getContainer?.(targetId);
+              if (container && w.$e?.run) {
+                try { w.$e.run("document/elements/select", { container }); return true; } catch { /* ignore */ }
+              }
+              return false;
+            }, hero.id).catch(() => false);
+            if (apiOk) {
+              await page.waitForTimeout(450).catch(() => undefined);
+              const s = await readSel();
+              if (s.type === "section" || s.type === "container" || /edit (section|container)/i.test(s.panel)) {
+                selectedSection = true;
+              }
+            }
+          }
           if (!selectedSection) {
-            // Fallback: sample click points that hit ONLY heroEl itself (never child widgets).
             const target = await frame.evaluate(() => {
               const doc = document as unknown as { __el4hero?: Element };
               const heroEl = (doc.__el4hero || document.querySelector("[data-el4hero='1']")) as HTMLElement | null;
@@ -580,149 +703,109 @@ export async function prepareEl4Step(page: Page, stepKey: string): Promise<void>
               const rows = [0.85, 0.7, 0.5, 0.3, 0.15];
               const cols = [0.5, 0.35, 0.65, 0.2, 0.8];
               const points: { x: number; y: number }[] = [];
-              let checked = 0;
-              let textHits = 0;
-              let noHost = 0;
-              let wrongHost = 0;
               for (const ry of rows) {
                 for (const cx of cols) {
                   const x = r.left + r.width * cx;
                   const y = r.top + r.height * ry;
-                  checked++;
                   const top = document.elementFromPoint(x, y) as HTMLElement | null;
                   if (!top) continue;
-                  if (top.closest("h1,h2,h3,h4,h5,h6,p,a,button")) { textHits++; continue; }
+                  if (top.closest("h1,h2,h3,h4,h5,h6,p,a,button")) continue;
                   const host = top.closest("[data-element_type]") as HTMLElement | null;
-                  if (!host) { noHost++; continue; }
-                  if (host !== heroEl) { wrongHost++; continue; }
+                  if (!host || host !== heroEl) continue;
                   points.push({ x, y });
                   if (points.length >= 4) break;
                 }
                 if (points.length >= 4) break;
               }
-              return { points, dbg: { checked, textHits, noHost, wrongHost } };
+              return { points };
             }).catch(() => null);
-            if (off && target && target.points.length > 0) {
-              process.stdout.write(`[section-3-elementor-4:prepare:${stepKey}] sampled ${target.points.length} points (checked=${target.dbg.checked} text=${target.dbg.textHits} nohost=${target.dbg.noHost} wronghost=${target.dbg.wrongHost})\n`);
+            if (target && target.points.length > 0) {
               for (let i = 0; i < Math.min(target.points.length, 3); i++) {
                 const p = target.points[i];
                 await page.mouse.click(off.left + p.x, off.top + p.y).catch(() => undefined);
                 await page.waitForTimeout(500).catch(() => undefined);
                 const s = await readSel();
-                process.stdout.write(`[section-3-elementor-4:prepare:${stepKey}] click #${i} selected=${s.type}/${s.widget} panel="${s.panel}"\n`);
-                if (s.type === "section" || s.type === "container") break;
+                if (s.type === "section" || s.type === "container" || /edit (section|container)/i.test(s.panel)) {
+                  selectedSection = true;
+                  break;
+                }
               }
-            } else {
-              process.stdout.write(`[section-3-elementor-4:prepare:${stepKey}] no direct section click point (off=${off ? "ok" : "none"} checked=${target ? target.dbg.checked : -1})\n`);
             }
           }
-        } else {
-          process.stdout.write(`[section-3-elementor-4:prepare:${stepKey}] no click: settled=${rect ? "ok" : "none"} off=${off ? "ok" : "none"}\n`);
-        }
-      }
-      // Close the Structure/navigator popup when open: it covers the photo
-      // and makes the figure look unprofessional. Runs before any modal
-      // opens, so its close button cannot be confused with the modal's.
-      const structClosed = await page.evaluate(() => {
-        const cands = document.querySelectorAll("button, [role='button']");
-        for (let i = 0; i < cands.length; i++) {
-          const b = cands[i] as HTMLElement;
-          const aria = ((b.getAttribute("aria-label") || "").trim()).toLowerCase();
-          const title = ((b.getAttribute("title") || "").trim()).toLowerCase();
-          const txt = (b.innerText || "").trim();
-          const cls = ((b.className || "") as unknown as string).toString().toLowerCase();
-          const icon = b.querySelector("i,svg");
-          const ic = icon ? (((icon as HTMLElement).className || "") as unknown as string).toString().toLowerCase() : "";
-          const isClose = aria === "close" || title === "close" || txt === "×" || txt === "x" || txt === "Close" || cls.indexOf("close") !== -1 || ic.indexOf("close") !== -1;
-          if (!isClose) continue;
-          let node: HTMLElement | null = b;
-          let ok = false;
-          for (let d = 0; d < 6 && node; d++) {
-            const t = node.innerText || "";
-            if (t.indexOf("Structure") !== -1 && t.length < 8000) { ok = true; break; }
-            node = node.parentElement;
+          await closeStructPopup();
+          if (!selectedSection) {
+            process.stdout.write(`[section-3-elementor-4:prepare:${stepKey}] cand #${c} background section NOT clickable, trying next section\n`);
+            continue;
           }
-          if (!ok) continue;
-          const r = b.getBoundingClientRect();
-          if (r.width < 4 || r.height < 4) continue;
-          b.click();
-          return "clicked";
-        }
-        return "none-open";
-      }).catch(() => "probe-failed");
-      if (structClosed !== "none-open") {
-        process.stdout.write(`[section-3-elementor-4:prepare:${stepKey}] structure popup=${structClosed}\n`);
-        await page.waitForTimeout(300).catch(() => undefined);
-      }
-      if (hero.kind === "background" && (stepKey === "select-image" || stepKey === "open-library" || stepKey === "pick-image")) {
-        // Banner photos have no image control on the Layout/Content tab: open Style > Background
-        // on 9.1 as well so Choose Image + the hero banner thumbnail is visibly shown in the left panel!
-        const styleTab = page.locator('.elementor-panel-navigation-tab[data-tab="style"]').first();
-        const tabVisible = await styleTab.isVisible().catch(() => false);
-        if (tabVisible) {
-          await styleTab.click({ timeout: 5000 }).catch(() => undefined);
-          await page.waitForTimeout(700).catch(() => undefined);
-          process.stdout.write(`[section-3-elementor-4:prepare:${stepKey}] style tab clicked via data-tab\n`);
-        } else {
-          const tabProbe = await page.evaluate(() => {
-            const panel = document.querySelector("#elementor-panel");
-            if (!panel) return { tabs: [] as string[], clicked: "no-panel" };
-            const tabs: string[] = [];
-            let clicked = "none";
-            const all = panel.querySelectorAll("div,button,a,span");
-            for (let i = 0; i < all.length; i++) {
-              const el = all[i] as HTMLElement;
-              if (el.children.length !== 0) continue;
-              const t = ((el as HTMLElement).innerText || "").trim();
-              if (t !== "Content" && t !== "Style" && t !== "Advanced") continue;
-              tabs.push(t + "|" + ((el.className || "").toString().slice(0, 60)));
-              if (t === "Style" && clicked === "none") {
+          const styleTab = page.locator('.elementor-panel-navigation-tab[data-tab="style"]').first();
+          if (await styleTab.isVisible().catch(() => false)) {
+            await styleTab.click({ timeout: 5000 }).catch(() => undefined);
+            await page.waitForTimeout(700).catch(() => undefined);
+          } else {
+            await page.evaluate(() => {
+              const panel = document.querySelector("#elementor-panel");
+              if (!panel) return;
+              const all = panel.querySelectorAll("div,button,a,span");
+              for (let i = 0; i < all.length; i++) {
+                const el = all[i] as HTMLElement;
+                if (el.children.length !== 0) continue;
+                if (((el as HTMLElement).innerText || "").trim() !== "Style") continue;
                 const r = el.getBoundingClientRect();
-                if (r.width > 4 && r.height > 4) {
-                  el.click();
-                  clicked = "style:" + ((el.className || "").toString().slice(0, 60));
-                } else clicked = "style-hidden";
+                if (r.width > 4 && r.height > 4) { el.click(); return; }
+              }
+            }).catch(() => undefined);
+            await page.waitForTimeout(700).catch(() => undefined);
+          }
+          let chooseNow = await page.locator(EL4_MEDIA_CONTROL_SEL).first().isVisible().catch(() => false);
+          if (!chooseNow) {
+            await page.evaluate(() => {
+              const panel = document.querySelector("#elementor-panel");
+              if (!panel) return;
+              const bgHdr = panel.querySelector(".elementor-control-section_background .elementor-panel-heading") as HTMLElement | null;
+              if (bgHdr) { bgHdr.click(); return; }
+              const all = panel.querySelectorAll("div,span");
+              for (let i = 0; i < all.length; i++) {
+                const el = all[i] as HTMLElement;
+                if (el.children.length !== 0) continue;
+                if (((el as HTMLElement).innerText || "").trim() !== "Background") continue;
+                const r = el.getBoundingClientRect();
+                if (r.width > 4 && r.height > 4) { el.click(); return; }
+              }
+            }).catch(() => undefined);
+            await page.waitForTimeout(500).catch(() => undefined);
+            chooseNow = await page.locator(EL4_MEDIA_CONTROL_SEL).first().isVisible().catch(() => false);
+            if (!chooseNow) {
+              const ovHdr = page.locator(".elementor-control-section_background_overlay .elementor-panel-heading").first();
+              if (await ovHdr.isVisible({ timeout: 500 }).catch(() => false)) {
+                await ovHdr.click({ timeout: 2000 }).catch(() => undefined);
+                await page.waitForTimeout(400).catch(() => undefined);
+                chooseNow = await page.locator(EL4_MEDIA_CONTROL_SEL).first().isVisible().catch(() => false);
               }
             }
-            return { tabs, clicked };
-          }).catch(() => ({ tabs: [] as string[], clicked: "probe-failed" }));
-          process.stdout.write(`[section-3-elementor-4:prepare:${stepKey}] style tabs=${JSON.stringify(tabProbe.tabs).slice(0, 300)} clicked=${tabProbe.clicked}\n`);
-          await page.waitForTimeout(700).catch(() => undefined);
-        }
-        const mediaSel = ".elementor-control-media__preview, .elementor-control-media__replace, .elementor-control-media-area, button:has-text('Choose Image')";
-        const chooseNow = await page.locator(mediaSel).first().isVisible().catch(() => false);
-        if (!chooseNow) {
-          const bgProbe = await page.evaluate(() => {
-            const panel = document.querySelector("#elementor-panel");
-            if (!panel) return "no-panel";
-            const bgHdr = panel.querySelector(".elementor-control-section_background .elementor-panel-heading") as HTMLElement | null;
-            if (bgHdr) { bgHdr.click(); return "section_background"; }
-            const all = panel.querySelectorAll("div,span");
-            for (let i = 0; i < all.length; i++) {
-              const el = all[i] as HTMLElement;
-              if (el.children.length !== 0) continue;
-              if (((el as HTMLElement).innerText || "").trim() !== "Background") continue;
-              const r = el.getBoundingClientRect();
-              if (r.width < 4 || r.height < 4) continue;
-              el.click();
-              return "background:" + ((el.className || "").toString().slice(0, 60));
-            }
-            return "not-found";
-          }).catch(() => "probe-failed");
-          await page.waitForTimeout(500).catch(() => undefined);
-          let reopened = await page.locator(mediaSel).first().isVisible().catch(() => false);
-          if (!reopened) {
-            const ovHdr = page.locator(".elementor-control-section_background_overlay .elementor-panel-heading").first();
-            if (await ovHdr.isVisible({ timeout: 500 }).catch(() => false)) {
-              await ovHdr.click({ timeout: 2000 }).catch(() => undefined);
-              await page.waitForTimeout(400).catch(() => undefined);
-              reopened = await page.locator(mediaSel).first().isVisible().catch(() => false);
-            }
           }
-          process.stdout.write(`[section-3-elementor-4:prepare:${stepKey}] background heading clicked=${bgProbe} choose-image visible=${reopened}\n`);
-        } else {
-          process.stdout.write(`[section-3-elementor-4:prepare:${stepKey}] choose-image already visible after style tab\n`);
+          if (chooseNow) {
+            verifiedHero = hero;
+            break;
+          }
+          process.stdout.write(`[section-3-elementor-4:prepare:${stepKey}] cand #${c} background section had no Choose Image control, trying next section\n`);
         }
+      }
+
+      if (verifiedHero) {
+        el4SelectionVerifiedByPage.set(page, true);
+      } else {
+        // ERR-021: Do NOT leave a dead [data-el4hero='1'] marker on an unclickable section
+        await frame.evaluate(() => {
+          const old = document.querySelectorAll("[data-el4hero='1'], [data-el4-cand]");
+          for (let i = 0; i < old.length; i++) {
+            old[i].removeAttribute("data-el4hero");
+            old[i].removeAttribute("data-el4-cand");
+          }
+          delete (document as unknown as { __el4hero?: Element }).__el4hero;
+        }).catch(() => undefined);
+        el4SelectionVerifiedByPage.set(page, false);
+        diag.notes.push(`No clickable/editable image or background section opened Choose Image (tried ${candidates.length} candidate(s))`);
+        process.stdout.write(`[section-3-elementor-4:prepare:${stepKey}] no clickable image found across ${candidates.length} candidate(s)\n`);
       }
     }
     await dismissBlockingModals(page, `el4:pre-modal:${stepKey}`);
@@ -796,7 +879,12 @@ export async function prepareEl4Step(page: Page, stepKey: string): Promise<void>
         }).catch(() => null);
         if (picked) {
           await page.locator(".attachments-wrapper li.attachment, ul.attachments li.attachment").nth(picked.index).click({ timeout: 5000 }).catch(() => undefined);
-          await page.waitForTimeout(400).catch(() => undefined);
+          await page.waitForTimeout(450).catch(() => undefined);
+          await page
+            .locator(".media-button-select:not([disabled]), .media-button-insert:not([disabled])")
+            .first()
+            .waitFor({ state: "visible", timeout: 2500 })
+            .catch(() => undefined);
           process.stdout.write(`[section-3-elementor-4:prepare:${stepKey}] picked thumbnail #${picked.index} "${picked.name}"\n`);
         }
       }
@@ -857,6 +945,11 @@ export async function annotateEl4Step(page: Page, stepKey: string): Promise<El4A
   }
   let box: { left: number; top: number; width: number; height: number } | null = null;
   if (stepKey === "select-image") {
+    // ERR-021: Never randomly annotate an unclickable image/section when prepareEl4Step verified none opened Edit Image.
+    if (el4SelectionVerifiedByPage.get(page) === false) {
+      process.stdout.write(`[section-3-elementor-4:annotate:${stepKey}] selection was not verified; refusing to annotate unclickable image\n`);
+      return { count: 0, labels: [] };
+    }
     // Box what was actually selected: largest photo widget, or the hero
     // section when the banner is a background image (gx homepage).
     const frame = await editorFrame(page);

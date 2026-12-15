@@ -128,6 +128,7 @@ describe("Guidebook QA mitigation helpers", () => {
       "ERR-018",
       "ERR-019",
       "ERR-020",
+      "ERR-021",
     ]);
     const checklist = buildVisionMistakeChecklistForStep({
       id: "el4-open-library",
@@ -146,6 +147,7 @@ describe("Guidebook QA mitigation helpers", () => {
     expect(checklist).toContain("[ERR-005]");
     expect(checklist).toContain("[ERR-019]");
     expect(checklist).toContain("[ERR-020]");
+    expect(checklist).toContain("[ERR-021]");
   });
 
   it("renders clean 10.1 heading instead of scraped button label and includes 11.7 section removal", () => {

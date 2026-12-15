@@ -196,6 +196,15 @@ export const KNOWN_MISTAKES_LEDGER: KnownMistakeEntry[] = [
     playwrightPrevention: "Deprioritize faint (opacity < 0.45), pointer-events:none, or elementFromPoint-obscured image widgets in favor of unobstructed photos; if a canvas click fails to open Edit Image in the left panel, programmatically select the widget via Elementor's $e.run('document/elements/select', { container }) or open the Structure/Navigator tree and click the Image item before closing Structure.",
     visionRejectRule: "FAIL (ok: false) if 9.1 (Select the Hero Image) leaves the left Elementor panel on the generic Elements/Widgets grid instead of Edit Image or Edit Container/Section Style.",
   },
+  {
+    id: "ERR-021",
+    stepPatterns: ["el4-select-image", "el4-open-library", "el4-pick-image", "el5-select-button", "el5-edit-button-text", "el5-set-button-url"],
+    title: "Blindly Annotating Greyed-Out / Unclickable Sections Instead of Moving to Another Clickable Section",
+    symptom: "On priscelaannco.com, 6.1 (Select CTA Button) drew a red box over a dimmed/greyed-out unclickable button while the left panel stayed on Elements, causing 6.2 (Button Text) and 6.3 (Button Link) to fail with 'did not expose its Content control'; and 5.3 (pick-image) ran canvas click logic before checking whether the Media Library modal was already open.",
+    rootCause: "section-3-elementor-5.ts and section-3-elementor-4.ts picked only a single highest-scoring candidate without checking ancestor .elementor-hidden-desktop / opacity < 0.45 / pointer-events:none / nested non-editable templates, never moved on to the next candidate in another section when the click left the panel on Elements, and annotated the unselected target anyway.",
+    playwrightPrevention: "Filter out candidates with desktop-hidden (.elementor-hidden-desktop), dimmed (opacity < 0.45), pointer-events:none, or non-editable nested template ancestors; iterate ranked candidates across sections until one opens its editable panel controls (Text/URL for el5, Choose Image for el4); refuse to annotate if no candidate is verified selectable; and in el4 5.3 skip canvas clicks when .media-modal is already open.",
+    visionRejectRule: "FAIL (ok: false) if 5.1/6.1 highlights a greyed-out/hidden-on-desktop/unclickable section or leaves the left Elementor panel on the generic Elements/Widgets grid instead of Edit Image or Edit Button.",
+  },
 ];
 
 export function getApplicableMistakes(planStep: PlanStep): KnownMistakeEntry[] {
