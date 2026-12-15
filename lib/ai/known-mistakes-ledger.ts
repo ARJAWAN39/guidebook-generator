@@ -178,6 +178,15 @@ export const KNOWN_MISTAKES_LEDGER: KnownMistakeEntry[] = [
     playwrightPrevention: "Hit-test every candidate '+' handle in el6RevealAddHandle (reject r.top < 28, any overlap with .elementor-document-handle, or elementFromPoint hitting header/.elementor-document-handle), and scroll down through top-level page sections (y=240px) until an unobstructed pink [+ | ::: | ×] bar is visible.",
     visionRejectRule: "FAIL (ok: false) if 11.1 highlights the teal 'Header' Theme Builder badge instead of the pink '+' Add Container handle.",
   },
+  {
+    id: "ERR-019",
+    stepPatterns: ["*"],
+    title: "Site Kit / WordPress Guided Onboarding Tour Popover ('STEP 1 OF 3' / 'Skip tour') Covering Admin Screenshots",
+    symptom: "On priscelaannco.com Figure 2.1 (Dashboard Left Navigation Sidebar), a floating onboarding popover ('STEP 1 OF 3 — Welcome, Ann! ... [Skip tour] [Next]') stayed open over the WordPress Dashboard in the captured screenshot.",
+    rootCause: "dismissBlockingModals matched only exact single-word 'skip', 'got it', or 'dismiss' button labels (missing 'Skip tour' / 'End tour' / 'Maybe later') and did not suppress Site Kit, React Joyride, Shepherd, Intro.js, or WP Pointer tour tooltip containers.",
+    playwrightPrevention: "In dismissBlockingModals (lib/sections/editor-recovery.ts), suppress .googlesitekit-tour-tooltip, .react-joyride__tooltip, .shepherd-element, .introjs-tooltip, and .wp-pointer via CSS, click 'Skip tour' / 'Skip this tour' / 'End tour' / 'Exit tour' / 'Maybe later' buttons on floating popovers, and hide their ancestor fixed/absolute popover container immediately so read-only AJAX blocks cannot leave the tour visible.",
+    visionRejectRule: "FAIL (ok: false) if a floating WordPress/plugin guided tour or welcome popover (e.g. 'STEP 1 OF 3', 'Welcome, ...', 'Skip tour', Site Kit / Joyride / Shepherd tooltip) covers any part of the admin dashboard or editor screenshot.",
+  },
 ];
 
 export function getApplicableMistakes(planStep: PlanStep): KnownMistakeEntry[] {
