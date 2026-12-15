@@ -207,12 +207,12 @@ export const KNOWN_MISTAKES_LEDGER: KnownMistakeEntry[] = [
   },
   {
     id: "ERR-022",
-    stepPatterns: ["blog-post-settings", "blog-categories", "blog-tags", "blog-scheduling", "blog-excerpt"],
-    title: "Onboarding Tour Blocking Add Post Click & WP 6.7+/7.x Gutenberg Date/Excerpt Sidebar Rows Missed",
-    symptom: "On priscelaannco.com, 8.3 (Post Settings) and 8.7 (Scheduling) failed with zero boxes, 8.4/8.5 (Categories/Tags) fell back to boxing the edit.php Posts sidebar instead of the Post editor, and 8.8 (Excerpt) boxed the Post tab instead of the Excerpt row.",
-    rootCause: "section-4-blog.ts ran ensureBlogDraft before dismissBlockingModals so the Site Kit tour popover blocked the Add Post click with no fallback to post-new.php; and WP 6.7+/7.x renders Scheduling as Date -> Immediately and Excerpt as Excerpt -> (no excerpt) inside .editor-post-panel__row rather than legacy toggle classes.",
-    playwrightPrevention: "In ensureBlogDraft, call dismissBlockingModals before clicking a.page-title-action and fall back directly to page.goto('post-new.php') if the URL stays on edit.php; match WP 6.7+/7.x .editor-post-panel__row labels ('Date'/'Publish' -> 'Immediately' and 'Excerpt' -> '(no excerpt)'/'Add an excerpt') in scheduling and excerpt steps.",
-    visionRejectRule: "FAIL (ok: false) if Categories/Tags screenshots show the edit.php Posts list instead of the Post editor, or if Excerpt boxes the Post tab instead of the Excerpt control.",
+    stepPatterns: ["blog-post-settings", "blog-categories", "blog-tags", "blog-featured-image", "blog-scheduling", "blog-excerpt"],
+    title: "Onboarding Tour Blocking Add Post Click & WP 7.0 DataForm Featured Image / Date / Excerpt Sidebar Rows Missed",
+    symptom: "On priscelaannco.com (WordPress 7.0), 8.3 (Post Settings) failed when the tour blocked Add Post, and even inside the Post editor Featured Image, Scheduling (Date -> Immediately), and Post Excerpt (Excerpt -> (no excerpt)) returned zero boxes.",
+    rootCause: "section-4-blog.ts ran ensureBlogDraft before dismissBlockingModals with no post-new.php fallback; and WordPress 7.0 DataForm Post Summary renders Set featured image, Excerpt/(no excerpt), and Date/Immediately as DataForm div/span blocks without legacy .editor-post-featured-image or .editor-post-panel__row classes.",
+    playwrightPrevention: "In ensureBlogDraft, call dismissBlockingModals before clicking a.page-title-action and fall back directly to page.goto('post-new.php') if still on edit.php; match WP 7.0 DataForm controls by visible sidebar text ('Set featured image', 'Immediately' / 'Date' row, '(no excerpt)' / 'Excerpt' field) in addition to legacy Gutenberg classes.",
+    visionRejectRule: "FAIL (ok: false) if Categories/Tags screenshots show the edit.php Posts list instead of the Post editor, or if Scheduling/Excerpt fails to box the Date/Immediately or Excerpt control.",
   },
   {
     id: "ERR-023",

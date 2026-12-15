@@ -409,9 +409,19 @@ async function ensurePostTab(page: Page): Promise<boolean> {
 
 async function scrollPostSidebar(page: Page, toBottom: boolean): Promise<void> {
   await page.evaluate((bottom: boolean) => {
-    const el = document.querySelector('[id="edit-post:document"]') as HTMLElement | null;
-    if (!el) return;
-    el.scrollTop = bottom ? el.scrollHeight : 0;
+    const sels = [
+      '[id="edit-post:document"]',
+      '.interface-interface-skeleton__sidebar',
+      '.interface-complementary-area',
+      '.editor-sidebar',
+    ];
+    for (let i = 0; i < sels.length; i++) {
+      const el = document.querySelector(sels[i]) as HTMLElement | null;
+      if (!el) continue;
+      if (el.scrollHeight > el.clientHeight + 4) {
+        el.scrollTop = bottom ? el.scrollHeight : 0;
+      }
+    }
   }, toBottom).catch(() => undefined);
   await page.waitForTimeout(350);
 }
@@ -536,6 +546,10 @@ export async function prepareBlogStep(page: Page, stepKey: string): Promise<void
     await scrollPostSidebar(page, false);
     let tagged = await tagBlogTarget(page, "button.editor-post-featured-image__toggle, .editor-post-featured-image button", stepKey);
     if (!tagged) {
+      // ERR-022 / WP 7.0 DataForm: "Set featured image" button may no longer carry .editor-post-featured-image classes.
+      tagged = await tagBlogTarget(page, ".editor-sidebar button, .interface-complementary-area button", stepKey, "Set featured image");
+    }
+    if (!tagged) {
       await setPanelOpen(page, "Featured image", true);
       await scrollPanelIntoView(page, "Featured image");
       tagged = await tagBlogTarget(page, "button.editor-post-featured-image__toggle, .editor-post-featured-image button", stepKey);
@@ -556,34 +570,71 @@ export async function prepareBlogStep(page: Page, stepKey: string): Promise<void
       stepKey,
     );
     if (!tagged) {
-      // ERR-022: WordPress 6.7+/7.x Gutenberg Post Summary renders Date -> Immediately inside .editor-post-panel__row.
+      // ERR-022: WordPress 6.7+ & WordPress 7.0 DataForm Post Summary renders Date -> Immediately
+      // without legacy schedule button classes (sometimes as a DataForm field row or plain text/span).
       tagged = await page
         .evaluate((tag: string) => {
-          const sidebar = (document.querySelector(".editor-sidebar, .interface-complementary-area") || document.body) as HTMLElement;
-          const rows = sidebar.querySelectorAll(".editor-post-panel__row, .components-panel__row, .components-h-stack");
+          const sidebar = (document.querySelector(".editor-sidebar, .interface-complementary-area, .interface-interface-skeleton__sidebar") || document.body) as HTMLElement;
+          const rows = sidebar.querySelectorAll(".editor-post-panel__row, .components-panel__row, .components-h-stack, [class*='dataforms-layouts']");
           for (let i = 0; i < rows.length; i++) {
             const row = rows[i] as HTMLElement;
-            const labelEl = row.querySelector(".editor-post-panel__row-label, label, span, div") as HTMLElement | null;
-            const labelText = (labelEl?.innerText || "").replace(/\s+/g, " ").trim().toLowerCase();
             const rowText = (row.innerText || "").replace(/\s+/g, " ").trim().toLowerCase();
-            if (labelText !== "date" && labelText !== "publish" && !/^(date|publish)\b/.test(rowText)) continue;
-            const target = (row.querySelector("button") || row.querySelector(".editor-post-panel__row-control") || row) as HTMLElement;
+            if (!rowText || rowText.length > 90) continue;
+            if (!/^(date|publish)\b/.test(rowText)) continue;
+            const target = (row.querySelector("button, [role='button']") || row.querySelector(".editor-post-panel__row-control") || row) as HTMLElement;
             const cs = window.getComputedStyle(target);
             const r = target.getBoundingClientRect();
-            if (cs.display === "none" || cs.visibility === "hidden" || r.width < 4 || r.height < 4) continue;
+            if (cs.display === "none" || cs.visibility === "hidden" || r.width < 4 || r.height < 4 || r.height > 90) continue;
             target.setAttribute("data-blog-target", tag);
             return true;
           }
-          const btns = sidebar.querySelectorAll("button, [role='button']");
-          for (let i = 0; i < btns.length; i++) {
-            const b = btns[i] as HTMLElement;
-            const txt = (b.innerText || "").replace(/\s+/g, " ").trim().toLowerCase();
-            if (txt !== "immediately") continue;
-            const cs = window.getComputedStyle(b);
-            const r = b.getBoundingClientRect();
-            if (cs.display === "none" || cs.visibility === "hidden" || r.width < 4 || r.height < 4) continue;
-            b.setAttribute("data-blog-target", tag);
+          // Version-agnostic fallback: match the compact "Immediately" control (button, role=button, span, or div)
+          const all = sidebar.querySelectorAll("button, [role='button'], span, div, p, dd, a");
+          let textFallback: HTMLElement | null = null;
+          for (let i = 0; i < all.length; i++) {
+            const el = all[i] as HTMLElement;
+            const aria = (el.getAttribute("aria-label") || "").trim().toLowerCase();
+            const txt = (el.innerText || "").replace(/\s+/g, " ").trim().toLowerCase();
+            const isMatch = txt === "immediately" || /^change (date|publish)/.test(aria);
+            if (!isMatch) continue;
+            const cs = window.getComputedStyle(el);
+            const r = el.getBoundingClientRect();
+            if (cs.display === "none" || cs.visibility === "hidden" || r.width < 20 || r.height < 10 || r.height > 70) continue;
+            const btn = el.closest("button, [role='button']") as HTMLElement | null;
+            if (btn && sidebar.contains(btn)) {
+              const br = btn.getBoundingClientRect();
+              if (br.width >= 20 && br.height >= 12 && br.height <= 70) {
+                btn.setAttribute("data-blog-target", tag);
+                return true;
+              }
+            }
+            if (el.children.length <= 2) {
+              textFallback = el;
+            }
+          }
+          if (textFallback) {
+            textFallback.setAttribute("data-blog-target", tag);
             return true;
+          }
+          // Last-resort Date label row walk (when post already has a custom date instead of "Immediately")
+          for (let i = 0; i < all.length; i++) {
+            const el = all[i] as HTMLElement;
+            if (el.children.length > 0) continue;
+            const txt = (el.innerText || "").replace(/\s+/g, " ").trim().toLowerCase();
+            if (txt !== "date" && txt !== "publish") continue;
+            const er = el.getBoundingClientRect();
+            if (er.width < 12 || er.width > 120 || er.height < 8 || er.height > 40) continue;
+            let host: HTMLElement | null = el.parentElement;
+            for (let d = 0; d < 3 && host && host !== sidebar; d++) {
+              const hr = host.getBoundingClientRect();
+              const htxt = (host.innerText || "").replace(/\s+/g, " ").trim();
+              if (hr.width >= 120 && hr.height >= 18 && hr.height <= 75 && htxt.length > txt.length && htxt.length < 90) {
+                const target = (host.querySelector("button, [role='button']") || host) as HTMLElement;
+                target.setAttribute("data-blog-target", tag);
+                return true;
+              }
+              host = host.parentElement;
+            }
           }
           return false;
         }, stepKey)
@@ -602,23 +653,73 @@ export async function prepareBlogStep(page: Page, stepKey: string): Promise<void
     await scrollPostSidebar(page, false);
     let tagged = await tagBlogTarget(page, ".editor-post-excerpt__dropdown button, .editor-post-excerpt button", stepKey);
     if (!tagged) {
-      // ERR-022: WordPress 6.7+/7.x Post Summary renders Excerpt -> "(no excerpt)" / "Add an excerpt…" inside .editor-post-panel__row or .editor-post-summary.
+      // ERR-022: WordPress 6.7+ & WordPress 7.0 DataForm Post Summary renders Excerpt -> "(no excerpt)" / "Add an excerpt…"
+      // inside DataForm field blocks without legacy .editor-post-panel__row classes.
       tagged = await page
         .evaluate((tag: string) => {
-          const sidebar = (document.querySelector(".editor-sidebar, .interface-complementary-area") || document.body) as HTMLElement;
-          const rows = sidebar.querySelectorAll(".editor-post-panel__row, .components-panel__row, .editor-post-excerpt__dropdown, .editor-post-summary > div, .editor-post-summary button");
+          const sidebar = (document.querySelector(".editor-sidebar, .interface-complementary-area, .interface-interface-skeleton__sidebar") || document.body) as HTMLElement;
+          const rows = sidebar.querySelectorAll(".editor-post-panel__row, .components-panel__row, .editor-post-excerpt__dropdown, [class*='dataforms-layouts'], .editor-post-summary > div, .editor-post-summary button");
           for (let i = 0; i < rows.length; i++) {
             const row = rows[i] as HTMLElement;
             const txt = (row.innerText || "").replace(/\s+/g, " ").trim().toLowerCase();
-            if (!txt || txt.length > 80) continue;
+            if (!txt || txt.length > 100) continue;
             if (txt !== "excerpt" && txt !== "add an excerpt…" && txt !== "add an excerpt..." && !/^excerpt\b/.test(txt) && txt.indexOf("(no excerpt)") === -1) {
               continue;
             }
-            const target = (row.querySelector("button") || row) as HTMLElement;
+            const target = (row.querySelector("button, [role='button']") || row) as HTMLElement;
             const cs = window.getComputedStyle(target);
             const r = target.getBoundingClientRect();
-            if (cs.display === "none" || cs.visibility === "hidden" || r.width < 4 || r.height < 4 || r.height > 120) continue;
+            if (cs.display === "none" || cs.visibility === "hidden" || r.width < 12 || r.height < 10 || r.height > 120) continue;
             target.setAttribute("data-blog-target", tag);
+            return true;
+          }
+          // Version-agnostic fallback: locate "(no excerpt)" / "Add an excerpt" or the compact "Excerpt" field block
+          const all = sidebar.querySelectorAll("button, [role='button'], div, span, p, dd");
+          for (let i = 0; i < all.length; i++) {
+            const el = all[i] as HTMLElement;
+            if (el.children.length > 2) continue;
+            const txt = (el.innerText || "").replace(/\s+/g, " ").trim().toLowerCase();
+            if (txt !== "(no excerpt)" && txt !== "add an excerpt…" && txt !== "add an excerpt..." && txt !== "add an excerpt") continue;
+            const cs = window.getComputedStyle(el);
+            const r = el.getBoundingClientRect();
+            if (cs.display === "none" || cs.visibility === "hidden" || r.width < 20 || r.height < 10 || r.height > 90) continue;
+            const btn = el.closest("button, [role='button']") as HTMLElement | null;
+            if (btn && sidebar.contains(btn) && btn.getBoundingClientRect().height <= 100) {
+              btn.setAttribute("data-blog-target", tag);
+              return true;
+            }
+            // Prefer the compact Excerpt field container (includes both "Excerpt" label + "(no excerpt)") if tightly bounded
+            let host: HTMLElement | null = el.parentElement;
+            for (let d = 0; d < 3 && host && host !== sidebar; d++) {
+              const hr = host.getBoundingClientRect();
+              const htxt = (host.innerText || "").replace(/\s+/g, " ").trim().toLowerCase();
+              if (htxt.indexOf("excerpt") !== -1 && htxt.length < 120 && hr.height >= 24 && hr.height <= 100) {
+                host.setAttribute("data-blog-target", tag);
+                return true;
+              }
+              host = host.parentElement;
+            }
+            el.setAttribute("data-blog-target", tag);
+            return true;
+          }
+          for (let i = 0; i < all.length; i++) {
+            const el = all[i] as HTMLElement;
+            if (el.children.length > 0) continue;
+            const txt = (el.innerText || "").replace(/\s+/g, " ").trim().toLowerCase();
+            if (txt !== "excerpt") continue;
+            const er = el.getBoundingClientRect();
+            if (er.width < 12 || er.width > 140 || er.height < 8 || er.height > 40) continue;
+            let host: HTMLElement | null = el.parentElement;
+            for (let d = 0; d < 3 && host && host !== sidebar; d++) {
+              const hr = host.getBoundingClientRect();
+              const htxt = (host.innerText || "").replace(/\s+/g, " ").trim();
+              if (hr.width >= 80 && hr.height >= 20 && hr.height <= 100 && htxt.length < 120) {
+                host.setAttribute("data-blog-target", tag);
+                return true;
+              }
+              host = host.parentElement;
+            }
+            el.setAttribute("data-blog-target", tag);
             return true;
           }
           return false;

@@ -73,6 +73,72 @@ describe("ERR-022 & ERR-023: Blog WP 6.7+ rows and Media Edit Image fallback", (
     }
   }, 30_000);
 
+  it("blog featured-image, scheduling, and excerpt match classless WordPress 7.0 DataForm Post Summary DOM", async () => {
+    const browser = await chromium.launch({ headless: true, args: ["--no-sandbox"] });
+    try {
+      const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+      await page.route("https://example.test/wp-admin/post.php?post=428&action=edit", async (route) => {
+        await route.fulfill({
+          status: 200,
+          contentType: "text/html",
+          body: `
+        <!doctype html>
+        <html>
+          <body style="margin:0;font-family:sans-serif;">
+            <div id="wpadminbar" style="height:32px;"></div>
+            <div id="adminmenu" style="width:160px;height:600px;float:left;"></div>
+            <div class="interface-interface-skeleton">
+              <button aria-label="Settings" aria-pressed="true" style="position:fixed;top:40px;right:120px;">Settings</button>
+              <div class="editor-sidebar" style="position:fixed;top:80px;right:0;width:280px;height:700px;background:#fff;border-left:1px solid #ddd;padding:12px;">
+                <div class="editor-sidebar__panel-tabs">
+                  <button type="button">Post</button>
+                </div>
+                <div class="wp7-dataform-summary">
+                  <button type="button" id="wp7-featured" style="width:240px;height:40px;border:1px dashed #2563eb;background:#fff;">Set featured image</button>
+                  <div id="wp7-excerpt-field" style="padding:10px 0;">
+                    <div>Excerpt</div>
+                    <div id="wp7-excerpt-val">(no excerpt)</div>
+                  </div>
+                  <div id="wp7-date-field" style="display:flex;justify-content:space-between;padding:8px 0;">
+                    <span>Date</span>
+                    <span id="wp7-date-val">Immediately</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <script>
+              window.wp = {
+                data: {
+                  select: function (store) {
+                    if (store === 'core/editor') return { getCurrentPostId: function () { return 428; } };
+                    return null;
+                  }
+                }
+              };
+            </script>
+          </body>
+        </html>
+      `,
+        });
+      });
+      await page.goto("https://example.test/wp-admin/post.php?post=428&action=edit", { waitUntil: "domcontentloaded" });
+
+      await prepareBlogStep(page, "featured-image");
+      expect(await page.evaluate(() => document.querySelector('[data-blog-target="featured-image"]')?.id || "")).toBe("wp7-featured");
+      expect((await annotateBlogStep(page, "featured-image")).count).toBe(1);
+
+      await prepareBlogStep(page, "scheduling");
+      expect(await page.evaluate(() => document.querySelector('[data-blog-target="scheduling"]')?.id || "")).toBe("wp7-date-val");
+      expect((await annotateBlogStep(page, "scheduling")).count).toBe(1);
+
+      await prepareBlogStep(page, "excerpt");
+      expect(await page.evaluate(() => document.querySelector('[data-blog-target="excerpt"]')?.id || "")).toBe("wp7-excerpt-field");
+      expect((await annotateBlogStep(page, "excerpt")).count).toBe(1);
+    } finally {
+      await browser.close();
+    }
+  }, 30_000);
+
   it("media edit-image dismisses blocking tour popover and advances past a non-editable tile to a raster tile with Edit Image", async () => {
     const browser = await chromium.launch({ headless: true, args: ["--no-sandbox"] });
     try {
