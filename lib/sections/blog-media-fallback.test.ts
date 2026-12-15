@@ -94,14 +94,16 @@ describe("ERR-022 & ERR-023: Blog WP 6.7+ rows and Media Edit Image fallback", (
                   <button type="button">Post</button>
                 </div>
                 <div class="wp7-dataform-summary">
-                  <button type="button" id="wp7-featured" style="width:240px;height:40px;border:1px dashed #2563eb;background:#fff;">Set featured image</button>
-                  <div id="wp7-excerpt-field" style="padding:10px 0;">
+                  <div role="button" id="wp7-featured" style="width:240px;height:40px;border:1px dashed #2563eb;background:#fff;">Set featured image</div>
+                  <div class="dataforms-layouts-panel__field" id="wp7-excerpt-field" style="padding:10px 0;">
+                    <button type="button" id="wp7-excerpt-hidden-btn" style="opacity:0;width:24px;height:24px;"></button>
                     <div>Excerpt</div>
                     <div id="wp7-excerpt-val">(no excerpt)</div>
                   </div>
-                  <div id="wp7-date-field" style="display:flex;justify-content:space-between;padding:8px 0;">
+                  <div class="dataforms-layouts-panel__field" id="wp7-date-field" style="display:flex;justify-content:space-between;padding:8px 0;">
                     <span>Date</span>
-                    <span id="wp7-date-val">Immediately</span>
+                    <button type="button" id="wp7-date-hidden-btn" style="opacity:0;width:24px;height:24px;"></button>
+                    <span class="dataforms-layouts-panel__field-control" id="wp7-date-val">Immediately</span>
                   </div>
                 </div>
               </div>
